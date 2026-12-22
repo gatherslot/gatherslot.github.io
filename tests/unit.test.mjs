@@ -65,3 +65,15 @@ test('invited addresses keep their link when the list is edited', () => {
   assert.equal(next.length, 2); assert.equal(next[1].token, a.token);
 });
 test('ids', () => { assert.match(S.newId(22), /^[A-Za-z0-9]{22}$/); assert.notEqual(S.newId(22), S.newId(22)); });
+test('week calendar: zones, overlaps, midnight, clock changes and whole days', () => {
+  const u = (id, a, b, x) => ({ id, start: Date.parse(`${a}Z`), end: Date.parse(`${b}Z`), ...x });
+  const slots = [u('a', '2027-01-04T09:00', '2027-01-04T10:30'), u('b', '2027-01-04T10:00', '2027-01-04T11:00'), u('c', '2027-01-04T11:00', '2027-01-04T12:00'), u('d', '2027-01-06T23:00', '2027-01-07T01:00'), u('e', '2027-01-12T00:00', '2027-01-13T00:00', { allDay: true })];
+  const w = S.weekLayout(slots, 'UTC'), day = d => new Date(d.date).toISOString().slice(0, 10);
+  assert.deepEqual(w.weeks.map(x => x.map(day)), [['2027-01-04', '2027-01-06', '2027-01-07'], ['2027-01-12']]);
+  assert.deepEqual(w.weeks[0][0].timed.map(t => [t.slot.id, t.lane, t.lanes]), [['a', 0, 2], ['b', 1, 2], ['c', 0, 1]]);
+  assert.deepEqual([w.weeks[0][1].timed[0].to, w.weeks[0][2].timed[0].from, w.weeks[0][2].timed[0].to], [24, 0, 1]);
+  assert.deepEqual([w.from, w.to, w.weeks[1][0].allDay.length], [0, 24, 1]);
+  assert.equal(S.weekLayout(slots.slice(0, 1), 'Asia/Tokyo').weeks[0][0].timed[0].from, 18);
+  const back = S.weekLayout([u('x', '2027-10-31T00:30', '2027-10-31T01:15')], 'Europe/Amsterdam').weeks[0][0].timed[0];
+  assert.deepEqual([back.from, back.to], [2.5, 3.25]); // 02:30 to 02:15 on the clock, 45 minutes in fact.
+});

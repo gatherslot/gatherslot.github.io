@@ -1,5 +1,6 @@
 import { h } from './dom.js';
-import { ANSWERS, fmtClock, fmtTime, groupByDay } from './slots.js';
+import { ANSWERS, fmtClock, fmtTime, groupByDay, sortSlots } from './slots.js';
+import { week } from './week.js';
 
 const SHAPES = { y: 'M4 13l6 6L20 6', m: 'M3 14c3-6 6-6 9-2s6 4 9-2', n: 'M5 5l14 14M19 5L5 19' };
 /** Tick, wave or cross, so that an answer never depends on colour alone. */
@@ -10,73 +11,95 @@ export function icon(answer) {
 }
 
 /**
- * The answer board: one row per day and one equal tile per time. Tiles turn green, yellow
- * or red, each with its own icon and word. In a poll, people pick an answer and then tap or drag across tiles; for sign-up sheets and bookings a tap takes the place.
+ * The answer board: one equal row per time, grouped by day. In a poll every row has a button for
+ * each answer; for sign-up sheets and bookings there is a single button that takes the place.
+ * The row fills with the colour of the answer. With `views` people can switch to a calendar, where
+ * they pick a time and answer it in the same kind of row underneath.
  */
-export function board(poll, answers, { tz, left = () => null, readonly = false, isNew = () => false }) {
-  const isPoll = poll.type === 'poll', rows = h('div.rows'), tiles = new Map();
-  let brush = 'y', painting = null, byPointer = false;
+export function board(poll, answers, { tz, left = () => null, readonly = false, isNew = () => false, views = false }) {
+  const isPoll = poll.type === 'poll', days = h('div'), rows = new Map(), choices = isPoll && !readonly;
+  let view = 'list', cal = null, picked = null;
 
   const full = s => left(s) === 0 && answers[s.id] !== 'y';
   const word = s => {
     const a = answers[s.id], free = left(s);
-    if (isPoll) return ANSWERS[a] ?? (isNew(s) ? 'New time' : readonly ? 'No answer' : '');
+    if (isPoll) return ANSWERS[a] ?? 'No answer';
     return a === 'y' ? 'Yours' : full(s) ? 'Full' : readonly ? '' : s.places > 1 ? `${free} left` : 'Free';
   };
   function refresh(s) {
-    const { el, label, mark } = tiles.get(s.id), a = answers[s.id];
-    el.dataset.a = a ?? (full(s) ? 'full' : '');
-    el.disabled = readonly || full(s);
-    label.textContent = word(s);
-    mark.replaceChildren(...icon(a).childNodes);
-    el.setAttribute('aria-label', `${fmtTime(s, tz)}${s.label ? `, ${s.label}` : ''}: ${word(s) || 'not answered'}`);
-    if (!readonly) el.setAttribute('aria-pressed', String(!!a));
+    cal?.refresh(s);
+    if (!rows.has(s.id)) return;
+    const { el, picks } = rows.get(s.id), a = answers[s.id];
+    el.dataset.a = a ?? '';
+    for (const [k, b] of picks) {
+      const on = choices ? k === a : !!a;
+      b.classList.toggle('on', on);
+      if (!readonly) b.setAttribute('aria-pressed', String(on));
+      if (choices) continue;
+      b.replaceChildren(icon(a), word(s));
+      if (!readonly) { b.disabled = full(s); b.setAttribute('aria-label', `${fmtTime(s, tz)}${s.label ? `, ${s.label}` : ''}: ${word(s)}`); }
+    }
   }
   const set = (s, a) => { if (a) answers[s.id] = a; else delete answers[s.id]; refresh(s); };
-  function tap(s) {
-    const value = answers[s.id] === (isPoll ? brush : 'y') ? undefined : isPoll ? brush : 'y';
+  /** Pressing the current answer again clears it. */
+  function press(s, a) {
+    const value = answers[s.id] === a ? undefined : a;
     if (value && poll.type === 'booking') for (const x of poll.slots) if (answers[x.id]) set(x, undefined);
     set(s, value);
-    return value;
   }
 
-  function tile(s) {
-    const label = h('span.word'), mark = icon();
-    const el = h('button.tile', {
-      type: 'button', 'data-id': s.id, title: s.label || null,
-      onpointerdown: e => {
-        // A mouse can paint several tiles in one stroke. Touch keeps scrolling and uses the click below.
-        if (e.pointerType !== 'mouse' || e.button) return;
-        byPointer = true;
-        const value = tap(s);
-        if (isPoll) { painting = { value }; addEventListener('pointerup', () => { painting = null; }, { once: true }); }
-      },
-      onpointerenter: () => { if (painting) set(s, painting.value); },
-      onclick: () => { if (byPointer) byPointer = false; else tap(s); },
-      ondragstart: e => e.preventDefault(),
-    }, h('span.time', s.allDay ? h('b', 'All day') : [h('b', fmtClock(s.start, tz)), ' ', h('small', `to ${fmtClock(s.end, tz)}`)]), s.label && h('span.label', s.label), label, mark);
-    tiles.set(s.id, { el, label, mark });
+  function row(s) {
+    const picks = new Map();
+    if (choices) for (const [k, t] of Object.entries(ANSWERS)) picks.set(k, h('button.pick', { type: 'button', 'data-pick': k, onclick: () => press(s, k) }, icon(k), t));
+    else picks.set('y', readonly ? h('div.pick.wide') : h('button.pick.wide', { type: 'button', onclick: () => press(s, 'y') }));
+    const el = h('div.slot', { role: 'group', 'data-id': s.id, 'aria-label': `${fmtTime(s, tz)}${s.label ? `, ${s.label}` : ''}` },
+      labelled && h('span.label', { title: s.label || null }, [isNew(s) && !answers[s.id] ? 'New time' : '', s.label].filter(Boolean).join(': ')),
+      h('span.time', s.allDay ? h('b', 'All day') : [h('b', fmtClock(s.start, tz)), ' ', h('small', `to ${fmtClock(s.end, tz)}`)]), [...picks.values()]);
+    rows.set(s.id, { el, picks });
     refresh(s);
     return el;
   }
 
-  function draw() {
-    tiles.clear();
-    rows.replaceChildren(...groupByDay(poll.slots, tz).map(d => {
-      const zone = d.slots[0].allDay ? 'UTC' : tz, part = o => new Intl.DateTimeFormat('en-GB', { timeZone: zone, ...o }).format(d.slots[0].start);
-      const date = [h('b', part({ day: 'numeric' })), h('span', part({ weekday: 'long' })), h('span', part({ month: 'long', year: 'numeric' }))];
-      return h('section.row', { 'aria-label': d.label }, h('div.day', h('h3.date', date),
-        isPoll && !readonly && h('button.link.whole', { type: 'button', 'aria-label': `Mark all of ${d.label}`, onclick: () => d.slots.forEach(s => set(s, brush)) }, 'Mark whole day')), h('div.tiles', d.slots.map(tile)));
-    }));
+  // If one row needs a line for a label, every row gets it, so that they stay the same height.
+  const labelled = poll.slots.some(s => s.label || (choices && isNew(s) && !answers[s.id]));
+  const longDate = s => new Intl.DateTimeFormat('en-GB', { timeZone: s.allDay ? 'UTC' : tz, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(s.start);
+  function drawList() {
+    days.replaceChildren(...groupByDay(poll.slots, tz).map(d => h('section.day', { 'aria-label': d.label }, h('div.day-head', h('h3', longDate(d.slots[0])),
+        choices && h('button.link', { type: 'button', 'aria-label': `Yes to all of ${d.label}`, onclick: () => d.slots.forEach(s => set(s, 'y')) }, 'Yes to all')), d.slots.map(row))));
   }
-
-  const brushes = isPoll && !readonly && h('div.brushes', h('div.seg', { role: 'group', 'aria-label': 'Answer to give' },
-    Object.entries(ANSWERS).map(([k, t]) => h('button.brush', { type: 'button', 'data-a': k, 'aria-pressed': String(k === brush), onclick: e => {
-      brush = k;
-      for (const b of e.currentTarget.parentElement.querySelectorAll('.brush')) b.setAttribute('aria-pressed', String(b === e.currentTarget));
-    } }, icon(k), t))),
-    h('button.link', { type: 'button', onclick: () => poll.slots.forEach(s => { if (!answers[s.id]) set(s, 'n'); }) }, 'Mark the rest as no'));
+  function drawCalendar() {
+    const panel = h('div.answer-here');
+    const pick = s => {
+      picked = s; rows.clear(); cal.select(s);
+      panel.replaceChildren(h('div.day-head', h('h3', longDate(s))), row(s));
+    };
+    cal = week(poll.slots, { tz, onpick: pick, state: s => ({ a: answers[s.id] ?? (full(s) ? 'full' : ''), text: isPoll ? ANSWERS[answers[s.id]] ?? 'Not answered' : word(s), mark: icon(answers[s.id]) }) });
+    pick(poll.slots.find(s => s.id === picked?.id) ?? sortSlots(poll.slots).find(s => !answers[s.id] && !full(s)) ?? sortSlots(poll.slots)[0]);
+    days.replaceChildren(cal.el, key(poll, true), panel);
+  }
+  const lead = h('p.lead');
+  function draw() {
+    rows.clear(); cal = null;
+    lead.textContent = view === 'calendar' ? 'Pick a time, then answer below.' : 'Choose an answer for each time.';
+    if (view === 'calendar') drawCalendar(); else drawList();
+  }
+  const tabs = ['list', 'calendar'].map(v => h('button', { type: 'button', 'aria-pressed': String(v === view), onclick: () => {
+    view = v; picked = null;
+    tabs.forEach((t, i) => t.setAttribute('aria-pressed', String((i ? 'calendar' : 'list') === v)));
+    draw();
+  } }, v === 'list' ? 'List' : 'Calendar'));
   draw();
-  const el = h(poll.slots.some(s => s.label) ? 'div.board.tall' : 'div.board', brushes && h('p.lead', 'Pick an answer, then tap the times it applies to.'), brushes, rows);
+  // Room for the longest label, on a phone and on a wider screen.
+  const long = Math.max(...poll.slots.map(s => (s.label ?? '').length)) + (poll.slots.some(isNew) ? 10 : 0);
+  const lines = per => String(Math.max(1, Math.ceil(long / per)));
+  const el = h(labelled ? 'div.board.tall' : 'div.board', { style: { '--lines': lines(30), '--wide-lines': lines(75) } }, views && !readonly && h('div.views', { role: 'group', 'aria-label': 'Show the times as' }, tabs), choices && lead, days,
+    choices && h('button.link.rest', { type: 'button', onclick: () => poll.slots.forEach(s => { if (!answers[s.id]) set(s, 'n'); }) }, 'Mark the rest as no'));
   return { el, draw, setZone(zone) { tz = zone; draw(); } };
 }
+
+/** What the colours on a calendar mean. */
+export const key = (poll, choosing = false) => h('div.key', (poll.type === 'poll' ? [...Object.entries(ANSWERS), ['', 'Not answered']] : [['y', 'Yours'], ['', 'Not chosen'], ...(choosing ? [['full', 'Full']] : [])])
+  .map(([a, t]) => h('span', h('i.swatch', { 'data-a': a }, icon(a)), t)));
+
+/** The answers on a calendar, for reading only. */
+export const answerCalendar = (poll, answers, tz) => [week(poll.slots, { tz, state: s => ({ a: answers[s.id] ?? '', text: poll.type === 'poll' ? ANSWERS[answers[s.id]] ?? 'Not answered' : answers[s.id] ? 'Yours' : 'Not chosen', mark: icon(answers[s.id]) }) }).el, key(poll)];
