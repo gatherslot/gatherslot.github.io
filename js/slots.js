@@ -1,0 +1,153 @@
+// Pure functions for slots, results and exports. No DOM and no database, so they can be unit tested.
+export const HOUR = 3600e3, DAY = 24 * HOUR;
+export const ANSWERS = { y: 'Yes', m: 'If need be', n: 'No' };
+export const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+export function newId(length = 8) {
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  let out = '';
+  while (out.length < length) {
+    for (const b of crypto.getRandomValues(new Uint8Array(length))) {
+      // Reject the top of the byte range so every character is equally likely.
+      if (b < 256 - (256 % abc.length) && out.length < length) out += abc[b % abc.length];
+    }
+  }
+  return out;
+}
+
+export const slotKey = s => `${s.start}|${s.end}|${s.allDay ? 1 : 0}`;
+export const sortSlots = slots => [...slots].sort((a, b) => a.start - b.start || a.end - b.end);
+
+/** Answers belong to slot ids. An unchanged time keeps its id; a moved time gets a new one. */
+export function reconcileIds(original, current) {
+  const byKey = new Map(original.map(s => [slotKey(s), s.id]));
+  const oldIds = new Set(original.map(s => s.id));
+  const seen = new Set();
+  return sortSlots(current).filter(s => !seen.has(slotKey(s)) && seen.add(slotKey(s))).map(s => ({
+    ...s, id: byKey.get(slotKey(s)) ?? (oldIds.has(s.id) ? newId() : s.id),
+  }));
+}
+
+/** Moves by calendar days in local time, so 09:00 stays 09:00 across a clock change. */
+export function shiftDays(slot, days) {
+  if (slot.allDay) return { ...slot, start: slot.start + days * DAY, end: slot.end + days * DAY };
+  const move = ms => { const d = new Date(ms); d.setDate(d.getDate() + days); return d.getTime(); };
+  return { ...slot, start: move(slot.start), end: move(slot.end) };
+}
+
+/** Whole weeks needed to bring the first slot of a copied poll to today or later. */
+export function weeksToFuture(slots, now = Date.now()) {
+  if (!slots.length) return 0;
+  const first = Math.min(...slots.map(s => s.start));
+  return first >= now ? 0 : Math.ceil((now - first) / (7 * DAY));
+}
+
+/** Same schedule as Doodle: 48 h before, 36 h for short polls, none under two days. */
+export function reminderTime(deadline, now = Date.now()) {
+  if (!deadline) return 0;
+  const gap = deadline - now;
+  return gap > 5 * DAY ? deadline - 48 * HOUR : gap >= 2 * DAY ? deadline - 36 * HOUR : 0;
+}
+
+const zoneOf = (slot, tz) => (slot.allDay ? 'UTC' : tz);
+const fmt = (ms, timeZone, o) => new Intl.DateTimeFormat('en-GB', { timeZone, ...o }).format(ms);
+export const dayKey = (slot, tz) => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: zoneOf(slot, tz), year: 'numeric', month: '2-digit', day: '2-digit' })
+    .formatToParts(slot.start).map(x => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}`;
+};
+export const fmtDay = (slot, tz) => fmt(slot.start, zoneOf(slot, tz), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+export const fmtClock = (ms, tz) => fmt(ms, tz, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+export function fmtTime(slot, tz) {
+  if (slot.allDay) return 'Whole day';
+  const over = dayKey(slot, tz) !== dayKey({ start: slot.end - 1 }, tz);
+  return `${fmtClock(slot.start, tz)} to ${fmtClock(slot.end, tz)}${over ? ' (next day)' : ''}`;
+}
+export const fmtSlot = (slot, tz) => `${fmtDay(slot, tz)}, ${fmtTime(slot, tz)}`;
+export const fmtMoment = (ms, tz) => fmt(ms, tz, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
+export function groupByDay(slots, tz) {
+  const days = new Map();
+  for (const s of sortSlots(slots)) {
+    const k = dayKey(s, tz);
+    if (!days.has(k)) days.set(k, []);
+    days.get(k).push(s);
+  }
+  return [...days].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, list]) => ({ key, label: fmtDay(list[0], tz), slots: list }));
+}
+
+export function tally(slots, responses) {
+  return new Map(slots.map(s => {
+    const t = { y: 0, m: 0, n: 0, none: 0 };
+    for (const r of responses) t[r.answers?.[s.id] ?? 'none']++;
+    return [s.id, t];
+  }));
+}
+
+/** Best first: most people who can attend, then most outright yes answers, then earliest. */
+export function ranked(slots, responses) {
+  const t = tally(slots, responses);
+  return sortSlots(slots).map(slot => ({ slot, ...t.get(slot.id) }))
+    .sort((a, b) => (b.y + b.m) - (a.y + a.m) || b.y - a.y || a.slot.start - b.slot.start);
+}
+
+export const isOpen = (poll, now = Date.now()) => !poll.closed && (!poll.deadline || now < poll.deadline);
+
+export function resultRows(poll, responses, tz) {
+  const slots = sortSlots(poll.slots), t = tally(slots, responses);
+  const word = poll.type === 'poll' ? ANSWERS : { y: 'Booked' };
+  const rows = [
+    ['Name', ...slots.map(s => fmtSlot(s, tz) + (s.label ? ` (${s.label})` : '')), 'Comment', 'Last updated'],
+    ...responses.map(r => [r.name, ...slots.map(s => word[r.answers?.[s.id]] ?? ''), r.comment ?? '', r.updatedAt ? fmtMoment(r.updatedAt, tz) : '']),
+  ];
+  const total = (label, k) => rows.push([label, ...slots.map(s => t.get(s.id)[k]), '', '']);
+  if (poll.type === 'poll') { total('Total yes', 'y'); total('Total if need be', 'm'); total('Total no', 'n'); } else total('Total booked', 'y');
+  return rows;
+}
+
+/** Names and comments come from strangers, so cells that a spreadsheet would run as formulas are defused. */
+export const safeCell = v => (typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
+export const toCsv = rows => '\ufeff' + rows.map(r => r.map(c => {
+  const v = String(safeCell(c));
+  return /[",\n\r]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v;
+}).join(',')).join('\r\n');
+
+const icsTime = ms => new Date(ms).toISOString().replace(/[-:]|\.\d{3}/g, '');
+const icsDate = ms => icsTime(ms).slice(0, 8);
+const icsText = t => String(t).replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1');
+function fold(line) {
+  // Lines are limited to 75 bytes, and a character must not be split.
+  const enc = new TextEncoder(); let out = '', size = 0;
+  for (const ch of line) {
+    const n = enc.encode(ch).length;
+    if (size + n > 74) { out += '\r\n '; size = 1; }
+    out += ch; size += n;
+  }
+  return out;
+}
+export function toIcs(poll, slots, url, now = Date.now()) {
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//GatherSlot//EN', 'METHOD:PUBLISH'];
+  for (const s of slots) {
+    lines.push('BEGIN:VEVENT', `UID:${poll.id}-${s.id}@gatherslot`, `DTSTAMP:${icsTime(now)}`,
+      s.allDay ? `DTSTART;VALUE=DATE:${icsDate(s.start)}` : `DTSTART:${icsTime(s.start)}`,
+      s.allDay ? `DTEND;VALUE=DATE:${icsDate(s.end)}` : `DTEND:${icsTime(s.end)}`,
+      `SUMMARY:${icsText(poll.title + (s.label ? ` (${s.label})` : ''))}`,
+      `DESCRIPTION:${icsText([poll.description, url].filter(Boolean).join('\n\n'))}`);
+    if (poll.location) lines.push(`LOCATION:${icsText(poll.location)}`);
+    lines.push('END:VEVENT');
+  }
+  return [...lines, 'END:VCALENDAR', ''].map(fold).join('\r\n');
+}
+export function googleCalendarUrl(poll, s, url) {
+  const t = s.allDay ? icsDate : icsTime;
+  return 'https://calendar.google.com/calendar/render?' + new URLSearchParams({
+    action: 'TEMPLATE', text: poll.title, dates: `${t(s.start)}/${t(s.end)}`,
+    details: [poll.description, url].filter(Boolean).join('\n\n'), location: poll.location ?? '',
+  });
+}
+
+export function parseInvitees(text, existing = []) {
+  const known = new Map(existing.map(i => [i.email, i]));
+  const emails = [...new Set((text.toLowerCase().match(/[^\s,;<>"']+@[^\s,;<>"']+\.[^\s,;<>"']+/g) ?? []))];
+  return emails.map(email => known.get(email) ?? { email, token: newId(12) });
+}

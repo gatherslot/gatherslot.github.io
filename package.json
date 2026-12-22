@@ -1,0 +1,18 @@
+{
+  "name": "gatherslot",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "vendor": "node tools/vendor.mjs",
+    "test": "node --test tests/unit.test.mjs",
+    "test:emulator": "firebase emulators:exec --only auth,firestore --project gatherslot 'node tests/run-emulator.mjs'"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "@fontsource-variable/atkinson-hyperlegible-next": "^5.3.1",
+    "esbuild": "^0.28.2",
+    "firebase": "^13.5.1",
+    "firebase-tools": "^14.27.0",
+    "write-excel-file": "^4.1.21"
+  }
+}

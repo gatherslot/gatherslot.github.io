@@ -1,0 +1,104 @@
+// Drives the real site in Chromium: organiser and respondents, from first poll to deletion.
+import test, { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { extname } from 'node:path';
+import { execFileSync } from 'node:child_process';
+const require = createRequire(import.meta.url);
+let chromium; try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim() + '/playwright')); }
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const shots = process.env.SHOTS; if (shots) mkdirSync(shots, { recursive: true });
+let server, browser, base, org, link, errors = [];
+const page = async (viewport = { width: 1200, height: 900 }, timezoneId = 'Europe/London') => {
+  const c = await browser.newContext({ viewport, timezoneId, locale: 'en-GB', acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] });
+  const p = await c.newPage(); p.setDefaultTimeout(10000);
+  p.on('pageerror', e => errors.push(e.message)); p.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  p.on('dialog', d => d.accept()); return p;
+};
+const shot = (p, n) => shots && p.screenshot({ path: `${shots}/${n}.png`, fullPage: true });
+const paint = async (p, col, from, to) => {
+  await p.locator('.cal-scroll').evaluate((e, y) => { e.scrollTop = y; }, (from - 1) * 44); await p.locator('.cal-scroll').scrollIntoViewIfNeeded();
+  const b = await p.locator('.cal-col').nth(col).boundingBox();
+  await p.mouse.move(b.x + 20, b.y + from * 44 + 1); await p.mouse.down(); await p.mouse.move(b.x + 20, b.y + to * 44, { steps: 4 }); await p.mouse.up();
+};
+const answer = async (p, name, taps) => { for (const [i, n] of taps) for (let k = 0; k < n; k++) await p.locator('.slot').nth(i).click(); await p.getByLabel('Your name').fill(name); await p.getByRole('button', { name: 'Send my answer' }).click(); await p.getByText('has been saved').waitFor(); };
+
+before(async () => {
+  server = createServer((q, r) => { try { const f = '.' + (q.url.split('?')[0].replace(/\/$/, '/index.html')); const d = readFileSync(f); r.writeHead(200, { 'content-type': types[extname(f)] ?? 'text/plain' }); r.end(d); } catch { r.writeHead(404); r.end(); } });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${server.address().port}/`; browser = await chromium.launch();
+});
+after(async () => { await browser?.close(); server?.close(); });
+
+test('organiser paints times and gets a link', async () => {
+  org = await page(); await org.goto(`${base}?emulator=ann`); await org.locator('.landing').waitFor(); await shot(org, '1-landing');
+  await org.getByRole('button', { name: /Sign in with Google/ }).click(); await org.getByRole('link', { name: 'New poll' }).click();
+  await org.getByLabel('Title').fill('Reading group'); await org.getByRole('button', { name: 'Next week' }).click();
+  await paint(org, 0, 9, 10); await paint(org, 0, 14, 16); await paint(org, 2, 11, 12);
+  assert.equal(await org.locator('.block').count(), 3);
+  assert.match(await org.locator('.slots li').first().innerText(), /09:00 to 10:00/);
+  assert.match(await org.locator('.slots li').nth(1).innerText(), /14:00 to 16:00/);
+  await org.getByLabel(/Invite by email/).fill('bo@example.com\ncy@example.com'); await shot(org, '2-editor');
+  await org.getByRole('button', { name: 'Save and get link' }).click();
+  link = await org.getByLabel('Link to share').inputValue(); assert.match(link, /#\/p\/[A-Za-z0-9]{22}$/);
+});
+test('respondents answer without signing in, in their own time zone, and answers stay hidden', async () => {
+  const bo = await page({ width: 390, height: 844 }, 'Europe/Amsterdam'); await bo.goto(link); await bo.locator('.slot').first().waitFor();
+  assert.match(await bo.locator('.slot').first().innerText(), /10:00 to 11:00/); await shot(bo, '3-respond-phone');
+  await answer(bo, 'Bo', [[0, 1], [1, 2], [2, 3]]);
+  await bo.goto(base); await bo.goto(link); await bo.getByRole('button', { name: 'Update my answer' }).waitFor();
+  assert.equal(await bo.getByLabel('Your name').inputValue(), 'Bo'); assert.match(await bo.locator('.slot').nth(1).innerText(), /If need be/);
+  const cy = await page(); await cy.goto(link); await cy.locator('.slot').first().waitFor(); assert.equal(await cy.getByText('Bo', { exact: true }).count(), 0);
+  await answer(cy, '=Cy', [[0, 1], [1, 1]]);
+  await org.getByRole('button', { name: 'Refresh' }).click(); await org.getByText('2 responses', { exact: true }).waitFor();
+  await org.getByRole('button', { name: 'Show answers to respondents' }).click(); await org.getByRole('button', { name: 'Hide answers from respondents' }).waitFor(); await shot(org, '4-results');
+  await cy.goto(base); await cy.goto(link); await cy.getByText('2 responses so far').waitFor();
+});
+test('downloads', async () => {
+  const get = async n => { const [d] = await Promise.all([org.waitForEvent('download'), org.getByRole('button', { name: n }).click()]); return [d.suggestedFilename(), await d.path()]; };
+  const [n1, f1] = await get('Download CSV'); assert.equal(n1, 'Reading-group.csv'); const csv = readFileSync(f1, 'utf8'); assert.match(csv, /'=Cy,Yes,Yes,/); assert.match(csv, /Bo,Yes,If need be,No/);
+  const [n2, f2] = await get('Download Excel'); assert.equal(n2, 'Reading-group.xlsx');
+  const xml = execFileSync('unzip', ['-p', f2], { encoding: 'utf8', maxBuffer: 1e8 }); assert.match(xml, /Bo/); assert.match(xml, /If need be/); assert.doesNotMatch(xml, /<f>/);
+});
+test('editing times keeps the link and the unaffected answers', async () => {
+  await org.getByRole('link', { name: 'Edit times and details' }).click(); await org.locator('.block').first().waitFor();
+  await org.locator('.block').nth(2).focus(); await org.keyboard.press('ArrowDown');
+  await org.getByRole('button', { name: 'Save changes' }).click(); await org.getByLabel('Link to share').waitFor();
+  assert.equal(await org.getByLabel('Link to share').inputValue(), link);
+  const row = await org.locator('tbody tr', { hasText: 'Bo' }).innerText(); assert.match(row, /Yes[\s\S]*If need be[\s\S]*–/);
+});
+test('organiser adds, edits and removes a person, then chooses a time', async () => {
+  await org.getByRole('button', { name: 'Add a person' }).click(); await org.locator('dialog .slot').first().click(); await org.locator('dialog input').fill('Di'); await org.locator('dialog').getByRole('button', { name: 'Save' }).click();
+  await org.getByText('3 responses', { exact: true }).waitFor(); await org.getByRole('button', { name: 'Remove Di' }).click(); await org.getByText('2 responses', { exact: true }).waitFor();
+  await org.locator('.choose input').first().check(); await org.getByRole('button', { name: 'Save choice' }).click(); await org.getByText(/^Group poll\. Closed/).waitFor();
+  const p = await page(); await p.goto(link); await p.getByText('Chosen time').waitFor(); await shot(p, '5-chosen');
+  const [d] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Calendar file' }).click()]); assert.match(readFileSync(await d.path(), 'utf8'), /BEGIN:VEVENT/);
+  assert.equal(await p.getByLabel('Your name').count(), 0);
+});
+test('duplicate opens the editor straight away and shares nothing with the original', async () => {
+  await org.getByRole('link', { name: 'Duplicate' }).click(); await org.getByRole('heading', { name: 'Duplicate poll' }).waitFor();
+  assert.equal(await org.getByLabel('Title').inputValue(), 'Reading group (copy)'); assert.equal(await org.locator('.slots li').count(), 3);
+  await org.getByRole('button', { name: 'Save and get link' }).click(); await org.getByText('No responses yet.', { exact: false }).waitFor();
+  assert.notEqual(await org.getByLabel('Link to share').inputValue(), link);
+});
+test('booking page: two people cannot book the same time', async () => {
+  await org.getByRole('link', { name: 'Duplicate' }).click(); await org.getByRole('heading', { name: 'Duplicate poll' }).waitFor(); await org.getByLabel(/Booking page/).check();
+  await org.getByLabel('Title').fill('Office hours'); await org.getByRole('button', { name: 'Save and get link' }).click(); await org.getByRole('heading', { name: 'Office hours' }).waitFor();
+  const url = await org.getByLabel('Link to share').inputValue(), [a, b] = [await page(), await page()];
+  for (const p of [a, b]) { await p.goto(url); await p.locator('.slot').first().click(); await p.getByLabel('Your name').fill('X'); }
+  await Promise.all([a, b].map(p => p.getByRole('button', { name: 'Send my answer' }).click()));
+  const won = await Promise.all([a, b].map(p => Promise.race([p.getByText('has been saved').waitFor().then(() => 1), p.getByText('Someone has just taken').waitFor().then(() => 0)])));
+  assert.equal(won[0] + won[1], 1); errors = errors.filter(e => !/40[039]/.test(e)); // The refused write is expected.
+  const loser = won[0] ? b : a; assert.match(await loser.locator('.slot').first().innerText(), /Full/); await shot(loser, '6-booking');
+});
+test('another organiser cannot open the results, and delete removes the poll', async () => {
+  const eve = await page(); await eve.goto(`${base}?emulator=eve`); await eve.getByRole('button', { name: /Sign in with Google/ }).click(); await eve.getByText('Nothing here yet').waitFor();
+  await eve.goto(link.replace('emulator=ann', 'emulator=eve').replace('#/p/', '#/m/')); await eve.getByRole('heading', { name: /Nothing here|did not load/ }).waitFor(); await eve.close();
+  errors = errors.filter(e => !/permission|403|400|evaluation error/i.test(e));
+  await org.getByRole('link', { name: 'My polls' }).first().click(); await org.locator('tbody tr').nth(2).waitFor(); await org.waitForTimeout(500); await shot(org, '7-list');
+  await org.getByRole('link', { name: 'Reading group', exact: true }).click(); await org.getByRole('button', { name: 'Delete this poll' }).click(); await org.getByText('Deleted.').waitFor();
+  const p = await page(); await p.goto(link); await p.getByText('does not lead to a poll').waitFor();
+});
+test('no unexpected errors in the browser console', () => assert.deepEqual(errors, []));

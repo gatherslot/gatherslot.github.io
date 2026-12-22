@@ -1,0 +1,89 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isOrganiser() { return signedIn() && request.auth.token.firebase.sign_in_provider == 'google.com'; }
+    function pollPath(id) { return /databases/$(database)/documents/polls/$(id); }
+    function poll(id) { return get(pollPath(id)).data; }
+    function owns(id) { return isOrganiser() && poll(id).ownerUid == request.auth.uid; }
+    function isOpen(p) { return !p.closed && (p.deadline == null || request.time.toMillis() < p.deadline); }
+
+    match /polls/{id} {
+      // Anyone who holds the link can open that one poll. Nobody can list polls but their own.
+      allow get: if true;
+      allow list: if signedIn() && resource.data.ownerUid == request.auth.uid;
+      allow create: if isOrganiser() && validPoll(request.resource.data) && id.size() >= 20;
+      allow update: if isOrganiser() && resource.data.ownerUid == request.auth.uid && validPoll(request.resource.data);
+      allow delete: if isOrganiser() && resource.data.ownerUid == request.auth.uid;
+
+      function validPoll(d) {
+        return d.ownerUid == request.auth.uid
+          && d.type in ['poll', 'signup', 'booking']
+          && d.title is string && d.title.size() > 0 && d.title.size() <= 150
+          && d.description is string && d.description.size() <= 3000
+          && d.location is string && d.location.size() <= 500
+          && d.organiser is string && d.organiser.size() <= 100
+          && d.slots is list && d.slots.size() > 0 && d.slots.size() <= 1000
+          && d.finalIds is list && d.caps is map
+          && d.showResponses is bool && d.closed is bool
+          && (d.deadline == null || d.deadline is int)
+          && d.colour is string && d.colour.matches('^#[0-9a-f]{6}$')
+          && d.logo is string && d.logo.size() <= 150000
+          && (d.logo == '' || d.logo.matches('^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$'));
+      }
+
+      match /private/settings {
+        allow read, delete: if owns(id);
+        allow write: if isOrganiser()
+          && getAfter(pollPath(id)).data.ownerUid == request.auth.uid
+          && request.resource.data.email == request.auth.token.email
+          && request.resource.data.invitees.size() <= 500
+          && (request.resource.data.webhook == '' || request.resource.data.webhook.matches('^https://hooks[.]zapier[.]com/.*'));
+      }
+      // Written only by the mail script.
+      match /private/mail { allow read, delete: if owns(id); }
+      match /private/{any} { allow list: if owns(id); }
+
+      match /responses/{rid} {
+        allow get: if (signedIn() && rid == request.auth.uid) || poll(id).showResponses || owns(id);
+        allow list: if poll(id).showResponses || owns(id);
+        allow create, update: if signedIn() && validResponse(request.resource.data)
+          && ((rid == request.auth.uid && isOpen(poll(id))) || owns(id));
+        allow delete: if owns(id);
+
+        function validResponse(d) {
+          return d.keys().hasOnly(['uid', 'name', 'answers', 'comment', 'invite', 'updatedAt'])
+            && d.uid == request.auth.uid
+            && d.name is string && d.name.size() > 0 && d.name.size() <= 80
+            && d.answers is map && d.answers.size() <= 1000
+            && d.comment is string && d.comment.size() <= 1000
+            && d.invite is string && d.invite.size() <= 40
+            && d.updatedAt == request.time;
+        }
+      }
+
+      // One document per taken place, named slotId__number. Two people can never hold the same one.
+      match /claims/{claim} {
+        allow read: if true;
+        allow create: if signedIn() && request.resource.data.keys().hasOnly(['uid', 'rid'])
+          && request.resource.data.uid == request.auth.uid
+          && claim.matches('^[A-Za-z0-9]+__[0-9]{1,4}$')
+          && claim.split('__')[0] in poll(id).caps
+          && int(claim.split('__')[1]) < poll(id).caps[claim.split('__')[0]]
+          && ((request.resource.data.rid == request.auth.uid && isOpen(poll(id))) || owns(id));
+        allow delete: if signedIn() && ((resource.data.rid == request.auth.uid && isOpen(poll(id))) || owns(id));
+      }
+    }
+
+    // Messages for the mail script, which is the only reader.
+    match /queue/{qid} {
+      allow create, update: if signedIn()
+        && request.resource.data.keys().hasOnly(['pollId', 'kind', 'at'])
+        && request.resource.data.at == request.time
+        && qid == request.resource.data.pollId + '_' + request.resource.data.kind + '_' + request.auth.uid
+        && ((request.resource.data.kind == 'response'
+              && existsAfter(/databases/$(database)/documents/polls/$(request.resource.data.pollId)/responses/$(request.auth.uid)))
+            || (request.resource.data.kind in ['invite', 'reminder', 'final'] && owns(request.resource.data.pollId)));
+    }
+  }
+}
