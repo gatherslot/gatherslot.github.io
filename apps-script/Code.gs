@@ -9,6 +9,8 @@ var SITES = ['https://gatherslot.github.io/', 'https://kurtmarais.github.io/gath
 var BASE = 'https://firestore.googleapis.com/v1/projects/' + PROJECT + '/databases/(default)/documents';
 
 function setup() {
+  // Stop here with a readable error if the database cannot be reached.
+  if (!call('get', '/polls?pageSize=1')) throw new Error('No Firestore database found in the project ' + PROJECT + '.');
   ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('tick').timeBased().everyMinutes(5).create();
   tick();

@@ -70,11 +70,11 @@ export function board(poll, answers, { tz, left = () => null, readonly = false, 
     }));
   }
 
-  const brushes = isPoll && !readonly && h('div.brushes', { role: 'group', 'aria-label': 'Answer to give' },
+  const brushes = isPoll && !readonly && h('div.brushes', h('div.seg', { role: 'group', 'aria-label': 'Answer to give' },
     Object.entries(ANSWERS).map(([k, t]) => h('button.brush', { type: 'button', 'data-a': k, 'aria-pressed': String(k === brush), onclick: e => {
       brush = k;
       for (const b of e.currentTarget.parentElement.querySelectorAll('.brush')) b.setAttribute('aria-pressed', String(b === e.currentTarget));
-    } }, icon(k), t)),
+    } }, icon(k), t))),
     h('button.link', { type: 'button', onclick: () => poll.slots.forEach(s => { if (!answers[s.id]) set(s, 'n'); }) }, 'Mark the rest as no'));
   draw();
   const el = h(poll.slots.some(s => s.label) ? 'div.board.tall' : 'div.board', brushes && h('p.lead', 'Pick an answer, then tap the times it applies to.'), brushes, rows);

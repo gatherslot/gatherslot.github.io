@@ -63,7 +63,7 @@ test('respondents answer without signing in, in their own time zone, and answers
   const [t0, t1] = [await cy.locator('.tile').nth(0).boundingBox(), await cy.locator('.tile').nth(1).boundingBox()];
   await cy.mouse.move(t0.x + 30, t0.y + 30); await cy.mouse.down(); await cy.mouse.move(t1.x + 30, t1.y + 30, { steps: 8 }); await cy.mouse.up();
   await cy.waitForTimeout(300); // Let the fill finish, with the mouse still over the tile.
-  assert.match(await cy.locator('.tile').nth(1).evaluate(e => getComputedStyle(e).backgroundColor), /23, 113, 74/);
+  assert.match(await cy.locator('.tile').nth(1).evaluate(e => getComputedStyle(e).backgroundColor), /47, 107, 82/);
   await shot(cy, '3c-respond-desktop'); await send(cy, '=Cy');
   await org.getByRole('button', { name: 'Refresh' }).click(); await org.getByText('2 responses', { exact: true }).waitFor();
   await org.getByRole('button', { name: 'Show answers to respondents' }).click(); await org.getByRole('button', { name: 'Hide answers from respondents' }).waitFor(); await shot(org, '4-results');

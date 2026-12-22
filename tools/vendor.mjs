@@ -11,8 +11,7 @@ export { getAuth, connectAuthEmulator, signInAnonymously, signInWithPopup, signI
 export { getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, getCount, query, where, writeBatch, updateDoc, deleteDoc, serverTimestamp } from 'firebase/firestore/lite';`, 'vendor/firebase.js'),
   lib(`export { default } from 'write-excel-file/universal-single-thread';`, 'vendor/xlsx.js'),
 ]);
-const f = 'node_modules/@fontsource-variable/stix-two-text/';
-copyFileSync(f + 'files/stix-two-text-latin-wght-normal.woff2', 'fonts/stix-latin.woff2');
-copyFileSync(f + 'files/stix-two-text-latin-ext-wght-normal.woff2', 'fonts/stix-latin-ext.woff2');
-copyFileSync(f + 'LICENSE', 'fonts/STIX-OFL.txt');
-// fonts/reyk-black.woff2 is copied from https://github.com/nwah/Reyk
+const f = 'node_modules/@fontsource-variable/atkinson-hyperlegible-next/';
+copyFileSync(f + 'files/atkinson-hyperlegible-next-latin-wght-normal.woff2', 'fonts/atkinson-latin.woff2');
+copyFileSync(f + 'files/atkinson-hyperlegible-next-latin-ext-wght-normal.woff2', 'fonts/atkinson-latin-ext.woff2');
+copyFileSync(f + 'LICENSE', 'fonts/LICENSE');

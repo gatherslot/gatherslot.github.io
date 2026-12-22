@@ -6,7 +6,7 @@ import { board, icon } from './board.js';
 import { RETENTION_DAYS } from './config.js';
 
 const main = document.getElementById('main'), top = document.getElementById('top'), foot = document.getElementById('foot');
-const COLOUR = '#2340a8';
+const COLOUR = '#1f2d4d';
 const TYPES = {
   poll: ['Group poll', 'Everyone marks the times that suit them.'],
   signup: ['Sign-up sheet', 'People put their name to one or more sessions. Places can be limited.'],
@@ -24,7 +24,7 @@ let leaveCheck = null; // Set by the editor while there are unsaved changes.
 function brand(colour = COLOUR) {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(colour.slice(i, i + 2), 16));
   document.documentElement.style.setProperty('--brand', colour);
-  document.documentElement.style.setProperty('--on-brand', (r * 299 + g * 587 + b * 114) / 1000 > 150 ? '#1c2430' : '#ffffff');
+  document.documentElement.style.setProperty('--on-brand', (r * 299 + g * 587 + b * 114) / 1000 > 150 ? '#16213a' : '#ffffff');
 }
 function chrome(poll) {
   const u = db.user();

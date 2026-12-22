@@ -4,12 +4,12 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-const mails = [], hooks = []; let quota = 100;
+const mails = [], hooks = [], triggers = []; let quota = 100;
 const ctx = vm.createContext({
   console,
   MailApp: { getRemainingDailyQuota: () => quota, sendEmail: (to, subject, body, o) => { quota--; mails.push({ to, subject, body, ...o }); } },
   LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
-  ScriptApp: { getOAuthToken: () => 'owner' },
+  ScriptApp: { getOAuthToken: () => 'owner', getProjectTriggers: () => triggers.slice(), deleteTrigger: t => triggers.splice(triggers.indexOf(t), 1), newTrigger: name => ({ timeBased: () => ({ everyMinutes: n => ({ create: () => triggers.push(name + n) }) }) }) },
   Utilities: { formatDate: (d, timeZone, f) => new Intl.DateTimeFormat('en-GB', { timeZone, ...(f === 'HH:mm' ? {} : { day: 'numeric', month: 'short', year: 'numeric' }), ...(f.includes('HH') ? { hour: '2-digit', minute: '2-digit' } : {}) }).format(d) },
   UrlFetchApp: { fetch(url, o) {
     if (url.startsWith('https://hooks.')) { hooks.push({ url, ...JSON.parse(o.payload) }); return {}; }
@@ -63,4 +63,13 @@ test('expired polls are deleted with everything in them', () => {
   set('p3', { expireAt: now - 1 }); ctx.write('polls/p3/responses/a', { name: 'A' }); ctx.write('polls/p3/claims/s1__0', { rid: 'a' });
   run(); for (const p of ['', '/responses/a', '/claims/s1__0', '/private/settings']) assert.equal(ctx.read(`polls/p3${p}`), null);
   assert.ok(ctx.read('polls/p1'));
+});
+test('setup leaves one five-minute trigger, and stops with an error if the database is out of reach', () => {
+  ctx.setup(); ctx.setup(); assert.deepEqual(triggers, ['tick5']);
+  const fetch = ctx.UrlFetchApp.fetch; triggers.length = 0;
+  ctx.UrlFetchApp.fetch = () => ({ getResponseCode: () => 403, getContentText: () => 'no access' });
+  assert.throws(() => ctx.setup(), /Firestore 403/);
+  ctx.UrlFetchApp.fetch = () => ({ getResponseCode: () => 404, getContentText: () => '' });
+  assert.throws(() => ctx.setup(), /No Firestore database/);
+  ctx.UrlFetchApp.fetch = fetch; assert.deepEqual(triggers, []);
 });

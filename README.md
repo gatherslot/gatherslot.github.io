@@ -25,7 +25,7 @@ Everything except email works without this step. Use the Google account that own
 1. Open [script.google.com](https://script.google.com/) and start a new project.
 2. Replace the contents of `Code.gs` with [`apps-script/Code.gs`](apps-script/Code.gs).
 3. Under **Project Settings**, tick **Show "appsscript.json" manifest file in editor**, then replace that file with [`apps-script/appsscript.json`](apps-script/appsscript.json).
-4. Select the function `setup`, click **Run** and approve the permissions. Google warns that the app is unverified, because it is your own private script.
+4. Select the function `setup`, click **Run** and approve the permissions. Google warns that the app is unverified, because it is your own private script. The log then shows `Ready.` and the number of emails left today.
 
 The script checks for work every five minutes. It has no public address.
 
@@ -47,16 +47,6 @@ If the log shows a Firestore 403 error, open **Project Settings > Google Cloud P
 - Polls are deleted 90 days after their last date or deadline. The mail script does this, so step 3 is needed for it.
 - The Firebase values in `js/config.js` are public identifiers, not secrets. Never commit a service account key.
 
-## Fonts
+## Font
 
-[Reyk](https://github.com/nwah/Reyk) by Noah Burney for the site title and STIX Two Text for everything else, both under the SIL Open Font License. The licences are in `fonts/`.
-
-## Development
-
-There is no build step. The bundles in `vendor/` are regenerated with `npm run vendor`.
-
-```
-npm install
-npm test                 # slot logic, exports and calendar files
-npm run test:emulator    # access rules, mail script and full browser run (needs Java 21)
-```
+Atkinson Hyperlegible Next, under the SIL Open Font License. The licence is in `fonts/`.

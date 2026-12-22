@@ -9,7 +9,7 @@
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",
-    "@fontsource-variable/stix-two-text": "^5.3.1",
+    "@fontsource-variable/atkinson-hyperlegible-next": "^5.3.1",
     "esbuild": "^0.28.2",
     "firebase": "^13.5.1",
     "firebase-tools": "^14.27.0",
