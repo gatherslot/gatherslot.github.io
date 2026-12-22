@@ -23,7 +23,7 @@ const paint = async (p, col, from, to) => {
   const b = await p.locator('.cal-col').nth(col).boundingBox();
   await p.mouse.move(b.x + 20, b.y + from * 44 + 1); await p.mouse.down(); await p.mouse.move(b.x + 20, b.y + to * 44, { steps: 4 }); await p.mouse.up();
 };
-const mark = async (p, brush, ...tiles) => { await p.locator('.brush', { hasText: brush }).click(); for (const i of tiles) await p.locator('.tile').nth(i).click(); };
+const mark = async (p, answer, ...rows) => { for (const i of rows) await p.locator('.slot').nth(i).getByRole('button', { name: answer, exact: true }).click(); };
 const send = async (p, name) => { await p.getByLabel('Your name').fill(name); await p.getByRole('button', { name: 'Send my answer' }).click(); await p.getByText('has been saved').waitFor(); };
 
 before(async () => {
@@ -46,24 +46,25 @@ test('organiser paints times and gets a link', async () => {
   link = await org.getByLabel('Link to share').inputValue(); assert.match(link, /#\/p\/[A-Za-z0-9]{22}$/);
 });
 test('respondents answer without signing in, in their own time zone, and answers stay hidden', async () => {
-  const bo = await page({ width: 390, height: 844 }, 'Europe/Amsterdam'); await bo.goto(link); await bo.locator('.tile').first().waitFor();
-  assert.match(await bo.locator('.tile').first().innerText(), /09:00\s+to 10:00/); await bo.getByRole('button', { name: /Convert to my time/ }).click();
-  assert.match(await bo.locator('.tile').first().innerText(), /10:00\s+to 11:00/);
+  const bo = await page({ width: 390, height: 844 }, 'Europe/Amsterdam'); await bo.goto(link); await bo.locator('.slot').first().waitFor();
+  assert.match(await bo.locator('.slot').first().innerText(), /09:00\s+to 10:00/); await bo.getByRole('button', { name: /Convert to my time/ }).click();
+  assert.match(await bo.locator('.slot').first().innerText(), /10:00\s+to 11:00/);
   await mark(bo, 'Yes', 0); await mark(bo, 'If need be', 1); await mark(bo, 'No', 2); await shot(bo, '3-respond-phone');
-  await bo.getByRole('button', { name: /Back to Europe\/London/ }).click(); assert.match(await bo.locator('.tile').nth(1).innerText(), /14:00[\s\S]*If need be/);
-  const sizes = await bo.locator('.tile').evaluateAll(t => [...new Set(t.map(x => `${x.offsetWidth}x${x.offsetHeight}`))]); assert.equal(sizes.length, 1);
-  // Every day has the same structure, so tiles line up under each other.
-  const rows = await bo.locator('.row').evaluateAll(r => r.map(x => { const t = x.querySelector('.tile').getBoundingClientRect(), b = x.getBoundingClientRect(); return [t.left, Math.round(t.top - b.top), b.bottom - t.bottom].join(); }));
-  assert.equal(new Set(rows).size, 1, rows.join(' | ')); assert.equal(await bo.locator('.whole').count(), 2);
+  await bo.getByRole('button', { name: /Back to Europe\/London/ }).click(); assert.match(await bo.locator('.slot').nth(1).innerText(), /14:00[\s\S]*If need be/);
+  const sizes = await bo.locator('.slot').evaluateAll(t => [...new Set(t.map(x => `${x.offsetWidth}x${x.offsetHeight}`))]); assert.equal(sizes.length, 1);
+  // Every day has the same structure, so rows line up under each other.
+  const rows = await bo.locator('.day').evaluateAll(r => r.map(x => { const t = x.querySelector('.slot').getBoundingClientRect(), b = x.getBoundingClientRect(); return [t.left, Math.round(t.top - b.top)].join(); }));
+  assert.equal(new Set(rows).size, 1, rows.join(' | ')); assert.equal(await bo.locator('.day-head button').count(), 2);
   await send(bo, 'Bo'); await shot(bo, '3b-thanks-phone');
   await bo.goto(base); await bo.goto(link); await bo.getByRole('button', { name: 'Update my answer' }).waitFor();
-  assert.equal(await bo.getByLabel('Your name').inputValue(), 'Bo'); assert.match(await bo.locator('.tile').nth(1).innerText(), /If need be/);
-  const cy = await page(); await cy.goto(link); await cy.locator('.tile').first().waitFor(); assert.equal(await cy.getByRole('button', { name: /Convert/ }).count(), 0); assert.equal(await cy.getByText('Bo', { exact: true }).count(), 0);
-  // One mouse stroke across two tiles.
-  const [t0, t1] = [await cy.locator('.tile').nth(0).boundingBox(), await cy.locator('.tile').nth(1).boundingBox()];
-  await cy.mouse.move(t0.x + 30, t0.y + 30); await cy.mouse.down(); await cy.mouse.move(t1.x + 30, t1.y + 30, { steps: 8 }); await cy.mouse.up();
-  await cy.waitForTimeout(300); // Let the fill finish, with the mouse still over the tile.
-  assert.match(await cy.locator('.tile').nth(1).evaluate(e => getComputedStyle(e).backgroundColor), /47, 107, 82/);
+  assert.equal(await bo.getByLabel('Your name').inputValue(), 'Bo'); assert.match(await bo.locator('.slot').nth(1).innerText(), /If need be/);
+  const cy = await page(); await cy.goto(link); await cy.locator('.slot').first().waitFor(); assert.equal(await cy.getByRole('button', { name: /Convert/ }).count(), 0); assert.equal(await cy.getByText('Bo', { exact: true }).count(), 0);
+  // The row takes the colour of its answer, pressing the answer again clears it, and the links fill in several rows.
+  const answer = i => cy.locator('.slot').nth(i).getAttribute('data-a'), yes = i => mark(cy, 'Yes', i);
+  await yes(0); assert.equal(await cy.locator('.slot .time').first().evaluate(e => getComputedStyle(e).backgroundColor), 'rgb(169, 220, 177)');
+  await yes(0); assert.equal(await answer(0), '');
+  await cy.getByRole('button', { name: /^Yes to all of Mon/ }).click(); await cy.getByRole('button', { name: 'Mark the rest as no' }).click();
+  assert.deepEqual([await answer(0), await answer(1), await answer(2)], ['y', 'y', 'n']); await mark(cy, 'No', 2); assert.equal(await answer(2), '');
   await shot(cy, '3c-respond-desktop'); await send(cy, '=Cy');
   await org.getByRole('button', { name: 'Refresh' }).click(); await org.getByText('2 responses', { exact: true }).waitFor();
   await org.getByRole('button', { name: 'Show answers to respondents' }).click(); await org.getByRole('button', { name: 'Hide answers from respondents' }).waitFor(); await shot(org, '4-results');
@@ -87,11 +88,11 @@ test('a poll set in another time zone keeps its clock times', async () => {
   await p.getByLabel('Title').fill('Tokyo call'); await p.locator('select[name=timezone]').selectOption('Asia/Tokyo');
   await p.getByLabel('Date', { exact: true }).fill('2027-07-05'); await p.getByRole('button', { name: 'Add time' }).click(); await p.locator('input[name=deadline]').fill('2027-07-01T12:00');
   await p.getByRole('button', { name: 'Save and get link' }).click(); await p.getByText(/deadline Thu, 1 Jul 2027, 12:00[\s\S]*Times are in Asia\/Tokyo/).waitFor();
-  const url = await p.getByLabel('Link to share').inputValue(); await p.goto(url); await p.locator('.tile').first().waitFor();
-  assert.match(await p.locator('.tile').first().innerText(), /09:00/); await p.getByRole('button', { name: /Convert to my time/ }).click(); assert.match(await p.locator('.tile').first().innerText(), /01:00/);
+  const url = await p.getByLabel('Link to share').inputValue(); await p.goto(url); await p.locator('.slot').first().waitFor();
+  assert.match(await p.locator('.slot').first().innerText(), /09:00/); await p.getByRole('button', { name: /Convert to my time/ }).click(); assert.match(await p.locator('.slot').first().innerText(), /01:00/);
 });
 test('organiser adds, edits and removes a person, then chooses a time', async () => {
-  await org.getByRole('button', { name: 'Add a person' }).click(); await org.locator('dialog .tile').first().click(); await org.locator('dialog input').fill('Di'); await org.locator('dialog').getByRole('button', { name: 'Save' }).click();
+  await org.getByRole('button', { name: 'Add a person' }).click(); await org.locator('dialog .slot').first().getByRole('button', { name: 'Yes', exact: true }).click(); await org.locator('dialog input').fill('Di'); await org.locator('dialog').getByRole('button', { name: 'Save' }).click();
   await org.getByText('3 responses', { exact: true }).waitFor(); await org.getByRole('button', { name: 'Remove Di' }).click(); await org.getByText('2 responses', { exact: true }).waitFor();
   await org.locator('.choose input').first().check(); await org.getByRole('button', { name: 'Save choice' }).click(); await org.getByText(/^Group poll\. Closed/).waitFor();
   const p = await page(); await p.goto(link); await p.getByText('Chosen time').waitFor(); await shot(p, '5-chosen');
@@ -108,11 +109,11 @@ test('booking page: two people cannot book the same time', async () => {
   await org.getByRole('link', { name: 'Duplicate' }).click(); await org.getByRole('heading', { name: 'Duplicate poll' }).waitFor(); await org.getByLabel(/Booking page/).check();
   await org.getByLabel('Title').fill('Office hours'); await org.getByRole('button', { name: 'Save and get link' }).click(); await org.getByRole('heading', { name: 'Office hours' }).waitFor();
   const url = await org.getByLabel('Link to share').inputValue(), [a, b] = [await page(), await page()];
-  for (const p of [a, b]) { await p.goto(url); await p.locator('.tile').first().click(); await p.getByLabel('Your name').fill('X'); }
+  for (const p of [a, b]) { await p.goto(url); await p.locator('.slot .pick').first().click(); await p.getByLabel('Your name').fill('X'); }
   await Promise.all([a, b].map(p => p.getByRole('button', { name: 'Send my answer' }).click()));
   const won = await Promise.all([a, b].map(p => Promise.race([p.getByText('has been saved').waitFor().then(() => 1), p.getByText('Someone has just taken').waitFor().then(() => 0)])));
   assert.equal(won[0] + won[1], 1); errors = errors.filter(e => !/40[039]/.test(e)); // The refused write is expected.
-  const loser = won[0] ? b : a; assert.match(await loser.locator('.tile').first().innerText(), /Full/); await shot(loser, '6-booking');
+  const loser = won[0] ? b : a; assert.match(await loser.locator('.slot').first().innerText(), /Full/); await shot(loser, '6-booking');
 });
 test('another organiser cannot open the results, and delete removes the poll', async () => {
   const eve = await page(); await eve.goto(`${base}?emulator=eve`); await eve.getByRole('button', { name: /Sign in with Google/ }).click(); await eve.getByText('Nothing here yet').waitFor();

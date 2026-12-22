@@ -6,7 +6,7 @@ import { board, icon } from './board.js';
 import { RETENTION_DAYS } from './config.js';
 
 const main = document.getElementById('main'), top = document.getElementById('top'), foot = document.getElementById('foot');
-const COLOUR = '#1f2d4d';
+const COLOUR = '#2340a8';
 const TYPES = {
   poll: ['Group poll', 'Everyone marks the times that suit them.'],
   signup: ['Sign-up sheet', 'People put their name to one or more sessions. Places can be limited.'],
@@ -24,7 +24,7 @@ let leaveCheck = null; // Set by the editor while there are unsaved changes.
 function brand(colour = COLOUR) {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(colour.slice(i, i + 2), 16));
   document.documentElement.style.setProperty('--brand', colour);
-  document.documentElement.style.setProperty('--on-brand', (r * 299 + g * 587 + b * 114) / 1000 > 150 ? '#16213a' : '#ffffff');
+  document.documentElement.style.setProperty('--on-brand', (r * 299 + g * 587 + b * 114) / 1000 > 150 ? '#1c2430' : '#ffffff');
 }
 function chrome(poll) {
   const u = db.user();
@@ -334,7 +334,7 @@ async function respond(id, token = '') {
       return toast('Someone has just taken that time. Please choose another.');
     }
     const booked = poll.type === 'poll' ? [] : S.sortSlots(poll.slots.filter(s => a[s.id]));
-    show(poll.title, h('h1.title', mine ? 'Your answer is updated' : `Thank you, ${name.value.trim()}`),
+    show(poll.title, h('h1', mine ? 'Your answer is updated' : `Thank you, ${name.value.trim()}`),
       h('p.lead', `Your answer to “${poll.title}” has been saved.`),
       booked.length > 0 && h('p.acts', calendarButtons(booked)),
       board(poll, a, { tz, readonly: true }).el,
@@ -344,7 +344,7 @@ async function respond(id, token = '') {
 
   draw();
   show(poll.title,
-    h('h1.title', poll.title), poll.organiser && h('p.quiet', `Organised by ${poll.organiser}`),
+    h('h1', poll.title), poll.organiser && h('p.quiet', `Organised by ${poll.organiser}`),
     poll.description && h('p.desc', poll.description),
     poll.location && h('p', 'Place: ', /^https?:\/\/\S+$/.test(poll.location) ? h('a', { href: poll.location, target: '_blank', rel: 'noopener noreferrer' }, poll.location) : poll.location),
     finals, !open && !poll.finalIds.length && h('p.note', 'This poll is closed and no longer takes answers.'),

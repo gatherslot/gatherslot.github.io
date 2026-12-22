@@ -7,7 +7,7 @@ export function h(spec, ...rest) {
   for (const [k, v] of Object.entries(props)) {
     if (v == null || v === false) continue;
     if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-    else if (k === 'style') Object.assign(el.style, v);
+    else if (k === 'style') for (const [p, x] of Object.entries(v)) p.startsWith('--') ? el.style.setProperty(p, x) : el.style[p] = x;
     else if (['value', 'checked', 'disabled', 'selected'].includes(k)) el[k] = v;
     else el.setAttribute(k, v === true ? '' : v);
   }
