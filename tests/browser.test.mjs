@@ -124,6 +124,21 @@ test('booking page: two people cannot book the same time', async () => {
   assert.equal(won[0] + won[1], 1); errors = errors.filter(e => !/40[039]/.test(e)); // The refused write is expected.
   const loser = won[0] ? b : a; assert.match(await loser.locator('.slot').first().innerText(), /Full/); await shot(loser, '6-booking');
 });
+test('calendar days are equally wide, and a phone shows three at a time', async () => {
+  const p = await page({ width: 390, height: 844 }); await p.goto(base); await p.locator('.slot').first().waitFor();
+  await p.evaluate(async () => {
+    const { board } = await import('/js/board.js'), t = Date.UTC(2027, 0, 4), H = 3600e3, mk = (id, d, a, b) => ({ id, start: t + (d * 24 + a) * H, end: t + (d * 24 + b) * H });
+    const slots = [mk('a', 0, 9, 11), mk('b', 0, 10, 12), mk('c', 1, 9, 10), mk('d', 2, 9, 10), mk('e', 3, 9, 10), mk('f', 4, 9, 10)];
+    const b = board({ type: 'poll', slots }, { a: 'y', b: 'y', c: 'y', d: 'y', e: 'y' }, { tz: 'UTC', views: true }); document.querySelector('main').replaceChildren(b.el);
+  });
+  await p.getByRole('button', { name: 'Calendar', exact: true }).click();
+  const widths = await p.locator('.wh:not(.hours)').evaluateAll(d => d.map(x => Math.round(x.getBoundingClientRect().width))); assert.equal(new Set(widths).size, 1, widths.join());
+  // The first time without an answer is on Friday, so the calendar opens there.
+  await p.getByText('Days 3 to 5 of 5').waitFor(); assert.ok(await p.getByRole('button', { name: 'Later days' }).isDisabled());
+  await p.getByRole('button', { name: 'Earlier days' }).click(); await p.getByText('Days 1 to 3 of 5').waitFor();
+  await p.locator('.week').evaluate(e => e.scrollBy({ left: 110 })); await p.getByText('Days 2 to 4 of 5').waitFor(); // What a swipe does.
+  await p.setViewportSize({ width: 1200, height: 900 }); await p.locator('.week-nav').waitFor({ state: 'hidden' });
+});
 test('another organiser cannot open the results, and delete removes the poll', async () => {
   const eve = await page(); await eve.goto(`${base}?emulator=eve`); await eve.getByRole('button', { name: /Sign in with Google/ }).click(); await eve.getByText('Nothing here yet').waitFor();
   await eve.goto(link.replace('emulator=ann', 'emulator=eve').replace('#/p/', '#/m/')); await eve.getByRole('heading', { name: /Nothing here|did not load/ }).waitFor(); await eve.close();
