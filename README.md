@@ -11,19 +11,12 @@ Organisers sign in with Google. Respondents open a link and give a name, without
 In the [Firebase console](https://console.firebase.google.com/project/gatherslot):
 
 1. **Authentication > Sign-in method:** enable **Google** and **Anonymous**. Anonymous sign-in lets a respondent's browser change its own answer. Nobody sees a sign-in step.
-2. **Authentication > Settings > Authorised domains:** add `gatherslot.github.io` (and `kurtmarais.github.io` if the site is also used there).
+2. **Authentication > Settings > Authorised domains:** add `gatherslot.github.io`.
 3. **Firestore > Rules:** replace everything with the contents of [`firestore.rules`](firestore.rules) and publish. The site cannot read or save anything until this is done.
 
 ### 2. GitHub Pages
 
-GitHub ties each `name.github.io` address to the account or organisation called `name`. To use `https://gatherslot.github.io/`:
-
-1. Set up a free [organisation](https://github.com/account/organizations/new?plan=free) called `gatherslot`.
-2. In this repository, open **Settings > General > Danger Zone > Transfer** and move it to that organisation.
-3. Rename the repository to `gatherslot.github.io`.
-4. Under **Settings > Pages**, choose **Deploy from a branch**, then `main` and `/ (root)`.
-
-Without steps 1 to 3 the site appears at `https://kurtmarais.github.io/gatherslot/`. It works at either address, and poll links always use the address the site is opened at.
+The site is served at <https://gatherslot.github.io/>. In **Settings > Pages**, choose **Deploy from a branch**, then `main` and `/ (root)`. GitHub gives this address only to a public repository named `gatherslot.github.io` in the `gatherslot` organisation.
 
 ### 3. Email
 

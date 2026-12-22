@@ -2,7 +2,7 @@ import { act, download, explain, h, toast } from './dom.js';
 import * as db from './db.js';
 import * as S from './slots.js';
 import { calendar } from './calendar.js';
-import { board } from './board.js';
+import { board, icon } from './board.js';
 import { RETENTION_DAYS } from './config.js';
 
 const main = document.getElementById('main'), top = document.getElementById('top'), foot = document.getElementById('foot');
@@ -234,7 +234,7 @@ async function manage(id) {
       h('small', isPoll ? `${t.y} yes, ${t.m} if need be` : s.places ? `${t.y} of ${s.places} taken` : `${t.y} signed up`));
   }), h('th', 'Comment'), h('th'))),
   h('tbody', responses.map(r => h('tr', h('th', r.name), slots.map(s => {
-    const a = r.answers[s.id]; return h(a ? `td.${a}` : 'td', { title: a && isPoll ? S.ANSWERS[a] : '' }, a ? (isPoll ? S.ANSWERS[a] : 'Booked') : '–');
+    const a = r.answers[s.id]; return h(a ? `td.${a}` : 'td', { title: a && isPoll ? S.ANSWERS[a] : '' }, a ? [icon(a), isPoll ? S.ANSWERS[a] : 'Booked'] : '–');
   }), h('td.comment', r.comment), h('td.acts',
     h('button.link', { 'aria-label': `Edit ${r.name}`, onclick: () => editPerson(r) }, 'Edit'),
     h('button.link', { 'aria-label': `Remove ${r.name}`, onclick: act(async () => { if (confirm(`Remove ${r.name} and their answers?`)) { await db.deleteResponse(id, r.id); await redo(); } }) }, 'Remove')))))));
@@ -320,7 +320,7 @@ async function respond(id, token = '') {
     if (!poll.showResponses) return;
     const slots = S.sortSlots(poll.slots), isPoll = poll.type === 'poll';
     seen.replaceChildren(h('h2', others.length === 1 ? '1 response so far' : `${others.length} responses so far`), others.length ? h('div.scroll', h('table.grid', h('thead', h('tr', h('th', 'Name'), slots.map(s => h('th', h('span', S.fmtDay(s, tz)), h('b', S.fmtTime(s, tz)))), h('th', 'Comment'))),
-      h('tbody', others.map(r => h('tr', h('th', r.name), slots.map(s => { const a = r.answers[s.id]; return h(a ? `td.${a}` : 'td', a ? (isPoll ? S.ANSWERS[a] : 'Booked') : '–'); }), h('td.comment', r.comment)))))) : '');
+      h('tbody', others.map(r => h('tr', h('th', r.name), slots.map(s => { const a = r.answers[s.id]; return h(a ? `td.${a}` : 'td', a ? [icon(a), isPoll ? S.ANSWERS[a] : 'Booked'] : '–'); }), h('td.comment', r.comment)))))) : '');
   }
   const submit = act(async () => {
     const a = clean(answers, poll);

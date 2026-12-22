@@ -52,6 +52,9 @@ test('respondents answer without signing in, in their own time zone, and answers
   await mark(bo, 'Yes', 0); await mark(bo, 'If need be', 1); await mark(bo, 'No', 2); await shot(bo, '3-respond-phone');
   await bo.getByRole('button', { name: /Back to Europe\/London/ }).click(); assert.match(await bo.locator('.tile').nth(1).innerText(), /14:00[\s\S]*If need be/);
   const sizes = await bo.locator('.tile').evaluateAll(t => [...new Set(t.map(x => `${x.offsetWidth}x${x.offsetHeight}`))]); assert.equal(sizes.length, 1);
+  // Every day has the same structure, so tiles line up under each other.
+  const rows = await bo.locator('.row').evaluateAll(r => r.map(x => { const t = x.querySelector('.tile').getBoundingClientRect(), b = x.getBoundingClientRect(); return [t.left, Math.round(t.top - b.top), b.bottom - t.bottom].join(); }));
+  assert.equal(new Set(rows).size, 1, rows.join(' | ')); assert.equal(await bo.locator('.whole').count(), 2);
   await send(bo, 'Bo'); await shot(bo, '3b-thanks-phone');
   await bo.goto(base); await bo.goto(link); await bo.getByRole('button', { name: 'Update my answer' }).waitFor();
   assert.equal(await bo.getByLabel('Your name').inputValue(), 'Bo'); assert.match(await bo.locator('.tile').nth(1).innerText(), /If need be/);
@@ -60,7 +63,7 @@ test('respondents answer without signing in, in their own time zone, and answers
   const [t0, t1] = [await cy.locator('.tile').nth(0).boundingBox(), await cy.locator('.tile').nth(1).boundingBox()];
   await cy.mouse.move(t0.x + 30, t0.y + 30); await cy.mouse.down(); await cy.mouse.move(t1.x + 30, t1.y + 30, { steps: 8 }); await cy.mouse.up();
   await cy.waitForTimeout(300); // Let the fill finish, with the mouse still over the tile.
-  assert.match(await cy.locator('.tile').nth(1).evaluate(e => getComputedStyle(e).backgroundImage), /gradient/);
+  assert.match(await cy.locator('.tile').nth(1).evaluate(e => getComputedStyle(e).backgroundColor), /23, 113, 74/);
   await shot(cy, '3c-respond-desktop'); await send(cy, '=Cy');
   await org.getByRole('button', { name: 'Refresh' }).click(); await org.getByText('2 responses', { exact: true }).waitFor();
   await org.getByRole('button', { name: 'Show answers to respondents' }).click(); await org.getByRole('button', { name: 'Hide answers from respondents' }).waitFor(); await shot(org, '4-results');
