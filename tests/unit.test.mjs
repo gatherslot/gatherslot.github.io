@@ -13,9 +13,16 @@ test('moved slots get a new id and unchanged slots keep theirs', () => {
   assert.notEqual(moved[0].id, 'a');
   assert.equal(S.reconcileIds([], [a, { ...a, id: 'z' }]).length, 1);
 });
-test('shifting by weeks keeps the clock time over a daylight-saving change', () => {
-  const s = S.shiftDays(slot('a', '2027-03-25T09:00', '2027-03-25T10:00'), 7);
-  assert.equal(new Date(s.start).getHours(), 9); assert.equal(new Date(s.end).getHours(), 10);
+test('wall time keeps the clock reading over a daylight-saving change and converts back exactly', () => {
+  const tz = 'Europe/Amsterdam', start = Date.UTC(2027, 2, 25, 8); // 09:00 in winter time
+  const later = S.shiftDays({ start: S.toWall(start, tz), end: S.toWall(start + S.HOUR, tz) }, 7);
+  assert.equal(S.fromWall(later.start, tz), Date.UTC(2027, 3, 1, 7)); // 09:00 in summer time
+  for (const z of [tz, 'America/St_Johns', 'Asia/Kathmandu', 'Pacific/Kiritimati', 'UTC'])
+    for (let d = 0; d < 365; d += 7) { const t = Date.UTC(2027, 0, 1 + d, 13, 15); assert.equal(S.fromWall(S.toWall(t, z), z), t); }
+});
+test('conversion is offered only when the clocks differ', () => {
+  const s = [{ start: Date.UTC(2027, 0, 5, 9), end: Date.UTC(2027, 0, 5, 10) }];
+  assert.ok(S.sameClock(s, 'Europe/Amsterdam', 'Europe/Paris')); assert.ok(!S.sameClock(s, 'Europe/Amsterdam', 'Europe/London'));
 });
 test('copied polls move to the future in whole weeks', () => {
   const now = at('2027-01-20T12:00');

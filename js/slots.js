@@ -28,12 +28,23 @@ export function reconcileIds(original, current) {
   }));
 }
 
-/** Moves by calendar days in local time, so 09:00 stays 09:00 across a clock change. */
-export function shiftDays(slot, days) {
-  if (slot.allDay) return { ...slot, start: slot.start + days * DAY, end: slot.end + days * DAY };
-  const move = ms => { const d = new Date(ms); d.setDate(d.getDate() + days); return d.getTime(); };
-  return { ...slot, start: move(slot.start), end: move(slot.end) };
+const wallFormats = new Map();
+/**
+ * The editor works in "wall time": the clock reading in the poll's time zone, stored as if it were UTC.
+ * Moving by days is then plain arithmetic, and 09:00 stays 09:00 across a clock change.
+ */
+export function toWall(ms, tz) {
+  if (!wallFormats.has(tz)) wallFormats.set(tz, new Intl.DateTimeFormat('en-GB', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }));
+  const p = Object.fromEntries(wallFormats.get(tz).formatToParts(ms).map(x => [x.type, +x.value]));
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
 }
+export function fromWall(wall, tz) {
+  const first = wall - (toWall(wall, tz) - wall);
+  return wall - (toWall(first, tz) - first);
+}
+export const shiftDays = (wallSlot, days) => ({ ...wallSlot, start: wallSlot.start + days * DAY, end: wallSlot.end + days * DAY });
+/** True when both zones show the same clock time for every slot, so there is nothing to convert. */
+export const sameClock = (slots, a, b) => slots.every(s => s.allDay || (toWall(s.start, a) === toWall(s.start, b) && toWall(s.end, a) === toWall(s.end, b)));
 
 /** Whole weeks needed to bring the first slot of a copied poll to today or later. */
 export function weeksToFuture(slots, now = Date.now()) {

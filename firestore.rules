@@ -27,6 +27,8 @@ service cloud.firestore {
           && d.finalIds is list && d.caps is map
           && d.showResponses is bool && d.closed is bool
           && (d.deadline == null || d.deadline is int)
+          && d.timezone is string && d.timezone.size() <= 60
+          && d.site is string && d.site.size() <= 200
           && d.colour is string && d.colour.matches('^#[0-9a-f]{6}$')
           && d.logo is string && d.logo.size() <= 150000
           && (d.logo == '' || d.logo.matches('^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$'));
@@ -37,7 +39,6 @@ service cloud.firestore {
         allow write: if isOrganiser()
           && getAfter(pollPath(id)).data.ownerUid == request.auth.uid
           && request.resource.data.email == request.auth.token.email
-          && request.resource.data.invitees.size() <= 500
           && (request.resource.data.webhook == '' || request.resource.data.webhook.matches('^https://hooks[.]zapier[.]com/.*'));
       }
       // Written only by the mail script.

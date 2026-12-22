@@ -4,12 +4,11 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-const mails = [], hooks = [], props = {}; let quota = 100;
+const mails = [], hooks = []; let quota = 100;
 const ctx = vm.createContext({
   console,
   MailApp: { getRemainingDailyQuota: () => quota, sendEmail: (to, subject, body, o) => { quota--; mails.push({ to, subject, body, ...o }); } },
   LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
-  PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] ?? null, setProperty: (k, v) => { props[k] = v; } }) },
   ScriptApp: { getOAuthToken: () => 'owner' },
   Utilities: { formatDate: (d, timeZone, f) => new Intl.DateTimeFormat('en-GB', { timeZone, ...(f === 'HH:mm' ? {} : { day: 'numeric', month: 'short', year: 'numeric' }), ...(f.includes('HH') ? { hour: '2-digit', minute: '2-digit' } : {}) }).format(d) },
   UrlFetchApp: { fetch(url, o) {
@@ -26,7 +25,7 @@ ctx.BASE = 'http://127.0.0.1:8080/v1/projects/demo-mail/databases/(default)/docu
 const now = Date.now(), H = 3600e3;
 const poll = x => ({ ownerUid: 'ann', type: 'poll', title: 'Lunch https://evil.example/x', organiser: 'Ann', slots: [{ id: 's1', start: now + 90 * H, end: now + 91 * H, allDay: false }], finalIds: [], closed: false, deadline: now + 40 * H, timezone: 'Europe/London', remindAt: 0, deadlineMailAt: 0, expireAt: now + 900 * H, ...x });
 const set = (id, p, s) => { ctx.write(`polls/${id}`, poll(p)); ctx.write(`polls/${id}/private/settings`, { email: 'ann@example.com', notify: true, reminders: true, webhook: '', invitees: [{ email: 'b@x.org', token: 'tb' }, { email: 'c@x.org', token: 'tc' }], ...s }); };
-const queue = (id, kind, who) => ctx.write(`queue/${id}_${kind}_${who}`, { pollId: id, kind });
+const queue = (id, kind, who) => ctx.write(`queue/${id}_${kind}_${who}`, { pollId: id, kind, at: Date.now() });
 const run = () => { mails.length = 0; ctx.tick(); return mails.map(m => m.to); };
 
 test('responses are combined into one notification and the queue is emptied', () => {
@@ -39,7 +38,7 @@ test('responses are combined into one notification and the queue is emptied', ()
 });
 test('invitations go once per person, and reminders only to those still waiting', () => {
   queue('p1', 'invite', 'ann'); assert.deepEqual(run(), ['b@x.org', 'c@x.org']);
-  assert.match(mails[0].body, /#\/p\/p1\/tb/); assert.equal(mails[0].replyTo, 'ann@example.com');
+  assert.ok(mails[0].body.includes('https://gatherslot.github.io/#/p/p1/tb')); assert.equal(mails[0].replyTo, 'ann@example.com');
   queue('p1', 'invite', 'ann'); assert.deepEqual(run(), []);
   ctx.write('polls/p1', { remindAt: now - 1 }); assert.deepEqual(run(), ['c@x.org']); assert.deepEqual(run(), []);
   assert.equal(ctx.read('polls/p1').data.remindAt, 0); assert.equal(ctx.read('polls/p1').data.organiser, 'Ann');
@@ -49,12 +48,17 @@ test('chosen time and passed deadline', () => {
   assert.deepEqual(run().sort(), ['ann@example.com', 'b@x.org', 'c@x.org']);
   assert.match(mails.find(m => m.to === 'b@x.org').body, /has chosen a time[\s\S]*Europe\/London/);
 });
-test('daily limits hold work back instead of losing it', () => {
-  set('p2', { ownerUid: 'bulk' }, { invitees: Array.from({ length: 45 }, (_, i) => ({ email: `u${i}@x.org`, token: `t${i}` })) });
-  queue('p2', 'invite', 'bulk'); assert.equal(run().length, 40); assert.equal(run().length, 0);
-  props.used = '{}'; assert.equal(run().length, 5); assert.equal(run().length, 0);
-  quota = 0; queue('p1', 'response', 'Bo'); assert.equal(run().length, 0); quota = 5; assert.equal(run().length, 1);
+test('large lists have no cap of their own and continue when Google allows more', () => {
+  const invitees = Array.from({ length: 130 }, (_, i) => ({ email: `u${i}@x.org`, token: `t${i}` }));
+  set('p2', { ownerUid: 'bulk', site: 'https://kurtmarais.github.io/gatherslot/', finalIds: ['s1'] }, { invitees });
+  quota = 100; queue('p2', 'invite', 'bulk'); assert.equal(run().length, 100); assert.match(mails[0].body, /kurtmarais\.github\.io\/gatherslot\/#/); assert.equal(run().length, 0);
+  quota = 100; assert.deepEqual(run(), invitees.slice(100).map(i => i.email));
+  // The chosen time reaches everyone exactly once, even across two days, and can be sent again on request.
+  quota = 100; queue('p2', 'final', 'bulk'); const first = run(); quota = 100; assert.equal(new Set([...first, ...run()]).size, 130); assert.equal(run().length, 0);
+  queue('p2', 'final', 'bulk'); assert.equal(run().length, 70);
+  quota = 1; queue('p1', 'response', 'Bo'); assert.deepEqual(run(), ['ann@example.com']); // Notifications go first.
 });
+test('links never point to an address outside the list', () => { assert.equal(ctx.site({ site: 'https://evil.example/' }), 'https://gatherslot.github.io/'); });
 test('expired polls are deleted with everything in them', () => {
   set('p3', { expireAt: now - 1 }); ctx.write('polls/p3/responses/a', { name: 'A' }); ctx.write('polls/p3/claims/s1__0', { rid: 'a' });
   run(); for (const p of ['', '/responses/a', '/claims/s1__0', '/private/settings']) assert.equal(ctx.read(`polls/p3${p}`), null);

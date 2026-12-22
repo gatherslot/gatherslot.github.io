@@ -4,9 +4,8 @@
  * It has no web address, so nobody can call it from outside. Run setup() once by hand.
  */
 var PROJECT = 'gatherslot';
-var SITE = 'https://kurtmarais.github.io/gatherslot/';
-var INVITES_PER_ORGANISER_PER_DAY = 40; // Stops one organiser from using up the daily allowance.
-var RESERVE = 20;                       // Part of the daily allowance kept for notifications.
+// Links in emails use the address the poll was made on, but only if it is one of these.
+var SITES = ['https://gatherslot.github.io/', 'https://kurtmarais.github.io/gatherslot/'];
 var BASE = 'https://firestore.googleapis.com/v1/projects/' + PROJECT + '/databases/(default)/documents';
 
 function setup() {
@@ -34,11 +33,12 @@ function sendQueue() {
     var key = q.data.pollId + ' ' + q.data.kind;
     (groups[key] = groups[key] || []).push(q);
   });
-  Object.keys(groups).forEach(function (key) {
+  // Notifications first. Invitations then use whatever Google's daily allowance has left.
+  Object.keys(groups).sort(function (a, b) { return / response$/.test(b) - / response$/.test(a); }).forEach(function (key) {
     var items = groups[key], pollId = items[0].data.pollId, kind = items[0].data.kind;
     try {
       var poll = read('polls/' + pollId), settings = poll && read('polls/' + pollId + '/private/settings');
-      var done = !poll || !settings || (kind === 'response' ? tellOrganiser(pollId, poll.data, settings.data, items) : mailInvitees(pollId, poll.data, settings.data, kind));
+      var done = !poll || !settings || (kind === 'response' ? tellOrganiser(pollId, poll.data, settings.data, items) : mailInvitees(pollId, poll.data, settings.data, kind, new Date(items[0].data.at).getTime()));
       // Unsent work stays in the queue for the next run or the next day.
       if (done) items.forEach(function (q) { remove(q.path, q.updateTime); });
     } catch (e) { console.error(key + ': ' + e); }
@@ -49,7 +49,7 @@ function tellOrganiser(pollId, poll, settings, items) {
   if (settings.webhook && /^https:\/\/hooks\.zapier\.com\//.test(settings.webhook)) {
     try {
       UrlFetchApp.fetch(settings.webhook, { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-        payload: JSON.stringify({ event: 'responses', pollId: pollId, title: poll.title, count: items.length, link: SITE + '#/m/' + pollId }) });
+        payload: JSON.stringify({ event: 'responses', pollId: pollId, title: poll.title, count: items.length, link: site(poll) + '#/m/' + pollId }) });
     } catch (e) { console.error('Zapier: ' + e); }
   }
   if (!settings.notify) return true;
@@ -61,29 +61,25 @@ function tellOrganiser(pollId, poll, settings, items) {
   var n = items.length;
   send(settings.email, (n === 1 ? 'New response: ' : n + ' new responses: ') + line(poll.title),
     'New or changed ' + (n === 1 ? 'response' : 'responses') + ' to "' + line(poll.title) + '":\n\n' + names.join('\n') +
-    (n > 50 ? '\n- and ' + (n - 50) + ' more' : '') + '\n\nSee the results: ' + SITE + '#/m/' + pollId);
+    (n > 50 ? '\n- and ' + (n - 50) + ' more' : '') + '\n\nSee the results: ' + site(poll) + '#/m/' + pollId);
   return true;
 }
 
-/** Returns true when nobody is left to email. */
-function mailInvitees(pollId, poll, settings, kind) {
+/** Emails everyone still due since the given request. Returns false if Google's daily allowance ran out first. */
+function mailInvitees(pollId, poll, settings, kind, since) {
   var log = read('polls/' + pollId + '/private/mail');
   var sent = (log && log.data.sent) || {}, extra = (log && log.data[kind]) || {};
   var answered = {};
   if (kind === 'reminder') list('polls/' + pollId + '/responses').forEach(function (r) { if (r.data.invite) answered[r.data.invite] = true; });
-  var recent = Date.now() - 20 * 3600 * 1000;
   var to = settings.invitees.filter(function (i) {
     if (kind === 'invite') return !sent[i.token];
-    // The time stamp stops a second click, or a run that was cut short, from sending twice.
-    return !answered[i.token] && !(extra[i.token] > recent);
+    // People already emailed for this request are skipped when a large list continues the next day.
+    return !answered[i.token] && !(extra[i.token] >= since);
   });
-  var props = PropertiesService.getScriptProperties(), today = new Date().toISOString().slice(0, 10);
-  var used = JSON.parse(props.getProperty('used') || '{}');
-  if (used.day !== today) used = { day: today };
   var who = line(poll.organiser || 'The organiser'), title = line(poll.title), complete = true;
   for (var k = 0; k < to.length; k++) {
-    if ((used[poll.ownerUid] || 0) >= INVITES_PER_ORGANISER_PER_DAY || MailApp.getRemainingDailyQuota() <= RESERVE) { complete = false; break; }
-    var link = SITE + '#/p/' + pollId + '/' + to[k].token;
+    if (MailApp.getRemainingDailyQuota() < 1) { complete = false; break; }
+    var link = site(poll) + '#/p/' + pollId + '/' + to[k].token;
     var deadline = poll.deadline ? '\nPlease answer by ' + when(poll.deadline, poll.timezone) + '.' : '';
     var final = poll.slots.filter(function (s) { return poll.finalIds.indexOf(s.id) >= 0; }).map(function (s) { return '- ' + slotText(s, poll.timezone); }).join('\n');
     var text = {
@@ -93,8 +89,6 @@ function mailInvitees(pollId, poll, settings, kind) {
     }[kind];
     try { send(to[k].email, text[0], text[1], settings.email); } catch (e) { console.error('Address skipped: ' + e); }
     if (kind === 'invite') sent[to[k].token] = Date.now(); else extra[to[k].token] = Date.now();
-    used[poll.ownerUid] = (used[poll.ownerUid] || 0) + 1;
-    props.setProperty('used', JSON.stringify(used));
     var record = { sent: sent }; if (kind !== 'invite') record[kind] = extra;
     write('polls/' + pollId + '/private/mail', record);
   }
@@ -105,7 +99,7 @@ function sendReminders() {
   find('polls', 'remindAt', Date.now(), 50).forEach(function (p) {
     var id = p.path.split('/').pop(), settings = read(p.path + '/private/settings');
     var open = !p.data.closed && p.data.deadline > Date.now();
-    if (!open || !settings || !settings.data.reminders || mailInvitees(id, p.data, settings.data, 'reminder')) write(p.path, { remindAt: 0 });
+    if (!open || !settings || !settings.data.reminders || mailInvitees(id, p.data, settings.data, 'reminder', p.data.remindAt)) write(p.path, { remindAt: 0 });
   });
 }
 
@@ -114,7 +108,7 @@ function sendDeadlineNotices() {
     var id = p.path.split('/').pop(), settings = read(p.path + '/private/settings');
     if (settings && settings.data.notify) {
       if (MailApp.getRemainingDailyQuota() < 1) return;
-      send(settings.data.email, 'Deadline passed: ' + line(p.data.title), '"' + line(p.data.title) + '" no longer takes answers.\n\nSee the results and choose a time: ' + SITE + '#/m/' + id);
+      send(settings.data.email, 'Deadline passed: ' + line(p.data.title), '"' + line(p.data.title) + '" no longer takes answers.\n\nSee the results and choose a time: ' + site(p.data) + '#/m/' + id);
     }
     write(p.path, { deadlineMailAt: 0 });
   });
@@ -128,6 +122,8 @@ function deleteExpired() {
 }
 
 // ---- Email text
+
+function site(poll) { return SITES.indexOf(poll.site) >= 0 ? poll.site : SITES[0]; }
 
 function send(to, subject, body, replyTo) {
   var options = { name: 'GatherSlot' };

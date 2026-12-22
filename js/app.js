@@ -2,7 +2,7 @@ import { act, download, explain, h, toast } from './dom.js';
 import * as db from './db.js';
 import * as S from './slots.js';
 import { calendar } from './calendar.js';
-import { timeline } from './timeline.js';
+import { board } from './board.js';
 import { RETENTION_DAYS } from './config.js';
 
 const main = document.getElementById('main'), top = document.getElementById('top'), foot = document.getElementById('foot');
@@ -12,6 +12,7 @@ const TYPES = {
   signup: ['Sign-up sheet', 'People put their name to one or more sessions. Places can be limited.'],
   booking: ['Booking page', 'Each time can be booked once. Works for one-to-one meetings.'],
 };
+const nice = zone => zone.replaceAll('_', ' ');
 const linkFor = (id, token) => `${location.origin}${location.pathname}${location.search}#/p/${id}${token ? `/${token}` : ''}`;
 const go = hash => { if (location.hash === hash) route(); else location.hash = hash; };
 const show = (title, ...nodes) => { document.title = title ? `${title} – GatherSlot` : 'GatherSlot'; main.replaceChildren(...nodes.flat().filter(Boolean)); };
@@ -48,7 +49,7 @@ function landing() {
       h('p', 'Paint the possible times onto a calendar and send one link. People answer with a name, and no account.'),
       googleButton('Sign in with Google to set up a poll'),
       h('p.quiet', 'No limit on respondents, no adverts and no paid tier. Only organisers sign in.')),
-    h('div', h('p.quiet', 'Try it: tap a time to change the answer.'), timeline(demo, { a: 'y', b: 'm', d: 'n' }, { tz: S.localZone() }).el)));
+    h('div', board(demo, { a: 'y', b: 'm', d: 'n' }, { tz: S.localZone() }).el)));
 }
 
 async function home() {
@@ -57,7 +58,7 @@ async function home() {
   const row = p => {
     const count = h('span', '…');
     db.countResponses(p.id).then(n => { count.textContent = n; }, () => { count.textContent = '–'; });
-    const s = S.sortSlots(p.slots), tz = S.localZone();
+    const s = S.sortSlots(p.slots), tz = p.timezone;
     return h('tr',
       h('td', h('a', { href: `#/m/${p.id}` }, p.title), h('small', TYPES[p.type][0])),
       h('td', `${S.fmtDay(s[0], tz)}${s.length > 1 ? ` to ${S.fmtDay(s.at(-1), tz)}` : ''}`),
@@ -81,9 +82,20 @@ async function editor(mode, id) {
   const copying = mode === 'copy';
   const original = copying || !source ? [] : source.slots;
   const poll = source ? structuredClone(source) : { type: 'poll', title: '', description: '', location: '', slots: [], deadline: null, showResponses: false, comments: true, colour: COLOUR, logo: '' };
-  let moved = 0;
+  // The slots being edited are in wall time. Untouched ones keep their exact original moment.
+  let tz = poll.timezone ?? S.localZone(), moved = copying ? S.weeksToFuture(poll.slots) : 0;
+  const exact = new Map();
+  poll.slots = poll.slots.map(s => {
+    const w = s.allDay ? s : { ...s, start: S.toWall(s.start, tz), end: S.toWall(s.end, tz) };
+    exact.set(s.id, { tz, wall: S.slotKey(w), start: s.start, end: s.end });
+    return w;
+  });
+  const toReal = s => {
+    const e = exact.get(s.id);
+    if (s.allDay) return s;
+    return e && e.tz === tz && e.wall === S.slotKey(s) ? { ...s, start: e.start, end: e.end } : { ...s, start: S.fromWall(s.start, tz), end: S.fromWall(s.end, tz) };
+  };
   if (copying) {
-    moved = S.weeksToFuture(poll.slots);
     // New ids: the copy starts without answers and shares nothing with the original.
     poll.slots = poll.slots.map(s => ({ ...S.shiftDays(s, moved * 7), id: S.newId() }));
     poll.title = `${poll.title} (copy)`.slice(0, 150);
@@ -93,20 +105,20 @@ async function editor(mode, id) {
   }
 
   const slotList = h('div');
-  const cal = calendar(poll.slots, () => { drawSlots(); dirty(); });
+  const cal = calendar(poll.slots, () => tz, () => { drawSlots(); dirty(); });
   const dirty = () => { leaveCheck = () => confirm('Leave without saving? The changes will be lost.'); };
   function drawSlots() {
-    const tz = S.localZone(), extra = poll.type === 'signup';
+    const extra = poll.type === 'signup';
     slotList.replaceChildren(h('div.head', h('h3', poll.slots.length === 1 ? '1 time' : `${poll.slots.length} times`),
       poll.slots.length > 0 && h('div.acts',
         h('button', { type: 'button', onclick: () => shiftAll(-7) }, 'All one week earlier'),
         h('button', { type: 'button', onclick: () => shiftAll(7) }, 'All one week later'),
         h('button', { type: 'button', onclick: () => { if (confirm('Remove every time?')) { poll.slots.length = 0; cal.redraw(); drawSlots(); dirty(); } } }, 'Clear'))),
     h('ul.slots', S.sortSlots(poll.slots).map(s => h('li',
-      h('span', S.fmtSlot(s, tz)),
-      extra && h('input', { value: s.label ?? '', maxlength: 80, placeholder: 'Session name', 'aria-label': `Session name for ${S.fmtSlot(s, tz)}`, oninput: e => { s.label = e.target.value; } }),
-      extra && h('input.places', { type: 'number', min: 1, max: 500, value: s.places ?? '', placeholder: 'No limit', 'aria-label': `Places for ${S.fmtSlot(s, tz)}`, oninput: e => { s.places = Math.min(500, Math.max(0, Math.floor(+e.target.value))) || null; } }),
-      h('button.link', { type: 'button', 'aria-label': `Remove ${S.fmtSlot(s, tz)}`, onclick: () => { poll.slots.splice(poll.slots.indexOf(s), 1); cal.redraw(); drawSlots(); dirty(); } }, 'Remove')))));
+      h('span', S.fmtSlot(s, 'UTC')),
+      extra && h('input', { value: s.label ?? '', maxlength: 80, placeholder: 'Session name', 'aria-label': `Session name for ${S.fmtSlot(s, 'UTC')}`, oninput: e => { s.label = e.target.value; } }),
+      extra && h('input.places', { type: 'number', min: 1, max: 500, value: s.places ?? '', placeholder: 'No limit', 'aria-label': `Places for ${S.fmtSlot(s, 'UTC')}`, oninput: e => { s.places = Math.min(500, Math.max(0, Math.floor(+e.target.value))) || null; } }),
+      h('button.link', { type: 'button', 'aria-label': `Remove ${S.fmtSlot(s, 'UTC')}`, onclick: () => { poll.slots.splice(poll.slots.indexOf(s), 1); cal.redraw(); drawSlots(); dirty(); } }, 'Remove')))));
   }
   function shiftAll(days) {
     poll.slots.forEach(s => Object.assign(s, S.shiftDays(s, days)));
@@ -117,8 +129,8 @@ async function editor(mode, id) {
   const typed = { d: h('input', { type: 'date', 'aria-label': 'Date' }), a: h('input', { type: 'time', value: '09:00', 'aria-label': 'Start' }), b: h('input', { type: 'time', value: '10:00', 'aria-label': 'End' }) };
   const addTyped = () => {
     if (!typed.d.value || !typed.a.value || !typed.b.value) return toast('Fill in the date, start and end.');
-    const start = new Date(`${typed.d.value}T${typed.a.value}`).getTime(); let end = new Date(`${typed.d.value}T${typed.b.value}`).getTime();
-    if (end <= start) end = S.shiftDays({ start, end }, 1).end;
+    const start = Date.parse(`${typed.d.value}T${typed.a.value}Z`); let end = Date.parse(`${typed.d.value}T${typed.b.value}Z`);
+    if (end <= start) end += S.DAY;
     const s = { id: S.newId(), start, end };
     if (poll.slots.some(x => S.slotKey(x) === S.slotKey(s))) return toast('That time is already there.');
     poll.slots.push(s); cal.show(start); drawSlots(); dirty();
@@ -128,14 +140,17 @@ async function editor(mode, id) {
   const logoBox = h('span');
   const drawLogo = () => logoBox.replaceChildren(...(logo ? [h('img.logo', { src: logo, alt: 'Current logo' }), h('button.link', { type: 'button', onclick: () => { logo = ''; drawLogo(); dirty(); } }, 'Remove logo')] : []));
   const pickLogo = act(async e => { const f = e.target.files[0]; if (f) { logo = await shrink(f); drawLogo(); } });
-  const toLocal = ms => { const d = new Date(ms); return new Date(ms - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
+  const toInput = ms => new Date(S.toWall(ms, tz)).toISOString().slice(0, 16);
+  const zoneSelect = h('select', { name: 'timezone', onchange: e => { tz = e.target.value; cal.redraw(); } },
+    [...new Set([tz, S.localZone(), 'UTC', ...Intl.supportedValuesOf('timeZone')])].map(z => h('option', { value: z, selected: z === tz }, nice(z))));
 
   const form = h('form', { oninput: dirty, onsubmit: e => e.preventDefault() },
     h('fieldset.types', h('legend', 'Type'), Object.entries(TYPES).map(([k, [name, what]]) => h('label',
       h('input', { type: 'radio', name: 'type', value: k, checked: poll.type === k, disabled: mode === 'edit' && poll.type !== k, onchange: () => { poll.type = k; drawSlots(); } }), h('span', h('b', name), h('small', what))))),
     field('Title', h('input', { name: 'title', value: poll.title, maxlength: 150, required: true })),
     h('h2', 'Times'),
-    h('p.quiet', `Drag on the calendar to add a time. Drag a time to move it, or its lower edge to change its length. Times are in ${S.localZone().replaceAll('_', ' ')}; everyone else sees their own local time.`),
+    h('p.quiet', 'Drag on the calendar to add a time. Drag a time to move it, or its lower edge to change its length.'),
+    field('Time zone', zoneSelect, mode === 'edit' ? 'Changing this moves every time, so existing answers no longer apply' : 'Everyone sees the poll in this time zone and can convert it to their own'),
     mode === 'edit' && h('p.quiet', 'The link stays the same. Answers are kept for times that do not change, and a moved time counts as a new one.'),
     moved > 0 && h('p.note', `The original dates have passed, so every time was moved ${moved} ${moved === 1 ? 'week' : 'weeks'} later.`),
     cal.el, h('div.typed', typed.d, typed.a, 'to', typed.b, h('button', { type: 'button', onclick: addTyped }, 'Add time')), slotList,
@@ -144,7 +159,7 @@ async function editor(mode, id) {
     field('Place or meeting link', h('input', { name: 'location', value: poll.location, maxlength: 500 }), 'A room, address, or a Meet, Zoom, Teams or Webex link'),
     field('Organiser name', h('input', { name: 'organiser', value: poll.organiser ?? db.user().displayName ?? '', maxlength: 100 }), 'Shown to everyone with the link'),
     h('h2', 'Responses'),
-    field('Deadline', h('input', { type: 'datetime-local', name: 'deadline', value: poll.deadline ? toLocal(poll.deadline) : '' }), 'Leave empty for no deadline'),
+    field('Deadline', h('input', { type: 'datetime-local', name: 'deadline', value: poll.deadline ? toInput(poll.deadline) : '' }), 'In the poll’s time zone. Leave empty for no deadline.'),
     check('Let respondents see each other’s names and answers', poll.showResponses, 'showResponses'),
     check('Allow comments', poll.comments, 'comments'),
     h('h2', 'Email'),
@@ -164,16 +179,15 @@ async function editor(mode, id) {
     if (poll.slots.length > 1000) return toast('A poll can hold up to 1 000 times.');
     if (f.webhook && !f.webhook.startsWith('https://hooks.zapier.com/')) return toast('The Zapier address must start with https://hooks.zapier.com/');
     const invitees = S.parseInvitees(f.invitees, settings.invitees);
-    if (invitees.length > 500) return toast('A poll can hold up to 500 invited addresses.');
-    const deadline = f.deadline ? new Date(f.deadline).getTime() : null;
-    const slots = S.reconcileIds(original, poll.slots).map(s => ({
+    const deadline = !f.deadline ? null : source?.deadline && tz === source.timezone && f.deadline === toInput(source.deadline) ? source.deadline : S.fromWall(Date.parse(`${f.deadline}Z`), tz);
+    const slots = S.reconcileIds(original, poll.slots.map(toReal)).map(s => ({
       id: s.id, start: s.start, end: s.end, allDay: !!s.allDay,
       label: poll.type === 'signup' ? (s.label ?? '').trim() : '', places: poll.type === 'booking' ? 1 : poll.type === 'signup' ? s.places ?? null : null,
     }));
     const same = mode === 'edit' && source.deadline === deadline;
     const data = {
       type: poll.type, title: f.title.trim(), description: f.description.trim(), location: f.location.trim(), organiser: f.organiser.trim(),
-      slots, deadline, showResponses: !!f.showResponses, comments: !!f.comments, colour: f.colour, logo, timezone: S.localZone(),
+      slots, deadline, showResponses: !!f.showResponses, comments: !!f.comments, colour: f.colour, logo, timezone: tz, site: location.origin + location.pathname,
       closed: mode === 'edit' ? source.closed : false,
       finalIds: mode === 'edit' ? source.finalIds.filter(x => slots.some(s => s.id === x)) : [],
       remindAt: !f.reminders || !invitees.length ? 0 : same && settings.reminders && settings.invitees.length ? source.remindAt : S.reminderTime(deadline),
@@ -206,7 +220,7 @@ async function manage(id) {
   if (!db.user()) return needSignIn();
   const [poll, settings, responses, sent] = await Promise.all([db.getOwnPoll(id), db.getSettings(id), db.getResponses(id), db.getMailLog(id)]);
   if (!poll || poll.ownerUid !== db.user().uid) return missing();
-  const tz = S.localZone(), url = linkFor(id), slots = S.sortSlots(poll.slots), isPoll = poll.type === 'poll';
+  const tz = poll.timezone, url = linkFor(id), slots = S.sortSlots(poll.slots), isPoll = poll.type === 'poll';
   const totals = S.tally(slots, responses), best = S.ranked(slots, responses), topScore = responses.length ? best[0].y + best[0].m : 0;
   const redo = () => manage(id);
   const patch = (changes, text) => act(async () => { await db.patchPoll(id, changes); toast(text); await redo(); });
@@ -230,7 +244,7 @@ async function manage(id) {
     const claims = await db.getClaims(id);
     const left = s => (s.places ? s.places - claims.filter(c => c.slot === s.id && c.rid !== r?.id).length : null);
     const box = h('dialog', { onclose: () => box.remove() }, h('h2', r ? `Edit ${r.name}` : 'Add a person'), field('Name', name),
-      timeline(poll, answers, { tz, left }).el, field('Comment', comment),
+      board(poll, answers, { tz, left }).el, field('Comment', comment),
       h('div.acts', h('button.primary', { onclick: act(async () => {
         if (!name.value.trim()) return name.focus();
         await db.saveAsOrganiser(poll, r?.id, { name: name.value.trim(), answers: clean(answers, poll), comment: comment.value.trim(), invite: r?.invite ?? '' });
@@ -252,7 +266,7 @@ async function manage(id) {
   show(poll.title,
     h('p.crumb', h('a', { href: '#/' }, 'My polls')),
     h('div.head', h('h1', poll.title), h('div.acts', h('a.btn', { href: `#/edit/${id}` }, 'Edit times and details'), h('a.btn', { href: `#/copy/${id}` }, 'Duplicate'))),
-    h('p', `${TYPES[poll.type][0]}. ${S.isOpen(poll) ? 'Open for responses' : 'Closed'}${poll.deadline ? `, deadline ${S.fmtMoment(poll.deadline, tz)}` : ''}. ${poll.showResponses ? 'Respondents can see each other’s answers.' : 'Only you can see the answers.'}`),
+    h('p', `${TYPES[poll.type][0]}. ${S.isOpen(poll) ? 'Open for responses' : 'Closed'}${poll.deadline ? `, deadline ${S.fmtMoment(poll.deadline, tz)}` : ''}. ${poll.showResponses ? 'Respondents can see each other’s answers.' : 'Only you can see the answers.'} Times are in ${nice(tz)}.`),
     h('div.share', h('input', { value: url, readonly: true, 'aria-label': 'Link to share', onfocus: e => e.target.select() }), h('button.primary', { onclick: copy(url) }, 'Copy link'), h('a.btn', { href: url, target: '_blank' }, 'Open')),
     h('div.acts',
       h('button', { onclick: patch({ showResponses: !poll.showResponses }, poll.showResponses ? 'Answers are now hidden.' : 'Answers are now visible to respondents.') }, poll.showResponses ? 'Hide answers from respondents' : 'Show answers to respondents'),
@@ -286,59 +300,59 @@ async function respond(id, token = '') {
   chrome(poll);
   const limited = Object.keys(poll.caps ?? {}).length > 0;
   let [mine, claims, others] = await Promise.all([db.getMyResponse(id), limited ? db.getClaims(id) : [], poll.showResponses ? db.getVisibleResponses(id) : []]);
-  let tz = S.localZone();
-  const open = S.isOpen(poll), answers = { ...(mine?.answers ?? {}) };
+  let tz = poll.timezone;
+  const open = S.isOpen(poll), answers = { ...(mine?.answers ?? {}) }, own = S.localZone();
   const left = s => (s.places ? Math.max(0, s.places - claims.filter(c => c.slot === s.id && c.rid !== mine?.id).length) : null);
   const name = h('input', { value: mine?.name ?? '', maxlength: 80, autocomplete: 'name', required: true });
   const comment = h('textarea', { rows: 2, maxlength: 1000, value: mine?.comment ?? '' });
-  const body = h('div'), seen = h('div');
-
-  function draw() {
-    const finals = S.sortSlots(poll.slots.filter(s => poll.finalIds.includes(s.id)));
-    const t = timeline(poll, answers, { tz, left, readonly: !open, isNew: () => !!mine });
-    body.replaceChildren(...[
-      finals.length > 0 && h('section.final', h('h2', 'Chosen time'), finals.map(s => h('p', h('b', S.fmtSlot(s, tz)), h('span.acts', calendarButtons([s])))) ),
-      open && h('p', { poll: 'Tap a time to move through yes, if need be and no.', signup: 'Tap every session you want to join.', booking: 'Tap the time you want to book.' }[poll.type]),
-      poll.slots.length > 0 && t.el].filter(Boolean));
-  }
+  const zone = h('div.zone'), finals = h('div'), seen = h('div');
+  const b = board(poll, answers, { tz, left, readonly: !open, isNew: () => !!mine });
   const calendarButtons = list => [h('button', { type: 'button', onclick: () => download('gatherslot.ics', S.toIcs(poll, list, linkFor(id)), 'text/calendar') }, 'Calendar file'),
     list.length === 1 && h('a.btn', { href: S.googleCalendarUrl(poll, list[0], linkFor(id)), target: '_blank', rel: 'noopener' }, 'Google Calendar')];
-  function drawOthers() {
-    if (!poll.showResponses) return seen.replaceChildren();
+
+  function draw() {
+    const other = tz === own ? poll.timezone : own;
+    zone.replaceChildren(h('span', 'Times are in ', h('b', nice(tz))),
+      ...(S.sameClock(poll.slots, own, poll.timezone) ? [] : [h('button', { type: 'button', onclick: () => { tz = other; b.setZone(tz); draw(); } }, tz === own ? `Back to ${nice(other)}` : `Convert to my time (${nice(other)})`)]),
+      ...(poll.deadline && open ? [h('span', `Answer by ${S.fmtMoment(poll.deadline, tz)}`)] : []));
+    const f = S.sortSlots(poll.slots.filter(s => poll.finalIds.includes(s.id)));
+    finals.replaceChildren(...(f.length ? [h('section.final', h('h2', 'Chosen time'), f.map(s => h('p', h('b', S.fmtSlot(s, tz)), h('span.acts', calendarButtons([s])))))] : []));
+    if (!poll.showResponses) return;
     const slots = S.sortSlots(poll.slots), isPoll = poll.type === 'poll';
     seen.replaceChildren(h('h2', others.length === 1 ? '1 response so far' : `${others.length} responses so far`), others.length ? h('div.scroll', h('table.grid', h('thead', h('tr', h('th', 'Name'), slots.map(s => h('th', h('span', S.fmtDay(s, tz)), h('b', S.fmtTime(s, tz)))), h('th', 'Comment'))),
       h('tbody', others.map(r => h('tr', h('th', r.name), slots.map(s => { const a = r.answers[s.id]; return h(a ? `td.${a}` : 'td', a ? (isPoll ? S.ANSWERS[a] : 'Booked') : '–'); }), h('td.comment', r.comment)))))) : '');
   }
-  const zones = [...new Set([tz, 'UTC', ...Intl.supportedValuesOf('timeZone')])];
   const submit = act(async () => {
-    if (!name.value.trim()) { name.focus(); return toast('Add your name.'); }
     const a = clean(answers, poll);
-    if (!Object.keys(a).length && !(mine && poll.type !== 'poll')) return toast('Mark at least one time first.');
+    if (!Object.keys(a).length && !(mine && poll.type !== 'poll')) { b.el.scrollIntoView({ block: 'start' }); return toast('Mark at least one time first.'); }
+    if (!name.value.trim()) { name.focus(); return toast('Add your name.'); }
     try {
       await db.submitResponse(poll, { name: name.value.trim(), answers: a, comment: comment.value.trim(), invite: mine?.invite || token });
     } catch (e) {
       if (!(e instanceof db.SlotFull)) throw e;
-      claims = await db.getClaims(id); delete answers[e.message]; draw();
+      claims = await db.getClaims(id); delete answers[e.message]; b.draw();
       return toast('Someone has just taken that time. Please choose another.');
     }
     const booked = poll.type === 'poll' ? [] : S.sortSlots(poll.slots.filter(s => a[s.id]));
-    show(poll.title, h('h1', mine ? 'Your answer has been updated' : 'Thank you, your answer has been saved'),
-      booked.length > 0 && [h('ul', booked.map(s => h('li', S.fmtSlot(s, tz) + (s.label ? `, ${s.label}` : '')))), h('p.acts', calendarButtons(booked))],
-      h('p', open && 'To change it, open the same link again in this browser.'), h('button', { onclick: act(() => respond(id, token)) }, 'Change my answer'));
-    main.focus();
+    show(poll.title, h('h1.title', mine ? 'Your answer is updated' : `Thank you, ${name.value.trim()}`),
+      h('p.lead', `Your answer to “${poll.title}” has been saved.`),
+      booked.length > 0 && h('p.acts', calendarButtons(booked)),
+      board(poll, a, { tz, readonly: true }).el,
+      h('p', 'To change it, open the same link again in this browser.'), h('button', { onclick: act(() => respond(id, token)) }, 'Change my answer'));
+    main.focus({ preventScroll: true }); scrollTo(0, 0);
   });
 
-  draw(); drawOthers();
+  draw();
   show(poll.title,
-    h('h1', poll.title), poll.organiser && h('p.quiet', `Organised by ${poll.organiser}`),
+    h('h1.title', poll.title), poll.organiser && h('p.quiet', `Organised by ${poll.organiser}`),
     poll.description && h('p.desc', poll.description),
     poll.location && h('p', 'Place: ', /^https?:\/\/\S+$/.test(poll.location) ? h('a', { href: poll.location, target: '_blank', rel: 'noopener noreferrer' }, poll.location) : poll.location),
-    h('div.meta', h('label.inline', 'Times shown in', h('select', { onchange: e => { tz = e.target.value; draw(); drawOthers(); } }, zones.map(z => h('option', { value: z, selected: z === tz }, z.replaceAll('_', ' '))))),
-      poll.deadline && open && h('span', `Answer by ${S.fmtMoment(poll.deadline, tz)}`)),
-    !open && !poll.finalIds.length && h('p.note', 'This poll is closed and no longer takes answers.'),
-    body,
+    finals, !open && !poll.finalIds.length && h('p.note', 'This poll is closed and no longer takes answers.'),
+    zone,
+    open && poll.type !== 'poll' && h('p.lead', poll.type === 'signup' ? 'Choose every session you want to join.' : 'Choose the time you want to book.'),
+    b.el,
     open && h('form.answer', { onsubmit: e => { e.preventDefault(); } }, field('Your name', name), poll.comments && field('Comment (optional)', comment),
-      h('button.primary', { type: 'button', onclick: submit }, mine ? 'Update my answer' : 'Send my answer'),
+      h('button.primary.big', { type: 'button', onclick: submit }, mine ? 'Update my answer' : 'Send my answer'),
       h('p.quiet', poll.showResponses ? 'Everyone with this link can see your name, answers and comment.' : 'Only the organiser can see your name, answers and comment.')),
     seen);
 }

@@ -4,7 +4,7 @@ import { assertFails as no, assertSucceeds as yes, initializeTestEnvironment } f
 import { collection, deleteDoc, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
 
 const P = 'pollpollpollpollpoll01', now = Date.now();
-const poll = (x = {}) => ({ ownerUid: 'ann', type: 'poll', title: 'T', description: '', location: '', organiser: 'Ann', slots: [{ id: 's1', start: now, end: now + 1 }], finalIds: [], caps: {}, showResponses: false, comments: true, closed: false, deadline: null, colour: '#112233', logo: '', ...x });
+const poll = (x = {}) => ({ ownerUid: 'ann', type: 'poll', title: 'T', description: '', location: '', organiser: 'Ann', slots: [{ id: 's1', start: now, end: now + 1 }], finalIds: [], caps: {}, showResponses: false, comments: true, closed: false, deadline: null, colour: '#112233', logo: '', timezone: 'UTC', site: 'https://gatherslot.github.io/', ...x });
 const settings = (x = {}) => ({ email: 'ann@example.com', notify: true, reminders: true, webhook: '', invitees: [], ...x });
 const answer = (uid, x = {}) => ({ uid, name: 'N', answers: { s1: 'y' }, comment: '', invite: '', updatedAt: serverTimestamp(), ...x });
 let env, ann, eve, g1, g2, anyone;
