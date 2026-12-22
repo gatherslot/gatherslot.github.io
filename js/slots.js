@@ -87,6 +87,40 @@ export function groupByDay(slots, tz) {
   return [...days].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, list]) => ({ key, label: fmtDay(list[0], tz), slots: list }));
 }
 
+/**
+ * Where each time goes on a week calendar in the given zone: weeks of days that have times, with
+ * hours as numbers. A time that runs past midnight continues on the next day, and times that
+ * overlap get lanes side by side. Dates are midnights stored as if UTC.
+ */
+export function weekLayout(slots, tz) {
+  const days = new Map(), at = date => days.get(date) ?? days.set(date, { date, allDay: [], timed: [], lanes: 1 }).get(date);
+  const clock = ms => new Date(ms).toISOString().slice(11, 16);
+  for (const s of sortSlots(slots)) {
+    if (s.allDay) { at(Math.floor(s.start / DAY) * DAY).allDay.push(s); continue; }
+    // When the clocks go back, the end can read earlier than the start. The real length is used then.
+    const start = toWall(s.start, tz), read = toWall(s.end, tz), end = read > start ? read : start + (s.end - s.start);
+    for (let date = Math.floor(start / DAY) * DAY; date < end; date += DAY) {
+      at(date).timed.push({ slot: s, clock: clock(start), from: Math.max(0, start - date) / HOUR, to: Math.min(DAY, end - date) / HOUR });
+    }
+  }
+  for (const d of days.values()) {
+    let group = [], ends = [], until = 0;
+    const close = () => { for (const t of group) t.lanes = ends.length; d.lanes = Math.max(d.lanes, ends.length); group = []; ends = []; };
+    for (const t of d.timed.sort((a, b) => a.from - b.from || a.to - b.to)) {
+      if (t.from >= until) close();
+      const free = ends.findIndex(e => e <= t.from);
+      t.lane = free < 0 ? ends.length : free; ends[t.lane] = t.to; until = Math.max(until, t.to); group.push(t);
+    }
+    close();
+  }
+  const list = [...days.values()].sort((a, b) => a.date - b.date), timed = list.flatMap(d => d.timed), weeks = new Map();
+  for (const d of list) {
+    const monday = d.date - ((new Date(d.date).getUTCDay() + 6) % 7) * DAY;
+    weeks.set(monday, [...(weeks.get(monday) ?? []), d]);
+  }
+  return { from: Math.floor(Math.min(24, ...timed.map(t => t.from))), to: Math.ceil(Math.max(0, ...timed.map(t => t.to))), weeks: [...weeks.values()] };
+}
+
 export function tally(slots, responses) {
   return new Map(slots.map(s => {
     const t = { y: 0, m: 0, n: 0, none: 0 };

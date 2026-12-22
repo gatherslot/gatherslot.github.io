@@ -1,5 +1,6 @@
 import { h } from './dom.js';
-import { ANSWERS, fmtClock, fmtTime, groupByDay } from './slots.js';
+import { ANSWERS, fmtClock, fmtTime, groupByDay, sortSlots } from './slots.js';
+import { week } from './week.js';
 
 const SHAPES = { y: 'M4 13l6 6L20 6', m: 'M3 14c3-6 6-6 9-2s6 4 9-2', n: 'M5 5l14 14M19 5L5 19' };
 /** Tick, wave or cross, so that an answer never depends on colour alone. */
@@ -12,10 +13,12 @@ export function icon(answer) {
 /**
  * The answer board: one equal row per time, grouped by day. In a poll every row has a button for
  * each answer; for sign-up sheets and bookings there is a single button that takes the place.
- * The row fills with the colour of the answer.
+ * The row fills with the colour of the answer. With `views` people can switch to a calendar, where
+ * they pick a time and answer it in the same kind of row underneath.
  */
-export function board(poll, answers, { tz, left = () => null, readonly = false, isNew = () => false }) {
+export function board(poll, answers, { tz, left = () => null, readonly = false, isNew = () => false, views = false }) {
   const isPoll = poll.type === 'poll', days = h('div'), rows = new Map(), choices = isPoll && !readonly;
+  let view = 'list', cal = null, picked = null;
 
   const full = s => left(s) === 0 && answers[s.id] !== 'y';
   const word = s => {
@@ -24,6 +27,8 @@ export function board(poll, answers, { tz, left = () => null, readonly = false, 
     return a === 'y' ? 'Yours' : full(s) ? 'Full' : readonly ? '' : s.places > 1 ? `${free} left` : 'Free';
   };
   function refresh(s) {
+    cal?.refresh(s);
+    if (!rows.has(s.id)) return;
     const { el, picks } = rows.get(s.id), a = answers[s.id];
     el.dataset.a = a ?? '';
     for (const [k, b] of picks) {
@@ -57,19 +62,44 @@ export function board(poll, answers, { tz, left = () => null, readonly = false, 
 
   // If one row needs a line for a label, every row gets it, so that they stay the same height.
   const labelled = poll.slots.some(s => s.label || (choices && isNew(s) && !answers[s.id]));
-  function draw() {
-    rows.clear();
-    days.replaceChildren(...groupByDay(poll.slots, tz).map(d => {
-      const date = new Intl.DateTimeFormat('en-GB', { timeZone: d.slots[0].allDay ? 'UTC' : tz, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(d.slots[0].start);
-      return h('section.day', { 'aria-label': d.label }, h('div.day-head', h('h3', date),
-        choices && h('button.link', { type: 'button', 'aria-label': `Yes to all of ${d.label}`, onclick: () => d.slots.forEach(s => set(s, 'y')) }, 'Yes to all')), d.slots.map(row));
-    }));
+  const longDate = s => new Intl.DateTimeFormat('en-GB', { timeZone: s.allDay ? 'UTC' : tz, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(s.start);
+  function drawList() {
+    days.replaceChildren(...groupByDay(poll.slots, tz).map(d => h('section.day', { 'aria-label': d.label }, h('div.day-head', h('h3', longDate(d.slots[0])),
+        choices && h('button.link', { type: 'button', 'aria-label': `Yes to all of ${d.label}`, onclick: () => d.slots.forEach(s => set(s, 'y')) }, 'Yes to all')), d.slots.map(row))));
   }
+  function drawCalendar() {
+    const panel = h('div.answer-here');
+    const pick = s => {
+      picked = s; rows.clear(); cal.select(s);
+      panel.replaceChildren(h('div.day-head', h('h3', longDate(s))), row(s));
+    };
+    cal = week(poll.slots, { tz, onpick: pick, state: s => ({ a: answers[s.id] ?? (full(s) ? 'full' : ''), text: isPoll ? ANSWERS[answers[s.id]] ?? 'Not answered' : word(s), mark: icon(answers[s.id]) }) });
+    pick(poll.slots.find(s => s.id === picked?.id) ?? sortSlots(poll.slots).find(s => !answers[s.id] && !full(s)) ?? sortSlots(poll.slots)[0]);
+    days.replaceChildren(cal.el, key(poll, true), panel);
+  }
+  const lead = h('p.lead');
+  function draw() {
+    rows.clear(); cal = null;
+    lead.textContent = view === 'calendar' ? 'Pick a time, then answer below.' : 'Choose an answer for each time.';
+    if (view === 'calendar') drawCalendar(); else drawList();
+  }
+  const tabs = ['list', 'calendar'].map(v => h('button', { type: 'button', 'aria-pressed': String(v === view), onclick: () => {
+    view = v; picked = null;
+    tabs.forEach((t, i) => t.setAttribute('aria-pressed', String((i ? 'calendar' : 'list') === v)));
+    draw();
+  } }, v === 'list' ? 'List' : 'Calendar'));
   draw();
   // Room for the longest label, on a phone and on a wider screen.
   const long = Math.max(...poll.slots.map(s => (s.label ?? '').length)) + (poll.slots.some(isNew) ? 10 : 0);
   const lines = per => String(Math.max(1, Math.ceil(long / per)));
-  const el = h(labelled ? 'div.board.tall' : 'div.board', { style: { '--lines': lines(30), '--wide-lines': lines(75) } }, choices && h('p.lead', 'Choose an answer for each time.'), days,
+  const el = h(labelled ? 'div.board.tall' : 'div.board', { style: { '--lines': lines(30), '--wide-lines': lines(75) } }, views && !readonly && h('div.views', { role: 'group', 'aria-label': 'Show the times as' }, tabs), choices && lead, days,
     choices && h('button.link.rest', { type: 'button', onclick: () => poll.slots.forEach(s => { if (!answers[s.id]) set(s, 'n'); }) }, 'Mark the rest as no'));
   return { el, draw, setZone(zone) { tz = zone; draw(); } };
 }
+
+/** What the colours on a calendar mean. */
+export const key = (poll, choosing = false) => h('div.key', (poll.type === 'poll' ? [...Object.entries(ANSWERS), ['', 'Not answered']] : [['y', 'Yours'], ['', 'Not chosen'], ...(choosing ? [['full', 'Full']] : [])])
+  .map(([a, t]) => h('span', h('i.swatch', { 'data-a': a }, icon(a)), t)));
+
+/** The answers on a calendar, for reading only. */
+export const answerCalendar = (poll, answers, tz) => [week(poll.slots, { tz, state: s => ({ a: answers[s.id] ?? '', text: poll.type === 'poll' ? ANSWERS[answers[s.id]] ?? 'Not answered' : answers[s.id] ? 'Yours' : 'Not chosen', mark: icon(answers[s.id]) }) }).el, key(poll)];

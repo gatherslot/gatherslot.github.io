@@ -2,7 +2,7 @@ import { act, download, explain, h, toast } from './dom.js';
 import * as db from './db.js';
 import * as S from './slots.js';
 import { calendar } from './calendar.js';
-import { board, icon } from './board.js';
+import { answerCalendar, board, icon } from './board.js';
 import { RETENTION_DAYS } from './config.js';
 
 const main = document.getElementById('main'), top = document.getElementById('top'), foot = document.getElementById('foot');
@@ -306,7 +306,7 @@ async function respond(id, token = '') {
   const name = h('input', { value: mine?.name ?? '', maxlength: 80, autocomplete: 'name', required: true });
   const comment = h('textarea', { rows: 2, maxlength: 1000, value: mine?.comment ?? '' });
   const zone = h('div.zone'), finals = h('div'), seen = h('div');
-  const b = board(poll, answers, { tz, left, readonly: !open, isNew: () => !!mine });
+  const b = board(poll, answers, { tz, left, readonly: !open, isNew: () => !!mine, views: true });
   const calendarButtons = list => [h('button', { type: 'button', onclick: () => download('gatherslot.ics', S.toIcs(poll, list, linkFor(id)), 'text/calendar') }, 'Calendar file'),
     list.length === 1 && h('a.btn', { href: S.googleCalendarUrl(poll, list[0], linkFor(id)), target: '_blank', rel: 'noopener' }, 'Google Calendar')];
 
@@ -322,28 +322,42 @@ async function respond(id, token = '') {
     seen.replaceChildren(h('h2', others.length === 1 ? '1 response so far' : `${others.length} responses so far`), others.length ? h('div.scroll', h('table.grid', h('thead', h('tr', h('th', 'Name'), slots.map(s => h('th', h('span', S.fmtDay(s, tz)), h('b', S.fmtTime(s, tz)))), h('th', 'Comment'))),
       h('tbody', others.map(r => h('tr', h('th', r.name), slots.map(s => { const a = r.answers[s.id]; return h(a ? `td.${a}` : 'td', a ? [icon(a), isPoll ? S.ANSWERS[a] : 'Booked'] : '–'); }), h('td.comment', r.comment)))))) : '');
   }
-  const submit = act(async () => {
+  // The final check shows the answers on a calendar. The browser's back button returns to the form too.
+  const review = () => {
     const a = clean(answers, poll);
     if (!Object.keys(a).length && !(mine && poll.type !== 'poll')) { b.el.scrollIntoView({ block: 'start' }); return toast('Mark at least one time first.'); }
     if (!name.value.trim()) { name.focus(); return toast('Add your name.'); }
+    const missed = poll.type === 'poll' ? poll.slots.length - Object.keys(a).length : 0;
+    history.pushState(null, '');
+    addEventListener('popstate', form, { once: true });
+    show(poll.title, h('h1', `Is this right, ${name.value.trim()}?`), h('p.quiet', `${poll.title}. Times are in ${nice(tz)}.`),
+      missed > 0 && h('p.missed', `${missed === 1 ? '1 time has' : `${missed} times have`} no answer yet. You can still send it as it is.`),
+      answerCalendar(poll, a, tz),
+      comment.value.trim() && h('p.desc', h('b', 'Comment: '), comment.value.trim()),
+      h('div.acts.confirm', h('button.primary.big', { type: 'button', onclick: act(() => submit(a)) }, 'Yes, send my answer'), h('button.big', { type: 'button', onclick: () => history.back() }, 'Go back and change')));
+    main.focus({ preventScroll: true }); scrollTo(0, 0);
+  };
+  const submit = async a => {
     try {
       await db.submitResponse(poll, { name: name.value.trim(), answers: a, comment: comment.value.trim(), invite: mine?.invite || token });
     } catch (e) {
       if (!(e instanceof db.SlotFull)) throw e;
       claims = await db.getClaims(id); delete answers[e.message]; b.draw();
+      removeEventListener('popstate', form); form();
       return toast('Someone has just taken that time. Please choose another.');
     }
+    removeEventListener('popstate', form);
     const booked = poll.type === 'poll' ? [] : S.sortSlots(poll.slots.filter(s => a[s.id]));
     show(poll.title, h('h1', mine ? 'Your answer is updated' : `Thank you, ${name.value.trim()}`),
       h('p.lead', `Your answer to “${poll.title}” has been saved.`),
       booked.length > 0 && h('p.acts', calendarButtons(booked)),
-      board(poll, a, { tz, readonly: true }).el,
+      answerCalendar(poll, a, tz),
       h('p', 'To change it, open the same link again in this browser.'), h('button', { onclick: act(() => respond(id, token)) }, 'Change my answer'));
     main.focus({ preventScroll: true }); scrollTo(0, 0);
-  });
+  };
 
   draw();
-  show(poll.title,
+  const nodes = [
     h('h1', poll.title), poll.organiser && h('p.quiet', `Organised by ${poll.organiser}`),
     poll.description && h('p.desc', poll.description),
     poll.location && h('p', 'Place: ', /^https?:\/\/\S+$/.test(poll.location) ? h('a', { href: poll.location, target: '_blank', rel: 'noopener noreferrer' }, poll.location) : poll.location),
@@ -352,9 +366,11 @@ async function respond(id, token = '') {
     open && poll.type !== 'poll' && h('p.lead', poll.type === 'signup' ? 'Choose every session you want to join.' : 'Choose the time you want to book.'),
     b.el,
     open && h('form.answer', { onsubmit: e => { e.preventDefault(); } }, field('Your name', name), poll.comments && field('Comment (optional)', comment),
-      h('button.primary.big', { type: 'button', onclick: submit }, mine ? 'Update my answer' : 'Send my answer'),
+      h('button.primary.big', { type: 'button', onclick: review }, 'Check my answer'),
       h('p.quiet', poll.showResponses ? 'Everyone with this link can see your name, answers and comment.' : 'Only the organiser can see your name, answers and comment.')),
-    seen);
+    seen];
+  function form() { show(poll.title, ...nodes); scrollTo(0, 0); }
+  form();
 }
 
 // ---------------------------------------------------------------- Other pages and routing
