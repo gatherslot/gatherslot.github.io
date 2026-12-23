@@ -4,10 +4,11 @@ import * as S from './slots.js';
 import { calendar } from './calendar.js';
 import { emailTable } from './emails.js';
 import { answerCalendar, board, icon } from './board.js';
+import { forDark, isDark, swatches, themeSwitch } from './display.js';
 import { RETENTION_DAYS, SIGN_IN } from './config.js';
 
 const main = document.getElementById('main'), top = document.getElementById('top'), foot = document.getElementById('foot');
-const COLOUR = '#2340a8';
+const COLOUR = '#2340a8', links = h('div.links');
 const TYPES = {
   poll: ['Group poll', 'Everyone marks the times that suit them.'],
   signup: ['Sign-up sheet', 'People put their name to one or more sessions. Places can be limited.'],
@@ -21,11 +22,15 @@ const check = (label, checked, name) => h('label.check', h('input', { type: 'che
 const copy = (text, what = 'Link copied.') => act(async () => { await navigator.clipboard.writeText(text); toast(what); });
 let leaveCheck = null; // Set by the editor while there are unsaved changes.
 
-function brand(colour = COLOUR) {
+let painted = COLOUR;
+function brand(chosen = COLOUR) {
+  painted = chosen;
+  const colour = !isDark() ? chosen : chosen === COLOUR ? '#9fb0e6' : forDark(chosen);
   const [r, g, b] = [1, 3, 5].map(i => parseInt(colour.slice(i, i + 2), 16));
   document.documentElement.style.setProperty('--brand', colour);
   document.documentElement.style.setProperty('--on-brand', (r * 299 + g * 587 + b * 114) / 1000 > 150 ? '#1c2430' : '#ffffff');
 }
+addEventListener('themechange', () => brand(painted));
 function chrome(poll) {
   const u = db.user();
   brand(poll?.colour);
@@ -33,7 +38,8 @@ function chrome(poll) {
     poll?.logo ? h('img.logo', { src: poll.logo, alt: poll.organiser || 'Logo' }) : h('a.home', { href: '#/' }, h('img', { src: 'icon.svg?v=4', alt: '', width: 30, height: 30 }), 'GatherSlot'),
     poll ? '' : u ? h('nav', h('a', { href: '#/' }, 'My polls'), h('button.link', { onclick: act(async () => { await db.signOut(); go('#/'); }) }, 'Sign out'))
       : h('nav', h('a', { href: '#/signin' }, 'Sign in')));
-  foot.replaceChildren(h('a', { href: '#/privacy' }, 'Privacy'), poll ? h('a', { href: '#/' }, 'Set up your own poll') : '');
+  links.replaceChildren(h('a', { href: '#/privacy' }, 'Privacy'), poll ? h('a', { href: '#/' }, 'Set up your own poll') : '');
+  if (!links.isConnected) foot.replaceChildren(links, themeSwitch);
 }
 
 /** Every way to sign in, with the email form folded away until it is wanted. */
@@ -75,7 +81,7 @@ function landing() {
       h('p', 'Paint the possible times onto a calendar and send one link. People answer with a name, and no account.'),
       h('h2', 'Sign in to set up a poll'), signInBox(),
       h('p.quiet', 'No set limit on respondents, no adverts and no paid tier. Only organisers sign in.')),
-    h('div', board(demo, { a: 'y', b: 'm', d: 'n' }, { tz: S.localZone() }).el)));
+    h('div', board(demo, { a: 'y', b: 'm', d: 'n' }, { tz: S.localZone(), colours: swatches }).el)));
 }
 
 const deleteButton = poll => h('button.danger', { 'aria-label': `Delete ${poll.title}`, onclick: act(async () => {
@@ -346,6 +352,7 @@ async function manage(id) {
       h('button', { onclick: () => editPerson(null) }, 'Add a person'),
       h('button', { disabled: !responses.length, onclick: () => download(`${file}.csv`, S.toCsv(S.resultRows(poll, responses, tz)), 'text/csv;charset=utf-8') }, 'Download CSV'),
       h('button', { disabled: !responses.length, onclick: exportXlsx }, 'Download Excel'), h('button', { onclick: act(redo) }, 'Refresh'))),
+    isPoll && responses.length > 0 && h('div.palette', swatches),
     responses.length ? table : h('p', 'No responses yet. Share the link to start collecting them.'),
     isPoll && h('details.announce', { open: poll.finalIds.length > 0 }, h('summary', 'Announce a time (optional)'),
       h('p.quiet', 'Ordered from best to worst. A chosen time appears on the shared page with calendar buttons. The poll stays open or closed as it is.'),
@@ -377,7 +384,7 @@ async function respond(id, token = '') {
   const name = h('input', { value: mine?.name ?? '', maxlength: 80, autocomplete: 'name', required: true });
   const comment = h('textarea', { rows: 2, maxlength: 1000, value: mine?.comment ?? '' });
   const zone = h('div.zone'), finals = h('div'), seen = h('div');
-  const b = board(poll, answers, { tz, left, readonly: !open, isNew: () => !!mine, views: true });
+  const b = board(poll, answers, { tz, left, readonly: !open, isNew: () => !!mine, views: true, colours: poll.type === 'poll' ? swatches : null });
   const calendarButtons = list => [h('button', { type: 'button', onclick: () => download('gatherslot.ics', S.toIcs(poll, list, linkFor(id)), 'text/calendar') }, 'Calendar file'),
     list.length === 1 && h('a.btn', { href: S.googleCalendarUrl(poll, list[0], linkFor(id)), target: '_blank', rel: 'noopener' }, 'Google Calendar')];
 
@@ -461,7 +468,7 @@ function confirmPage() {
 const privacy = () => show('Privacy', h('div.prose', h('h1', 'Privacy'),
   h('p', 'GatherSlot is a personal, non-commercial project. It has no adverts or tracking. The person who runs the site sees daily totals, such as how many people organise or answer polls.'),
   h('h2', 'If you answer a poll'),
-  h('p', 'The site stores your name, answers and optional comment. The organiser can see them. Other respondents can see them only if the organiser allows it, and the page says so before you send. A random identifier in your browser lets you change your answer later.'),
+  h('p', 'The site stores your name, answers and optional comment. The organiser can see them. Other respondents can see them only if the organiser allows it, and the page says so before you send. A random identifier in your browser lets you change your answer later. Your choice of light or dark and of answer colours stays in your browser.'),
   h('h2', 'If you organise a poll'),
   h('p', 'The site stores an account identifier, your email address, your name if Google, Microsoft or GitHub shares it, and the poll. If you use a password, Google Firebase keeps it in scrambled form, and the organiser of this site cannot see it. With Google, Microsoft or GitHub, your password never reaches this site. Your email address and your list of invited people are not visible to respondents. Invited people see your address when an invitation is sent.'),
   h('h2', 'Links'), h('p', 'Every poll has a long random link and is not listed anywhere. Anyone who receives the link can open the poll.'),

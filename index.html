@@ -5,11 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GatherSlot</title>
 <meta name="description" content="Group availability polls with no set limit on respondents.">
-<meta name="color-scheme" content="light">
+<meta name="color-scheme" content="light dark">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <link rel="icon" href="icon.svg?v=4" type="image/svg+xml">
 <link rel="preload" href="fonts/atkinson-latin.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+// Before anything is drawn, so that a dark page never starts with a white flash. js/display.js does the rest.
+{ const get = k => { try { return localStorage.getItem(`gatherslot.${k}`); } catch { return null; } }, d = document.documentElement.dataset;
+  d.theme = get('theme') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); d.answers = get('answers') ?? 'standard'; }
+</script>
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>

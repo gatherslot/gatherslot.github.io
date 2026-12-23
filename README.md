@@ -63,6 +63,10 @@ The mail script also keeps a private spreadsheet, **GatherSlot usage**, in the G
 - The exact reads and writes are free to see under [Firestore > Usage](https://console.firebase.google.com/project/gatherslot/firestore/usage).
 - The spreadsheet holds totals only, with no names or addresses.
 
+## Display
+
+The footer has a switch for light and dark. A button above the answers steps through the answer colours: the standard set, and one for each type of colour blindness. Without a choice, the page follows the device's light or dark setting. Both choices stay in the browser. The colours are at the top of `css/style.css`. Emails and downloads always use the standard colours.
+
 ## Limits
 
 | Limit | Value |
