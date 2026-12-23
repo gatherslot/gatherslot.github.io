@@ -199,7 +199,10 @@ test('email and Microsoft accounts work after the address is confirmed', async (
   // Wrong password, then a new one by email.
   await p.getByRole('button', { name: 'Sign out' }).click(); await p.getByRole('button', { name: 'Sign in with email' }).click(); await p.getByLabel('Email address').fill('lee@example.com');
   await p.getByLabel('Password').fill('wrong'); await p.getByRole('button', { name: 'Sign in', exact: true }).click(); await p.getByText('do not match an account').waitFor();
-  await p.getByRole('button', { name: 'Forgot password' }).click(); await p.getByText('a link is on its way').waitFor(); const reset = `${base}?emulator=may&mode=resetPassword&oobCode=${await linkCode('lee@example.com', 'PASSWORD_RESET', true)}`;
+  await p.getByRole('button', { name: 'Forgot password' }).click(); await p.getByText('a link arrives within a minute or two').waitFor();
+  const { documents: asked = [] } = await (await fetch('http://127.0.0.1:8080/v1/projects/gatherslot/databases/(default)/documents/queue?pageSize=300', { headers })).json(), wanted = asked.find(d => d.name.includes('/reset_'));
+  assert.equal(wanted.fields.email.stringValue, 'lee@example.com'); await fetch(`http://127.0.0.1:8080/v1/${wanted.name}`, { method: 'DELETE', headers });
+  await p.getByRole('button', { name: 'Forgot password' }).click(); await p.getByText('Sent again, this time by Google Firebase').waitFor(); const reset = `${base}?emulator=may&mode=resetPassword&oobCode=${await linkCode('lee@example.com', 'PASSWORD_RESET', true)}`;
   const q = await p.context().newPage(); await q.setViewportSize({ width: 390, height: 844 }); await q.goto(reset); await q.getByText('lee@example.com').waitFor(); await shot(q, '8d-new-password');
   await q.getByLabel('New password').fill('four other plain words'); await q.getByRole('button', { name: 'Save password' }).click(); await q.getByRole('link', { name: 'By email' }).waitFor(); assert.doesNotMatch(q.url(), /oobCode/);
   await q.goto(reset); await q.getByText('expired or was already used').waitFor(); await q.goto(base + '?emulator=may'); await q.getByRole('button', { name: 'Sign out' }).click(); await q.getByRole('heading', { name: 'Sign in to set up a poll' }).waitFor(); await q.close(); await p.reload(); await p.getByRole('button', { name: 'Sign in with email' }).click(); await p.getByLabel('Email address').fill('lee@example.com');
@@ -218,7 +221,10 @@ test('another organiser cannot open the results, and delete removes the poll', a
   await eve.goto(link.replace('emulator=ann', 'emulator=eve').replace('#/p/', '#/m/')); await eve.getByRole('heading', { name: /Nothing here|did not load/ }).waitFor(); await eve.close();
   errors = errors.filter(e => !/permission|403|400|evaluation error/i.test(e));
   await org.getByRole('link', { name: 'My polls' }).first().click(); await org.locator('tbody tr').nth(2).waitFor(); await org.waitForTimeout(500); await shot(org, '7-list');
-  await org.getByRole('link', { name: 'Reading group', exact: true }).click(); await org.getByRole('button', { name: 'Delete this poll' }).click(); await org.getByText('Deleted.').waitFor();
+  await org.getByRole('link', { name: 'Reading group', exact: true }).click(); await org.getByLabel('Link to share').waitFor(); await org.getByRole('button', { name: 'Delete Reading group', exact: true }).click(); await org.getByText('Deleted.').waitFor();
+  // The list has the same button, and leaves the other polls alone.
+  const rows = org.locator('.list tbody tr'); await rows.first().waitFor(); const before = await rows.count(); await shot(org, '9-list-delete'); await org.setViewportSize({ width: 390, height: 700 }); assert.equal(await org.locator('.polls').evaluate(t => t.getBoundingClientRect().right <= innerWidth && [...t.querySelectorAll('.danger')].every(b => b.getBoundingClientRect().right <= innerWidth)), true); await shot(org, '9b-list-phone'); await org.setViewportSize({ width: 1200, height: 900 }); assert.ok(before > 1);
+  await rows.first().getByRole('button', { name: /^Delete / }).click(); await org.waitForFunction(n => document.querySelectorAll('.list tbody tr').length === n - 1, before);
   const p = await page(); await p.goto(link); await p.getByText('does not lead to a poll').waitFor();
 });
 test('no unexpected errors in the browser console', () => assert.deepEqual(errors, []));

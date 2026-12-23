@@ -87,6 +87,9 @@ test('the mail queue takes only honest requests and cannot be read', async () =>
   const v = (db, uid, x = {}) => setDoc(doc(db, 'queue', `verify_${uid}`), { kind: 'verify', at: serverTimestamp(), ...x });
   await yes(v(as('new', 'password', false), 'new')); await no(v(as('new', 'password', false), 'ann')); await no(v(as('new', 'password', false), 'new', { email: 'victim@example.com' }));
   await no(v(as('old', 'password', true), 'old')); await no(v(g1, 'g1')); await no(v(anyone, 'x'));
+  const r = (db, uid, x = {}) => setDoc(doc(db, 'queue', `reset_${uid}`), { kind: 'reset', email: 'ann@example.com', at: serverTimestamp(), ...x });
+  await yes(r(g1, 'g1')); await no(r(g1, 'g2')); await no(r(anyone, 'x')); await no(r(g1, 'g1', { email: 'not an address' })); await no(r(g1, 'g1', { pollId: P }));
+  await no(getDoc(doc(ann, 'resets', 'ann'))); await no(setDoc(doc(ann, 'resets', 'ann'), { times: [] }));
   await no(getDocs(collection(ann, 'queue'))); await no(getDoc(doc(g1, 'queue', `${P}_response_g1`)));
 });
 test('organiser deletes 450 responses in batches', async () => {

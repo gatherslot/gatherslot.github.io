@@ -82,6 +82,12 @@ service cloud.firestore {
 
     // Messages for the mail script, which is the only reader.
     match /queue/{qid} {
+      // Someone forgot their password. The mail script checks the address and limits how often it gets an email.
+      allow create, update: if signedIn() && qid == 'reset_' + request.auth.uid
+        && request.resource.data.keys().hasOnly(['kind', 'email', 'at'])
+        && request.resource.data.kind == 'reset' && request.resource.data.at == request.time
+        && request.resource.data.email is string && request.resource.data.email.size() <= 254
+        && request.resource.data.email.matches('^[^@\\s]+@[^@\\s]+$');
       // A new organiser asks for the email that confirms their own address.
       allow create, update: if signedIn() && qid == 'verify_' + request.auth.uid
         && request.resource.data.keys().hasOnly(['kind', 'at'])

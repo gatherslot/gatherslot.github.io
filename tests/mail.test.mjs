@@ -81,6 +81,14 @@ test('a new organiser gets a designed confirmation email, unless little of the a
   assert.match(mails[0].htmlBody, /<a href="https:\/\/gatherslot\.github\.io\/\?mode=verifyEmail&amp;oobCode=[^"&]+"[^>]*>Confirm my address</); assert.match(mails[0].htmlBody, /src="cid:wordmark"/);
   ask(Date.now() - 2 * H); assert.deepEqual(run(), []); assert.ok(!waiting());
 });
+test('a forgotten password gets a designed email, at most three a day, and nothing for unknown addresses', () => {
+  const id = `pw${now}`, email = `${id}@x.org`; ctx.call('post', '', { localId: id, email, password: 'some plain words' }, ctx.ACCOUNTS);
+  const ask = address => ctx.write('queue/reset_guest', { kind: 'reset', email: address, at: new Date().toISOString() });
+  quota = 100; ask(`nobody${now}@x.org`); assert.deepEqual(run(), []); assert.equal(ctx.read('queue/reset_guest'), null);
+  for (let i = 0; i < 3; i++) { ask(email); assert.deepEqual(run(), [email]); }
+  assert.match(mails[0].htmlBody, /<a href="https:\/\/gatherslot\.github\.io\/\?mode=resetPassword&amp;oobCode=[^"&]+"[^>]*>Choose a new password</);
+  ask(email); assert.deepEqual(run(), []); assert.equal(ctx.read('queue/reset_guest'), null);
+});
 test('setup leaves one short and one full schedule, and stops with an error if the database is out of reach', () => {
   ctx.setup(); ctx.setup(); assert.deepEqual(triggers, ['sendWaiting1', 'tick5']);
   const fetch = ctx.UrlFetchApp.fetch; triggers.length = 0;
