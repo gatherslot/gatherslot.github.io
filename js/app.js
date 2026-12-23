@@ -438,10 +438,10 @@ function confirmPage() {
   const address = db.user().email, out = h('button.link', { onclick: act(async () => { await db.signOut(); route(); }) }, 'Use another account');
   if (!address) return show('Confirm', h('h1', 'No email address'), h('p', 'This account did not share an email address, which GatherSlot needs for organisers.'), out);
   show('Confirm your address', h('h1', 'Confirm your email address'),
-    h('p', 'A link was sent to ', h('b', address), '. Open it, then come back here. The email can take a few minutes and may land in junk.'),
+    h('p', 'A link was sent to ', h('b', address), '. Open it, then come back here. The email can take a minute or two and may land in junk.'),
     h('p.quiet', 'Invitations carry your address, so GatherSlot checks once that it is yours.'),
     h('div.acts', h('button.primary', { onclick: act(async () => { if (await db.checkConfirmed()) route(); else toast('Not confirmed yet. Open the link in the email first.'); }) }, 'I have opened the link'),
-      h('button', { onclick: act(async () => { await db.sendConfirmation(); toast('Sent again.'); }) }, 'Send it again'), out));
+      h('button', { onclick: act(async () => { await db.sendConfirmation(true); toast('Sent again, this time by Google Firebase. It looks plainer.'); }) }, 'Send it again'), out));
 }
 const privacy = () => show('Privacy', h('div.prose', h('h1', 'Privacy'),
   h('p', 'GatherSlot is a personal, non-commercial project. It has no adverts, analytics or tracking.'),
@@ -453,6 +453,35 @@ const privacy = () => show('Privacy', h('div.prose', h('h1', 'Privacy'),
   h('h2', 'Storage and deletion'), h('p', `Data is stored in Google Firebase. The organiser can delete a poll or a single response at any time. Polls are otherwise deleted about ${RETENTION_DAYS} days after their last date or deadline.`)));
 
 let current = location.hash;
+// ---------------------------------------------------------------- Links in account emails
+
+const query = new URLSearchParams(location.search);
+let action = query.has('mode') && query.has('oobCode') ? { mode: query.get('mode'), code: query.get('oobCode') } : null;
+/** Takes the one-time code out of the address, so it never ends up in a shared link. */
+function endAction() {
+  action = null;
+  for (const k of ['mode', 'oobCode', 'apiKey', 'lang', 'continueUrl']) query.delete(k);
+  history.replaceState(null, '', location.pathname + (query.size ? `?${query}` : '') + location.hash);
+}
+async function actionPage() {
+  const { mode, code } = action;
+  if (mode === 'resetPassword') {
+    const address = await db.resetAddress(code);
+    const password = h('input', { type: 'password', autocomplete: 'new-password', required: true, minlength: 10 }), send = h('button.primary', 'Save password');
+    const submit = act(async () => { await db.setPassword(code, password.value); await db.signInWithPassword(address, password.value); endAction(); toast('Your password was changed.'); go('#/'); });
+    return show('New password', h('h1', 'Choose a new password'), h('p', 'For ', h('b', address)),
+      h('div.signin', h('form', { onsubmit: async e => { e.preventDefault(); send.disabled = true; await submit(); send.disabled = false; } },
+        h('input', { type: 'email', autocomplete: 'username', value: address, hidden: true }), field('New password', password, 'At least 10 characters. A few unrelated words work well.'), send)));
+  }
+  // A click is needed, because mail filters open links by themselves and would use up the code.
+  show('Confirm your address', h('h1', 'Confirm your email address'), h('p', 'One click and your address is confirmed.'),
+    h('button.primary', { onclick: act(async () => {
+      await db.applyCode(code); endAction();
+      if (db.user() && await db.checkConfirmed()) { toast('Your address is confirmed.'); return go('#/'); }
+      show('Address confirmed', h('h1', 'Your address is confirmed'), h('p', 'Go back to the page where you set up your account, or sign in here.'), signInBox());
+    }) }, 'Confirm my address'));
+}
+
 async function route() {
   if (leaveCheck && location.hash !== current && !leaveCheck()) { history.replaceState(null, '', current || '#/'); return; }
   leaveCheck = null; current = location.hash;
@@ -460,7 +489,9 @@ async function route() {
   main.replaceChildren(h('p.quiet', 'Loading…'));
   try {
     if (page !== 'p') { await db.authReady(); chrome(); }
-    if (page !== 'p' && page !== 'privacy' && db.user() && !db.confirmed() && !await db.checkConfirmed()) confirmPage();
+    if (action && page) endAction();
+    if (action) await actionPage();
+    else if (page !== 'p' && page !== 'privacy' && db.user() && !db.confirmed() && !await db.checkConfirmed()) confirmPage();
     else await ({ '': home, signin: signInPage, new: () => editor('new'), edit: () => editor('edit', id), copy: () => editor('copy', id), m: () => manage(id), p: () => respond(id, token), privacy }[page] ?? missing)();
   } catch (e) { console.error(e); show('Problem', h('h1', 'That did not load'), h('p', explain(e)), h('button', { onclick: route }, 'Try again')); }
   scrollTo(0, 0);

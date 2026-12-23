@@ -10,4 +10,4 @@ export const firebaseConfig = {
 };
 export const RETENTION_DAYS = 90;
 // Ways for organisers to sign in. Each one must also be switched on in Firebase, under Authentication > Sign-in method.
-export const SIGN_IN = { google: true, microsoft: true, github: false, email: true };
+export const SIGN_IN = { google: true, microsoft: true, github: true, email: true };

@@ -22,6 +22,7 @@ const ctx = vm.createContext({
 });
 vm.runInContext(readFileSync('apps-script/Code.gs', 'utf8'), ctx);
 ctx.BASE = 'http://127.0.0.1:8080/v1/projects/demo-mail/databases/(default)/documents';
+ctx.ACCOUNTS = 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/demo-mail/accounts';
 const now = Date.now(), H = 3600e3;
 const poll = x => ({ ownerUid: 'ann', type: 'poll', title: 'Lunch https://evil.example/x', organiser: 'Ann', slots: [{ id: 's1', start: now + 90 * H, end: now + 91 * H, allDay: false }], finalIds: [], closed: false, deadline: now + 40 * H, timezone: 'Europe/London', remindAt: 0, deadlineMailAt: 0, expireAt: now + 900 * H, ...x });
 const set = (id, p, s) => { ctx.write(`polls/${id}`, poll(p)); ctx.write(`polls/${id}/private/settings`, { email: 'ann@example.com', notify: true, reminders: true, webhook: '', invitees: [{ email: 'b@x.org', token: 'tb' }, { email: 'c@x.org', token: 'tc' }], ...s }); };
@@ -71,6 +72,14 @@ test('expired polls are deleted with everything in them', () => {
   set('p3', { expireAt: now - 1 }); ctx.write('polls/p3/responses/a', { name: 'A' }); ctx.write('polls/p3/claims/s1__0', { rid: 'a' });
   run(); for (const p of ['', '/responses/a', '/claims/s1__0', '/private/settings']) assert.equal(ctx.read(`polls/p3${p}`), null);
   assert.ok(ctx.read('polls/p1'));
+});
+test('a new organiser gets a designed confirmation email, unless little of the allowance is left', () => {
+  const id = `new${now}`, email = `${id}@x.org`; ctx.call('post', '', { localId: id, email }, ctx.ACCOUNTS);
+  const ask = at => ctx.write(`queue/verify_${id}`, { kind: 'verify', at: new Date(at).toISOString() }), waiting = () => !!ctx.read(`queue/verify_${id}`);
+  quota = 40; ask(Date.now()); assert.deepEqual(run(), []); assert.ok(waiting());
+  quota = 100; assert.deepEqual(run(), [email]); assert.ok(!waiting());
+  assert.match(mails[0].htmlBody, /<a href="https:\/\/gatherslot\.github\.io\/\?mode=verifyEmail&amp;oobCode=[^"&]+"[^>]*>Confirm my address</); assert.match(mails[0].htmlBody, /src="cid:wordmark"/);
+  ask(Date.now() - 2 * H); assert.deepEqual(run(), []); assert.ok(!waiting());
 });
 test('setup leaves one short and one full schedule, and stops with an error if the database is out of reach', () => {
   ctx.setup(); ctx.setup(); assert.deepEqual(triggers, ['sendWaiting1', 'tick5']);

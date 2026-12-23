@@ -37,7 +37,19 @@ export async function newAccount(email, password) {
   await sendConfirmation();
 }
 const back = () => ({ url: location.origin + location.pathname + location.search });
-export const sendConfirmation = () => fb.sendEmailVerification(auth.currentUser, back());
+/** The mail script sends the designed email. If it cannot be asked, or on a second try, Firebase sends its own plain one at once. */
+export async function sendConfirmation(plain = false) {
+  if (!plain) try {
+    const batch = fb.writeBatch(db);
+    batch.set(fb.doc(db, 'queue', `verify_${auth.currentUser.uid}`), { kind: 'verify', at: fb.serverTimestamp() });
+    return await batch.commit();
+  } catch (e) { console.error(e); }
+  await fb.sendEmailVerification(auth.currentUser, back());
+}
+// For the links in account emails.
+export const applyCode = code => fb.applyActionCode(auth, code);
+export const resetAddress = code => fb.verifyPasswordResetCode(auth, code);
+export const setPassword = (code, password) => fb.confirmPasswordReset(auth, code, password);
 export const resetPassword = email => fb.sendPasswordResetEmail(auth, email, back());
 /**
  * Emails are sent in the name of the organiser's address, so it has to be theirs. Google checks

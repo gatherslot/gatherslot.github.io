@@ -47,6 +47,7 @@ export function explain(e) {
   if (c.includes('weak-password') || c.includes('password-does-not-meet')) return 'That password is too easy to guess. Use at least 10 characters.';
   if (c.includes('invalid-email')) return 'That is not a complete email address.';
   if (c.includes('operation-not-allowed')) return 'This way to sign in is not switched on yet. Use another one.';
+  if (/(expired|invalid)-action-code/.test(c)) return 'This link has expired or was already used. Ask for a new one on the sign-in page.';
   if (c.includes('user-disabled')) return 'This account has been switched off.';
   if (c.includes('auth/too-many-requests')) return 'Too many attempts. Wait a few minutes and try again.';
   if (c.includes('permission-denied')) return 'That was refused. The poll may have closed, or its settings may have changed. Reload the page.';

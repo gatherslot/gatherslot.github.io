@@ -7,6 +7,9 @@ var PROJECT = 'gatherslot';
 // Links in emails use the address the poll was made on, but only if it is one of these.
 var SITES = ['https://gatherslot.github.io/', 'https://kurtmarais.github.io/gatherslot/'];
 var BASE = 'https://firestore.googleapis.com/v1/projects/' + PROJECT + '/databases/(default)/documents';
+var ACCOUNTS = 'https://identitytoolkit.googleapis.com/v1/projects/' + PROJECT + '/accounts';
+// Confirmation emails stop below this many emails left today, so new accounts cannot use up the invitations.
+var KEEP = 40;
 
 function setup() {
   // Stop here with a readable error if the database cannot be reached.
@@ -38,6 +41,10 @@ function runJobs(jobs, wait) {
 function sendQueue() {
   var groups = {};
   find('queue', null, null, 300).forEach(function (q) {
+    if (q.data.kind === 'verify') {
+      try { confirmAddress(q); } catch (e) { console.error('Confirmation: ' + e); }
+      return;
+    }
     var key = q.data.pollId + ' ' + q.data.kind;
     (groups[key] = groups[key] || []).push(q);
   });
@@ -51,6 +58,23 @@ function sendQueue() {
       if (done) items.forEach(function (q) { remove(q.path, q.updateTime); });
     } catch (e) { console.error(key + ': ' + e); }
   });
+}
+
+/** Sends a new organiser the link that confirms their address. */
+function confirmAddress(q) {
+  // After an hour the person has long used the button that sends Firebase's own email.
+  if (Date.now() - new Date(q.data.at).getTime() > 3600000) return remove(q.path, q.updateTime);
+  if (MailApp.getRemainingDailyQuota() <= KEEP) return;
+  var user = ((call('post', ':lookup', { localId: [q.path.split('verify_').pop()] }, ACCOUNTS) || {}).users || [])[0];
+  if (user && user.email && !user.emailVerified) {
+    var link = call('post', ':sendOobCode', { requestType: 'VERIFY_EMAIL', email: user.email, returnOobLink: true }, ACCOUNTS).oobLink;
+    send(user.email, 'Confirm your email address for GatherSlot', {
+      text: 'Confirm this address to finish setting up your GatherSlot account.', button: 'Confirm my address',
+      link: SITES[0] + '?mode=verifyEmail&oobCode=' + link.match(/[?&]oobCode=([^&]+)/)[1],
+      why: 'Someone, most likely you, used this address to sign in to GatherSlot. If it was not you, ignore this email and nothing happens.',
+    });
+  }
+  remove(q.path, q.updateTime);
 }
 
 function tellOrganiser(pollId, poll, settings, items) {
@@ -175,15 +199,15 @@ function slotText(s, tz) {
 
 // ---- Firestore over REST
 
-function call(method, path, body) {
-  var res = UrlFetchApp.fetch(BASE + path, {
+function call(method, path, body, base) {
+  var res = UrlFetchApp.fetch((base || BASE) + path, {
     method: method, contentType: 'application/json', muteHttpExceptions: true,
     headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'x-goog-user-project': PROJECT },
     payload: body ? JSON.stringify(body) : undefined,
   });
   var code = res.getResponseCode();
   if (code === 404) return null;
-  if (code >= 300) throw new Error('Firestore ' + code + ': ' + res.getContentText().slice(0, 300));
+  if (code >= 300) throw new Error((base ? 'Accounts ' : 'Firestore ') + code + ': ' + res.getContentText().slice(0, 300));
   return JSON.parse(res.getContentText() || '{}');
 }
 function wrap(d) { return { path: d.name.split('/documents/')[1], data: decode({ mapValue: d }), updateTime: d.updateTime }; }

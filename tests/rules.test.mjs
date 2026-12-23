@@ -83,6 +83,10 @@ test('the mail queue takes only honest requests and cannot be read', async () =>
   const q = (db, uid, kind, x = {}) => setDoc(doc(db, 'queue', `${P}_${kind}_${uid}`), { pollId: P, kind, at: serverTimestamp(), ...x });
   await yes(q(g1, 'g1', 'response')); await no(q(g2, 'g2', 'response'));
   await no(q(g1, 'g1', 'invite')); await no(q(eve, 'eve', 'invite')); await yes(q(ann, 'ann', 'invite'));
+  const as = (id, provider, verified) => env.authenticatedContext(id, { email: `${id}@example.com`, email_verified: verified, firebase: { sign_in_provider: provider } }).firestore();
+  const v = (db, uid, x = {}) => setDoc(doc(db, 'queue', `verify_${uid}`), { kind: 'verify', at: serverTimestamp(), ...x });
+  await yes(v(as('new', 'password', false), 'new')); await no(v(as('new', 'password', false), 'ann')); await no(v(as('new', 'password', false), 'new', { email: 'victim@example.com' }));
+  await no(v(as('old', 'password', true), 'old')); await no(v(g1, 'g1')); await no(v(anyone, 'x'));
   await no(getDocs(collection(ann, 'queue'))); await no(getDoc(doc(g1, 'queue', `${P}_response_g1`)));
 });
 test('organiser deletes 450 responses in batches', async () => {

@@ -176,29 +176,39 @@ test('calendar days are equally wide, and a phone shows three at a time', async 
   await p.setViewportSize({ width: 1200, height: 900 }); await p.locator('.week-nav').waitFor({ state: 'hidden' });
 });
 test('email and Microsoft accounts work after the address is confirmed', async () => {
-  const openLink = async address => {
-    const { oobCodes } = await (await fetch('http://127.0.0.1:9099/emulator/v1/projects/gatherslot/oobCodes')).json();
-    const c = oobCodes.filter(x => x.email === address).at(-1); await fetch(c.oobLink + (c.requestType === 'PASSWORD_RESET' ? '&newPassword=four+other+plain+words' : '')); return c.requestType;
+  const auth = 'http://127.0.0.1:9099', headers = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
+  // Asks for the confirmation link as the mail script does. "plain" takes the link from the email that Firebase sent.
+  const linkCode = async (address, kind, plain) => {
+    if (plain) return (await (await fetch(`${auth}/emulator/v1/projects/gatherslot/oobCodes`)).json()).oobCodes.filter(x => x.email === address && x.requestType === kind).at(-1).oobCode;
+    const accounts = `${auth}/identitytoolkit.googleapis.com/v1/projects/gatherslot/accounts`, post = async (path, body) => (await fetch(accounts + path, { method: 'POST', headers, body: JSON.stringify(body) })).json();
+    const uid = (await post(':lookup', { email: [address] })).users[0].localId, url = `http://127.0.0.1:8080/v1/projects/gatherslot/databases/(default)/documents/queue/verify_${uid}`;
+    assert.equal((await fetch(url, { headers })).status, 200); await fetch(url, { method: 'DELETE', headers });
+    return new URL((await post(':sendOobCode', { requestType: kind, email: address, returnOobLink: true })).oobLink).searchParams.get('oobCode');
+  };
+  const openLink = async (address, plain) => {
+    const q = await p.context().newPage(); await q.goto(`${base}?emulator=may&mode=verifyEmail&oobCode=${await linkCode(address, 'VERIFY_EMAIL', plain)}&apiKey=x`);
+    await q.getByRole('button', { name: 'Confirm my address' }).click(); await q.getByRole('heading', { name: 'My polls' }).waitFor(); assert.doesNotMatch(q.url(), /oobCode/); await q.close();
   };
   const p = await page({ width: 390, height: 844 }); await p.goto(`${base}?emulator=may`); await p.getByRole('link', { name: 'Sign in', exact: true }).click(); await p.getByRole('heading', { name: 'Sign in to manage polls' }).waitFor(); await shot(p, '8-signin');
   await p.getByRole('button', { name: 'Sign in with email' }).click(); await p.getByRole('button', { name: 'Set up an account' }).click();
   await p.getByLabel('Email address').fill('lee@example.com'); await p.getByLabel('Password').fill('some plain words'); await shot(p, '8b-new-account'); await p.getByRole('button', { name: 'Set up account' }).click();
   await p.getByRole('heading', { name: 'Confirm your email address' }).waitFor(); await shot(p, '8c-confirm'); await p.getByRole('button', { name: 'I have opened the link' }).click(); await p.getByText('Not confirmed yet').waitFor();
-  assert.equal(await openLink('lee@example.com'), 'VERIFY_EMAIL'); await p.getByRole('button', { name: 'I have opened the link' }).click();
+  await p.getByRole('button', { name: 'Send it again' }).click(); await p.getByText('Sent again, this time by Google Firebase').waitFor(); await openLink('lee@example.com', true); await p.getByRole('button', { name: 'I have opened the link' }).click();
   await p.getByRole('link', { name: 'New poll' }).click(); await p.getByLabel('Title').fill('By email'); await p.getByLabel('Date', { exact: true }).fill('2027-07-05'); await p.getByRole('button', { name: 'Add time' }).click();
   await p.getByRole('button', { name: 'Save and get link' }).click(); await p.getByLabel('Link to share').waitFor();
   // Wrong password, then a new one by email.
   await p.getByRole('button', { name: 'Sign out' }).click(); await p.getByRole('button', { name: 'Sign in with email' }).click(); await p.getByLabel('Email address').fill('lee@example.com');
   await p.getByLabel('Password').fill('wrong'); await p.getByRole('button', { name: 'Sign in', exact: true }).click(); await p.getByText('do not match an account').waitFor();
-  await p.getByRole('button', { name: 'Forgot password' }).click(); await p.getByText('a link is on its way').waitFor(); assert.equal(await openLink('lee@example.com'), 'PASSWORD_RESET');
+  await p.getByRole('button', { name: 'Forgot password' }).click(); await p.getByText('a link is on its way').waitFor(); const reset = `${base}?emulator=may&mode=resetPassword&oobCode=${await linkCode('lee@example.com', 'PASSWORD_RESET', true)}`;
+  const q = await p.context().newPage(); await q.setViewportSize({ width: 390, height: 844 }); await q.goto(reset); await q.getByText('lee@example.com').waitFor(); await shot(q, '8d-new-password');
+  await q.getByLabel('New password').fill('four other plain words'); await q.getByRole('button', { name: 'Save password' }).click(); await q.getByRole('link', { name: 'By email' }).waitFor(); assert.doesNotMatch(q.url(), /oobCode/);
+  await q.goto(reset); await q.getByText('expired or was already used').waitFor(); await q.goto(base + '?emulator=may'); await q.getByRole('button', { name: 'Sign out' }).click(); await q.getByRole('heading', { name: 'Sign in to set up a poll' }).waitFor(); await q.close(); await p.reload(); await p.getByRole('button', { name: 'Sign in with email' }).click(); await p.getByLabel('Email address').fill('lee@example.com');
   await p.getByLabel('Password').fill('four other plain words'); await p.getByRole('button', { name: 'Sign in', exact: true }).click(); await p.getByRole('link', { name: 'By email' }).waitFor();
   await p.getByRole('button', { name: 'Sign out' }).click(); await p.getByRole('button', { name: 'Sign in with Microsoft' }).click(); await p.getByRole('heading', { name: 'Confirm your email address' }).waitFor();
   await openLink('may@example.com'); await p.getByRole('button', { name: 'I have opened the link' }).click(); await p.getByText('Nothing here yet').waitFor();
   // It stays confirmed the next time.
   await p.getByRole('button', { name: 'Sign out' }).click(); await p.getByRole('button', { name: 'Sign in with Microsoft' }).click(); await p.getByText('Nothing here yet').waitFor();
-  // GitHub is switched off until it is set up, so it is switched on here.
-  await p.getByRole('button', { name: 'Sign out' }).click(); assert.equal(await p.getByRole('button', { name: 'Sign in with GitHub' }).count(), 0);
-  await p.route('**/js/config.js*', async r => { const x = await r.fetch(); await r.fulfill({ response: x, body: (await x.text()).replace('github: false', 'github: true') }); });
+  await p.getByRole('button', { name: 'Sign out' }).click(); await p.getByRole('heading', { name: 'Sign in to set up a poll' }).waitFor();
   await p.goto(`${base}?emulator=gil`); await p.getByRole('button', { name: 'Sign in with GitHub' }).click(); await p.getByRole('heading', { name: 'Confirm your email address' }).waitFor();
   await openLink('gil@example.com'); await p.getByRole('button', { name: 'I have opened the link' }).click(); await p.getByText('Nothing here yet').waitFor();
   errors = errors.filter(e => !/400|invalid-credential|wrong-password/.test(e)); await p.close();

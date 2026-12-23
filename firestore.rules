@@ -82,6 +82,12 @@ service cloud.firestore {
 
     // Messages for the mail script, which is the only reader.
     match /queue/{qid} {
+      // A new organiser asks for the email that confirms their own address.
+      allow create, update: if signedIn() && qid == 'verify_' + request.auth.uid
+        && request.resource.data.keys().hasOnly(['kind', 'at'])
+        && request.resource.data.kind == 'verify' && request.resource.data.at == request.time
+        && request.auth.token.firebase.sign_in_provider in ['microsoft.com', 'github.com', 'password']
+        && request.auth.token.email is string && request.auth.token.email_verified != true;
       allow create, update: if signedIn()
         && request.resource.data.keys().hasOnly(['pollId', 'kind', 'at'])
         && request.resource.data.at == request.time
