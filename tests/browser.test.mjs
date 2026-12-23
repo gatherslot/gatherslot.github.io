@@ -257,5 +257,7 @@ test('dark mode follows the device until someone chooses, and the answer colours
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); // In every set the swatches have the same colours as the answers.
   const fill = l => l.evaluate(e => getComputedStyle(e).backgroundColor);
   await p.mouse.move(0, 0); await shot(p, '9-dark-phone');
-  for (let set = 0; set < 5; set++) { for (const [i, k] of ['y', 'm', 'n'].entries()) assert.equal(await fill(p.locator('.trio i').nth(i)), await fill(p.locator(`.slot[data-a=${k}] .time`).first())); await sets.click(); } await p.context().close();
+  // The button keeps its size and place, however long the name of the set is.
+  const box = JSON.stringify(await sets.boundingBox());
+  for (let set = 0; set < 5; set++) { assert.equal(JSON.stringify(await sets.boundingBox()), box); assert.ok(await sets.evaluate(e => e.scrollWidth <= e.clientWidth)); for (const [i, k] of ['y', 'm', 'n'].entries()) assert.equal(await fill(p.locator('.trio i').nth(i)), await fill(p.locator(`.slot[data-a=${k}] .time`).first())); await sets.click(); } await p.context().close();
 });
