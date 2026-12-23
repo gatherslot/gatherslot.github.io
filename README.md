@@ -17,9 +17,9 @@ In the [Firebase console](https://console.firebase.google.com/project/gatherslot
 
 #### Account emails
 
-1. **Authentication > Templates > Password reset:** click the pencil. Set the sender name to `GatherSlot` and the subject to `Choose a new GatherSlot password`. Replace the message with [`emails/password-reset.html`](emails/password-reset.html).
-2. On the same screen, click **Customise action URL** and enter `https://gatherslot.github.io/`. It then applies to every account email, so that links open this site instead of a Firebase page.
-3. **Templates > Email address verification:** set the sender name to `GatherSlot`. Firebase does not allow changes to this message. The mail script therefore sends its own version, and Firebase's plain one is only used by **Send it again**.
+The mail script sends the emails for confirming an address and for choosing a new password. Their links open this site. If someone asks a second time, Firebase sends its own plain version at once, and that link opens a Firebase page.
+
+To make the plain versions look better, open **Authentication > Templates** and set the sender name to `GatherSlot`. For **Password reset**, the message can also be replaced with [`emails/password-reset.html`](emails/password-reset.html). Firebase currently refuses some of these changes, and the action URL in particular, on many projects (`EMAIL_TEMPLATE_UPDATE_NOT_ALLOWED`). GatherSlot does not need them.
 
 #### Microsoft
 

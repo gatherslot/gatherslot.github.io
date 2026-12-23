@@ -41,6 +41,7 @@ function chrome(poll) {
 function signInBox() {
   // An account that was made stays signed in even if its confirmation email failed, so the page moves on then too.
   const enter = fn => act(async e => { try { await fn(e); } finally { if (db.user()) { if (location.hash === '#/signin') go('#/'); else route(); } } });
+  let asked = ''; // The address that already got a link. Asking again sends Firebase's own email.
   const box = h('div.signin'), email = h('input', { type: 'email', name: 'email', autocomplete: 'username', required: true });
   const choices = () => box.replaceChildren(
     SIGN_IN.google ? h('button.primary', { onclick: enter(() => db.signIn('google')) }, 'Sign in with Google') : '',
@@ -56,7 +57,9 @@ function signInBox() {
       h('div.acts', h('button.link', { type: 'button', onclick: () => form(!isNew) }, isNew ? 'I already have an account' : 'Set up an account'),
         !isNew && h('button.link', { type: 'button', onclick: act(async () => {
           if (!email.value.trim() || !email.checkValidity()) { email.focus(); return toast('Fill in your email address first.'); }
-          await db.resetPassword(email.value.trim()); toast('If there is an account for that address, a link is on its way. Look in junk too.');
+          const address = email.value.trim(), again = asked === address;
+          await db.resetPassword(address, again); asked = address;
+          toast(again ? 'Sent again, this time by Google Firebase. It looks plainer.' : 'If there is an account for that address, a link arrives within a minute or two. Look in junk too.');
         }) }, 'Forgot password'),
         h('button.link', { type: 'button', onclick: choices }, 'Other ways to sign in'))));
   }

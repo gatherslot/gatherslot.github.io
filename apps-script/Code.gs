@@ -8,7 +8,7 @@ var PROJECT = 'gatherslot';
 var SITES = ['https://gatherslot.github.io/', 'https://kurtmarais.github.io/gatherslot/'];
 var BASE = 'https://firestore.googleapis.com/v1/projects/' + PROJECT + '/databases/(default)/documents';
 var ACCOUNTS = 'https://identitytoolkit.googleapis.com/v1/projects/' + PROJECT + '/accounts';
-// Confirmation emails stop below this many emails left today, so new accounts cannot use up the invitations.
+// Account emails stop below this many emails left today, so new accounts cannot use up the invitations.
 var KEEP = 40;
 
 function setup() {
@@ -41,8 +41,8 @@ function runJobs(jobs, wait) {
 function sendQueue() {
   var groups = {};
   find('queue', null, null, 300).forEach(function (q) {
-    if (q.data.kind === 'verify') {
-      try { confirmAddress(q); } catch (e) { console.error('Confirmation: ' + e); }
+    if (q.data.kind === 'verify' || q.data.kind === 'reset') {
+      try { accountMail(q); } catch (e) { console.error('Account email: ' + e); }
       return;
     }
     var key = q.data.pollId + ' ' + q.data.kind;
@@ -60,21 +60,36 @@ function sendQueue() {
   });
 }
 
-/** Sends a new organiser the link that confirms their address. */
-function confirmAddress(q) {
+/** Sends the link that confirms an address or sets a new password. */
+function accountMail(q) {
+  var reset = q.data.kind === 'reset';
   // After an hour the person has long used the button that sends Firebase's own email.
   if (Date.now() - new Date(q.data.at).getTime() > 3600000) return remove(q.path, q.updateTime);
   if (MailApp.getRemainingDailyQuota() <= KEEP) return;
-  var user = ((call('post', ':lookup', { localId: [q.path.split('verify_').pop()] }, ACCOUNTS) || {}).users || [])[0];
-  if (user && user.email && !user.emailVerified) {
-    var link = call('post', ':sendOobCode', { requestType: 'VERIFY_EMAIL', email: user.email, returnOobLink: true }, ACCOUNTS).oobLink;
-    send(user.email, 'Confirm your email address for GatherSlot', {
+  var who = reset ? { email: [q.data.email] } : { localId: [q.path.split('verify_').pop()] };
+  var user = ((call('post', ':lookup', who, ACCOUNTS) || {}).users || [])[0];
+  if (user && user.email && (reset ? mayReset(user.localId) : !user.emailVerified)) {
+    var link = call('post', ':sendOobCode', { requestType: reset ? 'PASSWORD_RESET' : 'VERIFY_EMAIL', email: user.email, returnOobLink: true }, ACCOUNTS).oobLink;
+    var mail = reset ? {
+      text: 'Choose a new password for your GatherSlot account, ' + user.email + '.', more: 'The button works once.', button: 'Choose a new password',
+      why: 'Someone, most likely you, asked for a new password. If it was not you, ignore this email and your password stays the same.',
+    } : {
       text: 'Confirm this address to finish setting up your GatherSlot account.', button: 'Confirm my address',
-      link: SITES[0] + '?mode=verifyEmail&oobCode=' + link.match(/[?&]oobCode=([^&]+)/)[1],
       why: 'Someone, most likely you, used this address to sign in to GatherSlot. If it was not you, ignore this email and nothing happens.',
-    });
+    };
+    mail.link = SITES[0] + '?mode=' + (reset ? 'resetPassword' : 'verifyEmail') + '&oobCode=' + link.match(/[?&]oobCode=([^&]+)/)[1];
+    send(user.email, reset ? 'Choose a new GatherSlot password' : 'Confirm your email address for GatherSlot', mail);
   }
   remove(q.path, q.updateTime);
+}
+
+/** Anyone can ask for a new password for any address, so each account gets at most three of these emails a day. */
+function mayReset(uid) {
+  var log = read('resets/' + uid), day = Date.now() - 86400000;
+  var times = ((log && log.data.times) || []).filter(function (t) { return t > day; });
+  if (times.length >= 3) return false;
+  write('resets/' + uid, { times: times.concat(Date.now()) });
+  return true;
 }
 
 function tellOrganiser(pollId, poll, settings, items) {

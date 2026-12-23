@@ -50,7 +50,16 @@ export async function sendConfirmation(plain = false) {
 export const applyCode = code => fb.applyActionCode(auth, code);
 export const resetAddress = code => fb.verifyPasswordResetCode(auth, code);
 export const setPassword = (code, password) => fb.confirmPasswordReset(auth, code, password);
-export const resetPassword = email => fb.sendPasswordResetEmail(auth, email, back());
+/** Works like sendConfirmation. The request comes from a guest id, because nobody is signed in yet. */
+export async function resetPassword(email, plain = false) {
+  if (!plain) try {
+    await guestAuth.authStateReady();
+    const u = guestAuth.currentUser ?? (await fb.signInAnonymously(guestAuth)).user, batch = fb.writeBatch(guestDb);
+    batch.set(fb.doc(guestDb, 'queue', `reset_${u.uid}`), { kind: 'reset', email, at: fb.serverTimestamp() });
+    return await batch.commit();
+  } catch (e) { console.error(e); }
+  await fb.sendPasswordResetEmail(auth, email, back());
+}
 /**
  * Emails are sent in the name of the organiser's address, so it has to be theirs. Google checks
  * that itself. Other addresses are confirmed with a link. firestore.rules enforces the same.
