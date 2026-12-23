@@ -1,6 +1,6 @@
 /**
- * GatherSlot mail script. It runs in the site owner's Google account every five minutes and
- * sends notifications, invitations and reminders, then deletes polls that have expired.
+ * GatherSlot mail script. It runs in the site owner's Google account. Every minute it
+ * sends what is waiting. Every five minutes it also sends reminders and deletes polls that have expired.
  * It has no web address, so nobody can call it from outside. Run setup() once by hand.
  */
 var PROJECT = 'gatherslot';
@@ -12,16 +12,22 @@ function setup() {
   // Stop here with a readable error if the database cannot be reached.
   if (!call('get', '/polls?pageSize=1')) throw new Error('No Firestore database found in the project ' + PROJECT + '.');
   ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
+  // Google allows a personal account 90 minutes of runtime a day, so only the short job runs every minute.
+  ScriptApp.newTrigger('sendWaiting').timeBased().everyMinutes(1).create();
   ScriptApp.newTrigger('tick').timeBased().everyMinutes(5).create();
   tick();
   console.log('Ready. Emails left today: ' + MailApp.getRemainingDailyQuota());
 }
 
-function tick() {
+function sendWaiting() { runJobs([sendQueue], 1000); }
+function tick() { runJobs([sendQueue, sendReminders, sendDeadlineNotices, deleteExpired], 30000); }
+
+/** One run at a time, so nobody gets the same email twice. */
+function runJobs(jobs, wait) {
   var lock = LockService.getScriptLock();
-  if (!lock.tryLock(1000)) return;
+  if (!lock.tryLock(wait)) return;
   try {
-    [sendQueue, sendReminders, sendDeadlineNotices, deleteExpired].forEach(function (job) {
+    jobs.forEach(function (job) {
       try { job(); } catch (e) { console.error(job.name + ': ' + e); }
     });
   } finally { lock.releaseLock(); }

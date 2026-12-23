@@ -45,6 +45,7 @@ function signInBox() {
   const choices = () => box.replaceChildren(
     SIGN_IN.google ? h('button.primary', { onclick: enter(() => db.signIn('google')) }, 'Sign in with Google') : '',
     SIGN_IN.microsoft ? h('button', { onclick: enter(() => db.signIn('microsoft')) }, 'Sign in with Microsoft') : '',
+    SIGN_IN.github ? h('button', { onclick: enter(() => db.signIn('github')) }, 'Sign in with GitHub') : '',
     SIGN_IN.email ? h('button', { onclick: () => { form(false); email.focus(); } }, 'Sign in with email') : '');
   function form(isNew) {
     const password = h('input', { type: 'password', name: 'password', autocomplete: isNew ? 'new-password' : 'current-password', required: true, minlength: isNew ? 10 : null });
@@ -189,7 +190,7 @@ async function editor(mode, id) {
     check('Allow comments', poll.comments, 'comments'),
     h('h2', 'Email'),
     check(`Email me at ${db.user().email} about new and changed responses, and when the closing date passes`, settings.notify, 'notify'),
-    h('div.field', h('span', 'Invite by email'), h('small', 'Optional. Press Enter for the next row, or paste a whole list. Invitations are sent from the results page, which also shows who has not answered. Respondents never see this list.'), emails.el),
+    h('div.field', h('span', 'Invite by email'), h('small', 'Optional. Press Enter for the next row, or paste a whole list. Invitations go out as soon as you save. People who were already invited do not get a second one. The results page shows who has not answered. Respondents never see this list.'), emails.el),
     check('Remind invited people who have not answered, one to two days before the closing date', settings.reminders, 'reminders'),
     h('details', h('summary', 'Logo, colour and Zapier'),
       field('Colour', h('input', { type: 'color', name: 'colour', value: poll.colour })),
@@ -222,7 +223,15 @@ async function editor(mode, id) {
     };
     if (mode === 'edit') data.createdAt = source.createdAt;
     const saved = await db.savePoll(mode === 'edit' ? id : null, data, { notify: !!f.notify, reminders: !!f.reminders, webhook: f.webhook, invitees });
-    leaveCheck = null; toast('Saved.'); go(`#/m/${saved}`);
+    leaveCheck = null;
+    // New addresses are invited straight away. People who already had an invitation do not get a second one.
+    const added = invitees.some(i => mode !== 'edit' || !settings.invitees.some(o => o.token === i.token));
+    let text = 'Saved.';
+    if (added && !data.closed && !(deadline && deadline <= Date.now())) {
+      try { await db.requestMail(saved, 'invite'); text = 'Saved. Invitations go out within a minute or two.'; }
+      catch (e) { console.error(e); text = 'Saved, but the invitations could not be sent. Use “Send invitations” below.'; }
+    }
+    toast(text); go(`#/m/${saved}`);
   }
   drawLogo(); drawSlots();
   show(mode === 'edit' ? 'Edit' : 'New poll', h('h1', { edit: 'Edit poll', copy: 'Duplicate poll', new: 'New poll' }[mode]), form);
@@ -326,12 +335,13 @@ async function manage(id) {
       h('p.quiet', 'Ordered from best to worst. A chosen time appears on the shared page with calendar buttons. The poll stays open or closed as it is.'),
       h('ul.choose', best.map(({ slot, y, m, n }) => h('li', h('label.check', h('input', { type: 'checkbox', checked: chosen.has(slot.id), onchange: e => (e.target.checked ? chosen.add(slot.id) : chosen.delete(slot.id)) }), h('span', S.fmtSlot(slot, tz))), h('small', `${y} yes, ${m} if need be, ${n} no`)))),
       h('div.acts', h('button.primary', { onclick: act(async () => { await db.patchPoll(id, { finalIds: [...chosen] }); toast(chosen.size ? 'The chosen time is on the shared page.' : 'Choice cleared.'); await redo(); }) }, 'Save choice'),
-        poll.finalIds.length > 0 && settings.invitees.length > 0 && h('button', { onclick: mail('final', 'The chosen time will be emailed within about five minutes.') }, 'Email the choice to invited people'),
+        poll.finalIds.length > 0 && settings.invitees.length > 0 && h('button', { onclick: mail('final', 'The chosen time will be emailed within a minute or two.') }, 'Email the choice to invited people'),
         poll.finalIds.length > 0 && h('button', { onclick: () => download(`${file}.ics`, S.toIcs(poll, slots.filter(s => poll.finalIds.includes(s.id)), url), 'text/calendar') }, 'Calendar file'))),
     settings.invitees.length > 0 && [h('div.head', h('h2', `Invited: ${settings.invitees.length - waiting.length} of ${settings.invitees.length} answered`), h('div.acts',
-      h('button', { onclick: mail('invite', 'Invitations will go out within about five minutes.') }, 'Send invitations'),
-      h('button', { disabled: !waiting.length, onclick: mail('reminder', 'Reminders will go out within about five minutes.') }, 'Remind those waiting'))),
-      h('ul.slots', settings.invitees.map(i => h('li', h('span', i.email), h('small', answered.has(i.token) ? 'Answered' : sent[i.token] ? `Invited ${S.fmtMoment(sent[i.token], tz)}` : 'Not invited yet'), h('button.link', { onclick: copy(linkFor(id, i.token), 'Personal link copied.') }, 'Copy personal link'))))],
+      settings.invitees.some(i => !sent[i.token]) && h('button', { onclick: mail('invite', 'Invitations will go out within a minute or two.') }, 'Send invitations'),
+      h('button', { disabled: !waiting.length, onclick: mail('reminder', 'Reminders will go out within a minute or two.') }, 'Remind those waiting'))),
+      settings.invitees.some(i => !sent[i.token]) && h('p.quiet', 'Invitations go out by themselves after saving. Use the button only if an address still says “Not sent yet” after a few minutes.'),
+      h('ul.slots', settings.invitees.map(i => h('li', h('span', i.email), h('small', answered.has(i.token) ? 'Answered' : sent[i.token] ? `Invited ${S.fmtMoment(sent[i.token], tz)}` : 'Not sent yet'), h('button.link', { onclick: copy(linkFor(id, i.token), 'Personal link copied.') }, 'Copy personal link'))))],
     h('p.danger', h('button.link', { onclick: act(async () => { if (confirm(`Delete “${poll.title}” and all its responses? This cannot be undone.`)) { await db.deletePoll(id); toast('Deleted.'); go('#/'); } }) }, 'Delete this poll'),
       ` Otherwise it is deleted ${RETENTION_DAYS} days after its last date.`));
 }
@@ -438,7 +448,7 @@ const privacy = () => show('Privacy', h('div.prose', h('h1', 'Privacy'),
   h('h2', 'If you answer a poll'),
   h('p', 'The site stores your name, answers and optional comment. The organiser can see them. Other respondents can see them only if the organiser allows it, and the page says so before you send. A random identifier in your browser lets you change your answer later.'),
   h('h2', 'If you organise a poll'),
-  h('p', 'The site stores an account identifier, your email address, your name if Google or Microsoft shares it, and the poll. If you use a password, Google Firebase keeps it in scrambled form, and the organiser of this site cannot see it. With Google or Microsoft, your password never reaches this site. Your email address and your list of invited people are not visible to respondents. Invited people see your address when an invitation is sent.'),
+  h('p', 'The site stores an account identifier, your email address, your name if Google, Microsoft or GitHub shares it, and the poll. If you use a password, Google Firebase keeps it in scrambled form, and the organiser of this site cannot see it. With Google, Microsoft or GitHub, your password never reaches this site. Your email address and your list of invited people are not visible to respondents. Invited people see your address when an invitation is sent.'),
   h('h2', 'Links'), h('p', 'Every poll has a long random link and is not listed anywhere. Anyone who receives the link can open the poll.'),
   h('h2', 'Storage and deletion'), h('p', `Data is stored in Google Firebase. The organiser can delete a poll or a single response at any time. Polls are otherwise deleted about ${RETENTION_DAYS} days after their last date or deadline.`)));
 

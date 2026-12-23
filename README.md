@@ -2,7 +2,7 @@
 
 Group availability polls, sign-up sheets and booking pages with no limit on respondents. The site is static and runs on GitHub Pages. Data is stored in Firebase Firestore.
 
-Organisers sign in with Google, Microsoft or an email address and password. Respondents open a link and give a name, without an account.
+Organisers sign in with Google, Microsoft, GitHub (switched off until it is set up) or an email address and password. Respondents open a link and give a name, without an account.
 
 ## Setting up
 
@@ -22,6 +22,12 @@ In the [Firebase console](https://console.firebase.google.com/project/gatherslot
 3. Copy the **Application (client) ID**. Under **Certificates & secrets**, add a client secret and copy its value.
 4. Paste both into **Microsoft** under **Authentication > Sign-in method** in Firebase. The secret belongs only there, never in this repository. It expires, so renew it before the date Microsoft shows.
 
+#### GitHub
+
+1. On GitHub, [register an OAuth app](https://github.com/settings/applications/new). Use `https://gatherslot.github.io/` as homepage and `https://gatherslot.firebaseapp.com/__/auth/handler` as authorization callback URL.
+2. Generate a client secret. Paste the client ID and the secret into **GitHub** under **Authentication > Sign-in method** in Firebase. The secret belongs only there.
+3. Set `github` to `true` under `SIGN_IN` in `js/config.js`.
+
 To hide a way to sign in, set it to `false` under `SIGN_IN` in `js/config.js`.
 
 ### 2. GitHub Pages
@@ -37,9 +43,9 @@ Everything except email works without this step. Use the Google account that own
 3. Under **Project Settings**, tick **Show "appsscript.json" manifest file in editor**, then replace that file with [`apps-script/appsscript.json`](apps-script/appsscript.json).
 4. Select the function `setup`, click **Run** and approve the permissions. Google warns that the app is unverified, because it is your own private script. The log then shows `Ready.` and the number of emails left today.
 
-The script checks for work every five minutes. It has no public address.
+The script sends waiting emails every minute. Every five minutes it also handles reminders, closing dates and expired polls. It has no public address.
 
-When `Code.gs` changes in this repository, paste the new version over the old one in the Apps Script editor and save it. `setup` does not need to run again.
+When `Code.gs` changes in this repository, paste the new version over the old one in the Apps Script editor, save it and run `setup` once more. That renews the schedule and sends nothing twice.
 
 If the log shows a Firestore 403 error, open **Project Settings > Google Cloud Platform (GCP) Project** and set the project number to `155217317460`.
 

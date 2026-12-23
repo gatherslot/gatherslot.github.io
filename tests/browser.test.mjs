@@ -33,6 +33,12 @@ before(async () => {
 });
 after(async () => { await browser?.close(); server?.close(); });
 
+/** Takes a waiting invitation request for this poll out of the queue, as the mail script would. */
+const takeInvite = async id => {
+  const root = 'http://127.0.0.1:8080/v1/', headers = { Authorization: 'Bearer owner' };
+  const { documents = [] } = await (await fetch(`${root}projects/gatherslot/databases/(default)/documents/queue?pageSize=300`, { headers })).json();
+  const d = documents.find(x => x.name.includes(`/${id}_invite_`)); if (d) await fetch(root + d.name, { method: 'DELETE', headers }); return !!d;
+};
 test('organiser paints times and gets a link', async () => {
   org = await page(); await org.goto(`${base}?emulator=ann`); await org.locator('.landing').waitFor(); await shot(org, '1-landing');
   await org.getByRole('button', { name: /Sign in with Google/ }).click(); await org.getByRole('link', { name: 'New poll' }).click();
@@ -50,6 +56,11 @@ test('organiser paints times and gets a link', async () => {
   await shot(org, '2-editor'); for (const n of [5, 4, 3]) await org.getByRole('button', { name: `Remove row ${n}` }).click(); await org.getByText('2 addresses').waitFor();
   await org.getByRole('button', { name: 'Save and get link' }).click();
   link = await org.getByLabel('Link to share').inputValue(); assert.match(link, /#\/p\/[A-Za-z0-9]{22}$/);
+  // Saving asks for the invitations by itself. Saving again without a new address does not, and a new address does.
+  await org.getByText('Invitations go out within a minute or two').waitFor(); const id = link.split('/').pop();
+  assert.equal(await takeInvite(id), true); await org.getByRole('link', { name: 'Edit', exact: false }).first().click(); await org.getByRole('button', { name: 'Save changes' }).click(); await org.getByLabel('Link to share').waitFor(); assert.equal(await takeInvite(id), false);
+  await org.getByRole('link', { name: 'Edit', exact: false }).first().click(); await mail(3).fill('gus@example.com'); await org.getByRole('button', { name: 'Save changes' }).click(); await org.getByLabel('Link to share').waitFor(); assert.equal(await takeInvite(id), true);
+  await org.getByRole('link', { name: 'Edit', exact: false }).first().click(); await org.getByRole('button', { name: 'Remove row 3' }).click(); await org.getByRole('button', { name: 'Save changes' }).click(); await org.getByLabel('Link to share').waitFor(); assert.equal(await takeInvite(id), false);
 });
 test('respondents answer without signing in, in their own time zone, and answers stay hidden', async () => {
   const bo = await page({ width: 390, height: 844 }, 'Europe/Amsterdam'); await bo.goto(link); await bo.locator('.slot').first().waitFor();
@@ -185,6 +196,11 @@ test('email and Microsoft accounts work after the address is confirmed', async (
   await openLink('may@example.com'); await p.getByRole('button', { name: 'I have opened the link' }).click(); await p.getByText('Nothing here yet').waitFor();
   // It stays confirmed the next time.
   await p.getByRole('button', { name: 'Sign out' }).click(); await p.getByRole('button', { name: 'Sign in with Microsoft' }).click(); await p.getByText('Nothing here yet').waitFor();
+  // GitHub is switched off until it is set up, so it is switched on here.
+  await p.getByRole('button', { name: 'Sign out' }).click(); assert.equal(await p.getByRole('button', { name: 'Sign in with GitHub' }).count(), 0);
+  await p.route('**/js/config.js*', async r => { const x = await r.fetch(); await r.fulfill({ response: x, body: (await x.text()).replace('github: false', 'github: true') }); });
+  await p.goto(`${base}?emulator=gil`); await p.getByRole('button', { name: 'Sign in with GitHub' }).click(); await p.getByRole('heading', { name: 'Confirm your email address' }).waitFor();
+  await openLink('gil@example.com'); await p.getByRole('button', { name: 'I have opened the link' }).click(); await p.getByText('Nothing here yet').waitFor();
   errors = errors.filter(e => !/400|invalid-credential|wrong-password/.test(e)); await p.close();
 });
 test('another organiser cannot open the results, and delete removes the poll', async () => {

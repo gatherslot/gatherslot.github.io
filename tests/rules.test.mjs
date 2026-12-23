@@ -34,10 +34,10 @@ test('organiser saves a poll with its settings; guests and impostors cannot', as
 test('other ways to sign in work once the address is confirmed', async () => {
   const as = (id, provider, verified) => env.authenticatedContext(id, { email: `${id}@example.com`, email_verified: verified, firebase: { sign_in_provider: provider } }).firestore();
   const save = (db, uid, id) => { const b = writeBatch(db); b.set(doc(db, 'polls', id), poll({ ownerUid: uid })); b.set(doc(db, 'polls', id, 'private', 'settings'), settings({ email: `${uid}@example.com` })); return b.commit(); };
-  for (const [i, p] of ['password', 'microsoft.com'].entries()) {
+  for (const [i, p] of ['password', 'microsoft.com', 'github.com'].entries()) {
     await no(save(as(`u${i}`, p, false), `u${i}`, `${i}`.repeat(22))); await yes(save(as(`u${i}`, p, true), `u${i}`, `${i}`.repeat(22)));
   }
-  await no(save(as('u9', 'github.com', true), 'u9', '9'.repeat(22)));
+  await no(save(as('u9', 'facebook.com', true), 'u9', '9'.repeat(22)));
 });
 test('a poll opens by link but cannot be listed by others', async () => {
   await yes(getDoc(doc(anyone, 'polls', P)));

@@ -37,7 +37,8 @@ test('responses are combined into one notification and the queue is emptied', ()
   assert.deepEqual(run(), []);
 });
 test('invitations go once per person, and reminders only to those still waiting', () => {
-  queue('p1', 'invite', 'ann'); assert.deepEqual(run(), ['b@x.org', 'c@x.org']);
+  queue('p1', 'invite', 'ann'); mails.length = 0; ctx.sendWaiting(); assert.deepEqual(mails.map(m => m.to), ['b@x.org', 'c@x.org']); const first = mails.slice();
+  assert.deepEqual(run(), []); mails.push(...first);
   assert.ok(mails[0].body.includes('https://gatherslot.github.io/#/p/p1/tb')); assert.equal(mails[0].replyTo, 'ann@example.com');
   // The designed version says the same, shows no bare link, and carries the wordmark with it.
   const m = mails[0]; assert.match(m.htmlBody, /<a href="https:\/\/gatherslot\.github\.io\/#\/p\/p1\/tb"[^>]*>Choose your times</); assert.match(m.htmlBody, /src="cid:wordmark"/);
@@ -71,8 +72,8 @@ test('expired polls are deleted with everything in them', () => {
   run(); for (const p of ['', '/responses/a', '/claims/s1__0', '/private/settings']) assert.equal(ctx.read(`polls/p3${p}`), null);
   assert.ok(ctx.read('polls/p1'));
 });
-test('setup leaves one five-minute trigger, and stops with an error if the database is out of reach', () => {
-  ctx.setup(); ctx.setup(); assert.deepEqual(triggers, ['tick5']);
+test('setup leaves one short and one full schedule, and stops with an error if the database is out of reach', () => {
+  ctx.setup(); ctx.setup(); assert.deepEqual(triggers, ['sendWaiting1', 'tick5']);
   const fetch = ctx.UrlFetchApp.fetch; triggers.length = 0;
   ctx.UrlFetchApp.fetch = () => ({ getResponseCode: () => 403, getContentText: () => 'no access' });
   assert.throws(() => ctx.setup(), /Firestore 403/);

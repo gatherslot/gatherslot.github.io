@@ -18,14 +18,16 @@ if (emulator) {
 export const user = () => auth.currentUser;
 export const authReady = () => auth.authStateReady();
 export const signOut = () => fb.signOut(auth);
-/** Google or Microsoft, in their own window. This site never sees that password. */
+/** Google, Microsoft or GitHub, in their own window. This site never sees that password. */
 export async function signIn(kind) {
-  const provider = kind === 'microsoft' ? new fb.OAuthProvider('microsoft.com') : new fb.GoogleAuthProvider();
+  const provider = { google: () => new fb.GoogleAuthProvider(), microsoft: () => new fb.OAuthProvider('microsoft.com'), github: () => new fb.GithubAuthProvider() }[kind]();
   provider.setCustomParameters({ prompt: 'select_account' });
+  // GitHub leaves out an address that is set to private unless it is asked for.
+  if (kind === 'github') provider.addScope('user:email');
   if (emulator) {
     const id = new URLSearchParams(location.search).get('emulator') || 'ann';
-    const token = JSON.stringify({ sub: id, email: `${id}@example.com`, email_verified: kind !== 'microsoft', name: id[0].toUpperCase() + id.slice(1) });
-    await fb.signInWithCredential(auth, kind === 'microsoft' ? provider.credential({ idToken: token }) : fb.GoogleAuthProvider.credential(token));
+    const token = JSON.stringify({ sub: id, email: `${id}@example.com`, email_verified: kind === 'google', name: id[0].toUpperCase() + id.slice(1) });
+    await fb.signInWithCredential(auth, kind === 'microsoft' ? provider.credential({ idToken: token }) : provider.constructor.credential(token));
   } else await fb.signInWithPopup(auth, provider);
   if (!confirmed() && auth.currentUser.email) await sendConfirmation();
 }
