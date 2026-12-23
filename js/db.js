@@ -1,6 +1,6 @@
 import * as fb from '../vendor/firebase.js';
 import { firebaseConfig, RETENTION_DAYS } from './config.js';
-import { DAY, newId } from './slots.js';
+import { DAY, newId, reminderTime } from './slots.js';
 
 // Two separate sign-ins: organisers use Google, and respondents get an anonymous id that
 // only lets their own browser change their own answer. Neither replaces the other.
@@ -46,6 +46,8 @@ export const getSettings = async id => (await fb.getDoc(settingsRef(id))).data()
 export const getMailLog = async id => (await fb.getDoc(fb.doc(db, 'polls', id, 'private', 'mail'))).data()?.sent ?? {};
 export const getResponses = async id => (await fb.getDocs(sub(db, id, 'responses'))).docs.map(readResponse).sort(byTime);
 
+const expiry = (poll, now) => Math.max(now, ...poll.slots.map(s => s.end), poll.deadline ?? 0) + RETENTION_DAYS * DAY;
+
 export async function savePoll(id, poll, settings) {
   const now = Date.now();
   const isNew = !id;
@@ -53,7 +55,7 @@ export async function savePoll(id, poll, settings) {
   const data = {
     ...poll, ownerUid: auth.currentUser.uid, updatedAt: now, createdAt: poll.createdAt ?? now,
     caps: Object.fromEntries(poll.slots.filter(s => s.places).map(s => [s.id, s.places])),
-    expireAt: Math.max(now, ...poll.slots.map(s => s.end), poll.deadline ?? 0) + RETENTION_DAYS * DAY,
+    expireAt: expiry(poll, now),
   };
   delete data.id;
   const batch = fb.writeBatch(db);
@@ -69,6 +71,13 @@ export async function savePoll(id, poll, settings) {
   return id;
 }
 export const patchPoll = (id, changes) => fb.updateDoc(pollRef(db, id), { ...changes, updatedAt: Date.now() });
+
+/** Opens a poll until the given moment, or without an end if there is none. Reminders and the closing notice follow the new date. */
+export const openUntil = (poll, settings, deadline) => patchPoll(poll.id, {
+  closed: false, deadline, deadlineMailAt: deadline ?? 0, expireAt: expiry({ ...poll, deadline }, Date.now()),
+  remindAt: settings.reminders && settings.invitees.length ? reminderTime(deadline) : 0,
+});
+export const closeNow = id => patchPoll(id, { closed: true, deadlineMailAt: 0, remindAt: 0 });
 
 async function deleteAll(refs) {
   for (let i = 0; i < refs.length; i += 200) {

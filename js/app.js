@@ -2,6 +2,7 @@ import { act, download, explain, h, toast } from './dom.js';
 import * as db from './db.js';
 import * as S from './slots.js';
 import { calendar } from './calendar.js';
+import { emailTable } from './emails.js';
 import { answerCalendar, board, icon } from './board.js';
 import { RETENTION_DAYS } from './config.js';
 
@@ -62,7 +63,7 @@ async function home() {
     return h('tr',
       h('td', h('a', { href: `#/m/${p.id}` }, p.title), h('small', TYPES[p.type][0])),
       h('td', `${S.fmtDay(s[0], tz)}${s.length > 1 ? ` to ${S.fmtDay(s.at(-1), tz)}` : ''}`),
-      h('td.num', count), h('td', p.finalIds.length ? 'Time chosen' : S.isOpen(p) ? 'Open' : 'Closed'),
+      h('td.num', count), h('td', S.isOpen(p) ? 'Open' : 'Closed', p.finalIds.length > 0 && h('small', 'Time chosen')),
       h('td.acts', h('button', { onclick: copy(linkFor(p.id)) }, 'Copy link'), h('a.btn', { href: `#/edit/${p.id}` }, 'Edit'), h('a.btn', { href: `#/copy/${p.id}` }, 'Duplicate')));
   };
   show('My polls', h('div.head', h('h1', 'My polls'), h('a.btn.primary', { href: '#/new' }, 'New poll')),
@@ -140,10 +141,10 @@ async function editor(mode, id) {
   const logoBox = h('span');
   const drawLogo = () => logoBox.replaceChildren(...(logo ? [h('img.logo', { src: logo, alt: 'Current logo' }), h('button.link', { type: 'button', onclick: () => { logo = ''; drawLogo(); dirty(); } }, 'Remove logo')] : []));
   const pickLogo = act(async e => { const f = e.target.files[0]; if (f) { logo = await shrink(f); drawLogo(); } });
-  const toInput = ms => new Date(S.toWall(ms, tz)).toISOString().slice(0, 16);
   const zoneSelect = h('select', { name: 'timezone', onchange: e => { tz = e.target.value; cal.redraw(); } },
     [...new Set([tz, S.localZone(), 'UTC', ...Intl.supportedValuesOf('timeZone')])].map(z => h('option', { value: z, selected: z === tz }, nice(z))));
 
+  const emails = emailTable(settings.invitees.map(i => i.email), dirty);
   const form = h('form', { oninput: dirty, onsubmit: e => e.preventDefault() },
     h('fieldset.types', h('legend', 'Type'), Object.entries(TYPES).map(([k, [name, what]]) => h('label',
       h('input', { type: 'radio', name: 'type', value: k, checked: poll.type === k, disabled: mode === 'edit' && poll.type !== k, onchange: () => { poll.type = k; drawSlots(); } }), h('span', h('b', name), h('small', what))))),
@@ -159,13 +160,13 @@ async function editor(mode, id) {
     field('Place or meeting link', h('input', { name: 'location', value: poll.location, maxlength: 500 }), 'A room, address, or a Meet, Zoom, Teams or Webex link'),
     field('Organiser name', h('input', { name: 'organiser', value: poll.organiser ?? db.user().displayName ?? '', maxlength: 100 }), 'Shown to everyone with the link'),
     h('h2', 'Responses'),
-    field('Deadline', h('input', { type: 'datetime-local', name: 'deadline', value: poll.deadline ? toInput(poll.deadline) : '' }), 'In the poll’s time zone. Leave empty for no deadline.'),
+    field('Closing date', h('input', { type: 'datetime-local', name: 'deadline', value: poll.deadline ? S.toField(poll.deadline, tz) : '' }), 'The poll stops taking answers then. It is in the poll’s time zone and can stay empty.'),
     check('Let respondents see each other’s names and answers', poll.showResponses, 'showResponses'),
     check('Allow comments', poll.comments, 'comments'),
     h('h2', 'Email'),
-    check(`Email me at ${db.user().email} about new and changed responses, and when the deadline passes`, settings.notify, 'notify'),
-    field('Invite by email', h('textarea', { name: 'invitees', rows: 3, value: settings.invitees.map(i => i.email).join('\n') }), 'Optional. One address per line. Invitations are sent from the results page, which also shows who has not answered. Respondents never see this list.'),
-    check('Remind invited people who have not answered, one to two days before the deadline', settings.reminders, 'reminders'),
+    check(`Email me at ${db.user().email} about new and changed responses, and when the closing date passes`, settings.notify, 'notify'),
+    h('div.field', h('span', 'Invite by email'), h('small', 'Optional. Press Enter for the next row, or paste a whole list. Invitations are sent from the results page, which also shows who has not answered. Respondents never see this list.'), emails.el),
+    check('Remind invited people who have not answered, one to two days before the closing date', settings.reminders, 'reminders'),
     h('details', h('summary', 'Logo, colour and Zapier'),
       field('Colour', h('input', { type: 'color', name: 'colour', value: poll.colour })),
       field('Logo', h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', onchange: pickLogo })), logoBox,
@@ -178,8 +179,10 @@ async function editor(mode, id) {
     if (!poll.slots.length) { cal.el.scrollIntoView({ block: 'center' }); return toast('Add at least one time.'); }
     if (poll.slots.length > 1000) return toast('A poll can hold up to 1 000 times.');
     if (f.webhook && !f.webhook.startsWith('https://hooks.zapier.com/')) return toast('The Zapier address must start with https://hooks.zapier.com/');
-    const invitees = S.parseInvitees(f.invitees, settings.invitees);
-    const deadline = !f.deadline ? null : source?.deadline && tz === source.timezone && f.deadline === toInput(source.deadline) ? source.deadline : S.fromWall(Date.parse(`${f.deadline}Z`), tz);
+    const { list, wrong } = emails.read();
+    if (wrong) { wrong.focus(); return toast(`“${wrong.value.trim()}” is not a complete email address.`); }
+    const invitees = S.parseInvitees(list.join('\n'), settings.invitees);
+    const deadline = !f.deadline ? null : source?.deadline && tz === source.timezone && f.deadline === S.toField(source.deadline, tz) ? source.deadline : S.fromField(f.deadline, tz);
     const slots = S.reconcileIds(original, poll.slots.map(toReal)).map(s => ({
       id: s.id, start: s.start, end: s.end, allDay: !!s.allDay,
       label: poll.type === 'signup' ? (s.label ?? '').trim() : '', places: poll.type === 'booking' ? 1 : poll.type === 'signup' ? s.places ?? null : null,
@@ -261,27 +264,46 @@ async function manage(id) {
     download(`${file}.xlsx`, blob, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   });
   const chosen = new Set(poll.finalIds);
+
+  // Opening and closing, now or on a date. Choosing a time never changes this.
+  function status() {
+    const open = S.isOpen(poll), date = h('input', { type: 'datetime-local', name: 'closes', value: poll.deadline && (open || poll.deadline > Date.now()) ? S.toField(poll.deadline, tz) : '' });
+    const until = (done, needed) => act(async () => {
+      if (date.validity.badInput || (needed && !date.value)) { date.focus(); return toast('Fill in the date and the time.'); }
+      const deadline = date.value ? S.fromField(date.value, tz) : null;
+      if (deadline && deadline <= Date.now()) { date.focus(); return toast('Choose a moment that has not passed yet.'); }
+      await db.openUntil(poll, settings, deadline); toast(done); await redo();
+    });
+    const now = open ? (poll.deadline ? `Closes ${S.fmtMoment(poll.deadline, tz)}` : 'No closing date')
+      : !poll.closed ? `Closed on ${S.fmtMoment(poll.deadline, tz)}` : 'You closed it. New answers and changes are refused.';
+    return h(open ? 'section.status.is-open' : 'section.status', { 'aria-label': 'Open or closed' },
+      h('div.status-now', h('div', h('b', open ? 'Open for answers' : 'Closed'), h('small', now)),
+        open ? h('button', { onclick: act(async () => { await db.closeNow(id); toast('Closed.'); await redo(); }) }, 'Close now') : h('button.primary', { onclick: until('Open again.') }, 'Open again')),
+      h('div.status-date', h('label.inline', open ? 'Close on' : 'Close again on (optional)', date),
+        open && h('button', { onclick: until('Closing date saved.', true) }, 'Save date'),
+        open && poll.deadline && h('button.link', { onclick: act(async () => { await db.openUntil(poll, settings, null); toast('Closing date removed.'); await redo(); }) }, 'Remove date')));
+  }
   const mail = (kind, text) => act(async () => { await db.requestMail(id, kind); toast(text); });
 
   show(poll.title,
     h('p.crumb', h('a', { href: '#/' }, 'My polls')),
     h('div.head', h('h1', poll.title), h('div.acts', h('a.btn', { href: `#/edit/${id}` }, 'Edit times and details'), h('a.btn', { href: `#/copy/${id}` }, 'Duplicate'))),
-    h('p', `${TYPES[poll.type][0]}. ${S.isOpen(poll) ? 'Open for responses' : 'Closed'}${poll.deadline ? `, deadline ${S.fmtMoment(poll.deadline, tz)}` : ''}. ${poll.showResponses ? 'Respondents can see each other’s answers.' : 'Only you can see the answers.'} Times are in ${nice(tz)}.`),
+    h('p', `${TYPES[poll.type][0]}. ${poll.showResponses ? 'Respondents can see each other’s answers.' : 'Only you can see the answers.'} Times are in ${nice(tz)}.`),
     h('div.share', h('input', { value: url, readonly: true, 'aria-label': 'Link to share', onfocus: e => e.target.select() }), h('button.primary', { onclick: copy(url) }, 'Copy link'), h('a.btn', { href: url, target: '_blank' }, 'Open')),
     h('div.acts',
-      h('button', { onclick: patch({ showResponses: !poll.showResponses }, poll.showResponses ? 'Answers are now hidden.' : 'Answers are now visible to respondents.') }, poll.showResponses ? 'Hide answers from respondents' : 'Show answers to respondents'),
-      S.isOpen(poll) ? h('button', { onclick: patch({ closed: true }, 'Closed.') }, 'Close poll')
-        : h('button', { onclick: patch({ closed: false, ...(poll.deadline && poll.deadline < Date.now() ? { deadline: null, remindAt: 0 } : {}) }, 'Open again.') }, poll.deadline && poll.deadline < Date.now() ? 'Reopen without deadline' : 'Reopen poll')),
+      h('button', { onclick: patch({ showResponses: !poll.showResponses }, poll.showResponses ? 'Answers are now hidden.' : 'Answers are now visible to respondents.') }, poll.showResponses ? 'Hide answers from respondents' : 'Show answers to respondents')),
+    status(),
     h('div.head', h('h2', responses.length === 1 ? '1 response' : `${responses.length} responses`), h('div.acts',
       h('button', { onclick: () => editPerson(null) }, 'Add a person'),
       h('button', { disabled: !responses.length, onclick: () => download(`${file}.csv`, S.toCsv(S.resultRows(poll, responses, tz)), 'text/csv;charset=utf-8') }, 'Download CSV'),
       h('button', { disabled: !responses.length, onclick: exportXlsx }, 'Download Excel'), h('button', { onclick: act(redo) }, 'Refresh'))),
     responses.length ? table : h('p', 'No responses yet. Share the link to start collecting them.'),
-    isPoll && [h('h2', 'Choose the time'), h('p.quiet', 'Ordered from best to worst. The chosen time appears on the shared page with calendar buttons.'),
+    isPoll && h('details.announce', { open: poll.finalIds.length > 0 }, h('summary', 'Announce a time (optional)'),
+      h('p.quiet', 'Ordered from best to worst. A chosen time appears on the shared page with calendar buttons. The poll stays open or closed as it is.'),
       h('ul.choose', best.map(({ slot, y, m, n }) => h('li', h('label.check', h('input', { type: 'checkbox', checked: chosen.has(slot.id), onchange: e => (e.target.checked ? chosen.add(slot.id) : chosen.delete(slot.id)) }), h('span', S.fmtSlot(slot, tz))), h('small', `${y} yes, ${m} if need be, ${n} no`)))),
-      h('div.acts', h('button.primary', { onclick: act(async () => { await db.patchPoll(id, { finalIds: [...chosen], closed: chosen.size > 0 }); toast(chosen.size ? 'Time chosen and poll closed.' : 'Choice cleared and poll reopened.'); await redo(); }) }, 'Save choice'),
+      h('div.acts', h('button.primary', { onclick: act(async () => { await db.patchPoll(id, { finalIds: [...chosen] }); toast(chosen.size ? 'The chosen time is on the shared page.' : 'Choice cleared.'); await redo(); }) }, 'Save choice'),
         poll.finalIds.length > 0 && settings.invitees.length > 0 && h('button', { onclick: mail('final', 'The chosen time will be emailed within about five minutes.') }, 'Email the choice to invited people'),
-        poll.finalIds.length > 0 && h('button', { onclick: () => download(`${file}.ics`, S.toIcs(poll, slots.filter(s => poll.finalIds.includes(s.id)), url), 'text/calendar') }, 'Calendar file'))],
+        poll.finalIds.length > 0 && h('button', { onclick: () => download(`${file}.ics`, S.toIcs(poll, slots.filter(s => poll.finalIds.includes(s.id)), url), 'text/calendar') }, 'Calendar file'))),
     settings.invitees.length > 0 && [h('div.head', h('h2', `Invited: ${settings.invitees.length - waiting.length} of ${settings.invitees.length} answered`), h('div.acts',
       h('button', { onclick: mail('invite', 'Invitations will go out within about five minutes.') }, 'Send invitations'),
       h('button', { disabled: !waiting.length, onclick: mail('reminder', 'Reminders will go out within about five minutes.') }, 'Remind those waiting'))),
@@ -361,7 +383,7 @@ async function respond(id, token = '') {
     h('h1', poll.title), poll.organiser && h('p.quiet', `Organised by ${poll.organiser}`),
     poll.description && h('p.desc', poll.description),
     poll.location && h('p', 'Place: ', /^https?:\/\/\S+$/.test(poll.location) ? h('a', { href: poll.location, target: '_blank', rel: 'noopener noreferrer' }, poll.location) : poll.location),
-    finals, !open && !poll.finalIds.length && h('p.note', 'This poll is closed and no longer takes answers.'),
+    finals, !open && h('p.note', 'This poll is closed and no longer takes answers.'),
     zone,
     open && poll.type !== 'poll' && h('p.lead', poll.type === 'signup' ? 'Choose every session you want to join.' : 'Choose the time you want to book.'),
     b.el,

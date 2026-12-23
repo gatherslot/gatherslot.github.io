@@ -61,9 +61,11 @@ function tellOrganiser(pollId, poll, settings, items) {
     return r ? '- ' + line(r.data.name) : null;
   }).filter(Boolean);
   var n = items.length;
-  send(settings.email, (n === 1 ? 'New response: ' : n + ' new responses: ') + line(poll.title),
-    'New or changed ' + (n === 1 ? 'response' : 'responses') + ' to "' + line(poll.title) + '":\n\n' + names.join('\n') +
-    (n > 50 ? '\n- and ' + (n - 50) + ' more' : '') + '\n\nSee the results: ' + site(poll) + '#/m/' + pollId);
+  if (n > 50) names.push('- and ' + (n - 50) + ' more');
+  send(settings.email, (n === 1 ? 'New response: ' : n + ' new responses: ') + line(poll.title), {
+    text: 'New or changed ' + (n === 1 ? 'response' : 'responses') + ' to "' + line(poll.title) + '":', list: names,
+    button: 'See the results', link: site(poll) + '#/m/' + pollId, why: OWN,
+  });
   return true;
 }
 
@@ -82,14 +84,17 @@ function mailInvitees(pollId, poll, settings, kind, since) {
   for (var k = 0; k < to.length; k++) {
     if (MailApp.getRemainingDailyQuota() < 1) { complete = false; break; }
     var link = site(poll) + '#/p/' + pollId + '/' + to[k].token;
-    var deadline = poll.deadline ? '\nPlease answer by ' + when(poll.deadline, poll.timezone) + '.' : '';
-    var final = poll.slots.filter(function (s) { return poll.finalIds.indexOf(s.id) >= 0; }).map(function (s) { return '- ' + slotText(s, poll.timezone); }).join('\n');
+    var deadline = poll.deadline ? 'Please answer by ' + when(poll.deadline, poll.timezone) + '. ' : '';
+    var final = poll.slots.filter(function (s) { return poll.finalIds.indexOf(s.id) >= 0; }).map(function (s) { return '- ' + slotText(s, poll.timezone); });
+    var from = who + ' (' + settings.email + ')';
     var text = {
-      invite: ['Invitation: ' + title, who + ' (' + settings.email + ') would like to know which times suit you for "' + title + '".' + deadline + '\n\nAnswer here, no account needed: ' + link],
-      reminder: ['Reminder: ' + title, who + ' (' + settings.email + ') is still waiting for your answer to "' + title + '".' + deadline + '\n\nAnswer here, no account needed: ' + link],
-      final: ['Time chosen: ' + title, who + ' (' + settings.email + ') has chosen a time for "' + title + '":\n\n' + final + '\n\nDetails and calendar file: ' + link],
+      invite: { subject: who + ' asks when you are free: ' + title, text: from + ' would like to know which times suit you for "' + title + '".', more: deadline + 'You only need to give your name. There is no account to set up.', button: 'Choose your times' },
+      reminder: { subject: 'Reminder: ' + who + ' asks when you are free: ' + title, text: from + ' is still waiting for your answer to "' + title + '".', more: deadline + 'You only need to give your name. There is no account to set up.', button: 'Choose your times' },
+      final: { subject: 'Time chosen: ' + title, text: from + ' has chosen a time for "' + title + '":', list: final, button: 'See details and calendar file' },
     }[kind];
-    try { send(to[k].email, text[0], text[1], settings.email); } catch (e) { console.error('Address skipped: ' + e); }
+    text.link = link;
+    text.why = from + ' entered your address on GatherSlot for this poll. Replies to this email go to them. If you were not expecting it, you can ignore it.';
+    try { send(to[k].email, text.subject, text, settings.email); } catch (e) { console.error('Address skipped: ' + e); }
     if (kind === 'invite') sent[to[k].token] = Date.now(); else extra[to[k].token] = Date.now();
     var record = { sent: sent }; if (kind !== 'invite') record[kind] = extra;
     write('polls/' + pollId + '/private/mail', record);
@@ -110,7 +115,9 @@ function sendDeadlineNotices() {
     var id = p.path.split('/').pop(), settings = read(p.path + '/private/settings');
     if (settings && settings.data.notify) {
       if (MailApp.getRemainingDailyQuota() < 1) return;
-      send(settings.data.email, 'Deadline passed: ' + line(p.data.title), '"' + line(p.data.title) + '" no longer takes answers.\n\nSee the results and choose a time: ' + site(p.data) + '#/m/' + id);
+      send(settings.data.email, 'Poll closed: ' + line(p.data.title), {
+        text: '"' + line(p.data.title) + '" has reached its closing date and no longer takes answers.', button: 'See the results', link: site(p.data) + '#/m/' + id, why: OWN,
+      });
     }
     write(p.path, { deadlineMailAt: 0 });
   });
@@ -127,11 +134,29 @@ function deleteExpired() {
 
 function site(poll) { return SITES.indexOf(poll.site) >= 0 ? poll.site : SITES[0]; }
 
-function send(to, subject, body, replyTo) {
-  var options = { name: 'GatherSlot' };
+var OWN = 'You get this email because notifications are switched on for this poll.';
+// "GatherSlot" in the site's typeface. Mail programs do not load web fonts, so it travels with the email as a small picture.
+var WORDMARK = 'iVBORw0KGgoAAAANSUhEUgAAANQAAAA4BAMAAAB3dsvSAAAAMFBMVEX////5+fnt7e3e3t7Nzc2+vr6qqqqYmJiHh4d6enpkZGRPT09EREQ2NjYoKCgjIyNQZ4miAAAEwUlEQVR42u2XW2xUVRSGv7m0pVRkFHk0nsQQUCO2KDzAy0AoQnigRUm4eBkkQalGJkJUTAxVHgwg6XgJCQgpBAQcudREA0pgRmNIRMyZEBFT0JloNERiOrHcWnrm92GfmZ4zbSlpok+zXs4++6y1/73W2uvf60BFKlKRilTkf5DA7Sg9FuFi7vbWmw1n8sPoBGdPGfJbuxQfxvz+WeYpyRoKwTxCm385/sPP1khjM+/ExROdr9yWalVKktRrjcyr6ZKkwvu39sokrF1GzpV9aEkmY8NDVWWNtdM0GFR1Mrmv/22GihLzq7VJrcNDPVO0/nEwqFHSjVKugntL82tGkKjgW8XRpMgt9YAaC5y14+bl4J4RQFVZsG/KhDbglmkKA9OAj7dwbP65oy0AjF9455lUuebUmReOmMw2Nlw8VEpzY+/30LsMXm2uW5nx+PDkfcczA+DapF6A4IfmfWJW0h6oTdrS6WSCdin+lOTEAQIvSToaAbYnd/OmYmOkawDPW54TODElORuA7QelvuQn7say0tmBB+o97jDJ7qBdek1y0ztfkvQtYOtqrRQbI/WUjF0od4042JKkmyZXYQsOe6DeMBFf5fN8LkBNPVSbMzQ9ChBeCRSg+u3yKjFrbGTAaVTUkz1Jl21JUa9XRhLwrDs8C7YcW4qNkqQDC71eVRUNWj1eAbWSvPE7rD8joSNSwpsrbV3SJaUJdUlHF62SeouxiYW6JEmda/qhHpacrYtt6ao/V6MlB1ggSeqGQEsr3CulvSV8A9ZL/1BrMrZaimJL6tzYxGrXhS9KUG3S7/CQ1OcpYaBO6vNCFSdzXqjf4BHpCpOlr83nBLZ0IwKEbRdrdxHKllpNGOt9bKESv/eT4tTlcJd35iT8CtAARwAH6gGO5YG+OabgWOqyRbAeOuBmztXCAxXwMUpg8aHTH5TdmjkQhg/aJF2HBoAOAC4/sTQDEI6VFi1kgAxEfFAFfOCEd+xvHlDmeRcq4r/p3LtZ+x9dkgGipatdrpE1ACoKnwUCTQChT58bAREWDjye9+/YQPk5sC8fYWZracsPNMGFHX/sHXzJPBw3K/R4Ij42D38lWrnbddKNfsSHFgalm5gGxTCugVMzqBti9zk41Vo2N37bNwmTma4SVNAyZyLvv0TSUBMDwk0u3kcU9+fLK4ANC8sbi9PNK9wTkzUWhRw0QageMv1tWRA4BIFt9YQ2WUDAgjzMKiqU9VEXYJIFSzxMVm3x4HKojkOaPDSjNKyASeCkAUKWl/XkfJU1Jdwl7SaclbphfYkD41AnXSEs6XzjZvVtANtw52hJhS9fT0kFi6wkxSdLzto5tnQNajwcSD+dSt2kJCeZknQFQzk+KINuKsuFCqbkm5PiNcWZXVDtuURgnQvZ2wHsguCiaB8E3Uj7ZbP73NZ/zl8sjtYVLXp2mQknDo6vEC89bV7eyQAHANQCAfhuINT1NgAueVqon142z/MJ2GKGL5ja3poHJ+HnvKWS9DkL1A3LpMKeQJd6gLmfZssCSGinpM4opQBCcKekwv4IEFx1sEtxz4UP4U0ndNPzezButuW8644nNLsNyxANamPD3wfLfgEmzBp75qS/FRu0jalIRSpSkYr85/IvMvUQULBrd+8AAAAASUVORK5CYII=';
+
+/** mail: { text, list, more, button, link, why }. Everyone gets a designed version and a plain one with the same words. */
+function send(to, subject, mail, replyTo) {
+  var options = { name: 'GatherSlot', htmlBody: html(mail), inlineImages: { wordmark: Utilities.newBlob(Utilities.base64Decode(WORDMARK), 'image/png', 'GatherSlot.png') } };
   if (replyTo) options.replyTo = replyTo;
-  MailApp.sendEmail(to, subject.slice(0, 200), body + '\n\n--\nSent by GatherSlot', options);
+  var plain = [mail.text, (mail.list || []).join('\n'), mail.more, mail.button + ': ' + mail.link, '--\nGatherSlot\n' + mail.why];
+  MailApp.sendEmail(to, subject.slice(0, 200), plain.filter(Boolean).join('\n\n'), options);
 }
+function html(mail) {
+  var p = function (s, style) { return s ? '<p style="margin:0 0 16px;' + (style || '') + '">' + esc(s) + '</p>' : ''; };
+  var list = (mail.list || []).map(function (l) { return '<li style="margin:0 0 4px">' + esc(l.replace(/^- /, '')) + '</li>'; }).join('');
+  return '<div lang="en" style="max-width:560px;font:16px/1.5 Verdana,Arial,sans-serif;color:#1c2430">' + p(mail.text) +
+    (list ? '<ul style="margin:0 0 16px;padding-left:22px">' + list + '</ul>' : '') + p(mail.more) +
+    '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 12px"><tr><td bgcolor="#2340a8" style="border-radius:3px;padding:12px 22px">' +
+    '<a href="' + esc(mail.link) + '" style="color:#ffffff;font-weight:bold;text-decoration:none">' + esc(mail.button) + '</a></td></tr></table>' +
+    p('The button opens ' + mail.link.split('/')[2] + '.', 'font-size:13px;color:#55606f') +
+    '<div style="border-top:1px solid #c9ced6;padding-top:14px"><img src="cid:wordmark" width="106" height="28" alt="GatherSlot" style="display:block;margin:0 0 6px;font-weight:bold">' +
+    p(mail.why, 'font-size:13px;color:#55606f') + '</div></div>';
+}
+function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 /** One line of plain text with web addresses taken out, so a title cannot carry a link to another site. */
 function line(s) {
   return String(s).replace(/[\r\n\t]+/g, ' ').replace(/(https?:\/\/|www\.)\S+/gi, '[link removed]').replace(/([a-z0-9-])\.([a-z]{2,})(?=\/|\b)/gi, '$1. $2').slice(0, 150);

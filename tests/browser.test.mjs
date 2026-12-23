@@ -41,7 +41,13 @@ test('organiser paints times and gets a link', async () => {
   assert.equal(await org.locator('.block').count(), 3);
   assert.match(await org.locator('.slots li').first().innerText(), /09:00 to 10:00/);
   assert.match(await org.locator('.slots li').nth(1).innerText(), /14:00 to 16:00/);
-  await org.getByLabel(/Invite by email/).fill('bo@example.com\ncy@example.com'); await shot(org, '2-editor');
+  // Each address has its own row, Enter goes to the next one, and a pasted list is spread over the rows.
+  const mail = n => org.getByLabel(`Email address ${n}`, { exact: true }); await mail(1).fill('bo@example'); await mail(1).press('Enter');
+  await org.keyboard.type('x@example.com'); await org.getByRole('button', { name: 'Save and get link' }).click(); await org.getByText('“bo@example” is not a complete email address.').waitFor();
+  await mail(1).fill('bo@example.com'); await org.getByRole('button', { name: 'Remove row 2' }).click(); await mail(2).focus();
+  await org.evaluate(() => navigator.clipboard.writeText('Cy <cy@example.com>; di@example.com, ed@example.com\nflo@example.com')); await org.keyboard.press('Control+V');
+  assert.deepEqual(await org.locator('.mail-row input').evaluateAll(l => l.map(i => i.value)), ['bo@example.com', 'cy@example.com', 'di@example.com', 'ed@example.com', 'flo@example.com', '']);
+  await shot(org, '2-editor'); for (const n of [5, 4, 3]) await org.getByRole('button', { name: `Remove row ${n}` }).click(); await org.getByText('2 addresses').waitFor();
   await org.getByRole('button', { name: 'Save and get link' }).click();
   link = await org.getByLabel('Link to share').inputValue(); assert.match(link, /#\/p\/[A-Za-z0-9]{22}$/);
 });
@@ -96,17 +102,36 @@ test('a poll set in another time zone keeps its clock times', async () => {
   const p = await page(); await p.goto(`${base}?emulator=zed`); await p.getByRole('button', { name: /Sign in with Google/ }).click(); await p.getByRole('link', { name: 'New poll' }).click();
   await p.getByLabel('Title').fill('Tokyo call'); await p.locator('select[name=timezone]').selectOption('Asia/Tokyo');
   await p.getByLabel('Date', { exact: true }).fill('2027-07-05'); await p.getByRole('button', { name: 'Add time' }).click(); await p.locator('input[name=deadline]').fill('2027-07-01T12:00');
-  await p.getByRole('button', { name: 'Save and get link' }).click(); await p.getByText(/deadline Thu, 1 Jul 2027, 12:00[\s\S]*Times are in Asia\/Tokyo/).waitFor();
+  await p.getByRole('button', { name: 'Save and get link' }).click(); await p.getByText('Closes Thu, 1 Jul 2027, 12:00').waitFor(); await p.getByText(/Times are in Asia\/Tokyo/).waitFor();
   const url = await p.getByLabel('Link to share').inputValue(); await p.goto(url); await p.locator('.slot').first().waitFor();
   assert.match(await p.locator('.slot').first().innerText(), /09:00/); await p.getByRole('button', { name: /Convert to my time/ }).click(); assert.match(await p.locator('.slot').first().innerText(), /01:00/);
 });
 test('organiser adds, edits and removes a person, then chooses a time', async () => {
   await org.getByRole('button', { name: 'Add a person' }).click(); await org.locator('dialog .slot').first().getByRole('button', { name: 'Yes', exact: true }).click(); await org.locator('dialog input').fill('Di'); await org.locator('dialog').getByRole('button', { name: 'Save' }).click();
   await org.getByText('3 responses', { exact: true }).waitFor(); await org.getByRole('button', { name: 'Remove Di' }).click(); await org.getByText('2 responses', { exact: true }).waitFor();
-  await org.locator('.choose input').first().check(); await org.getByRole('button', { name: 'Save choice' }).click(); await org.getByText(/^Group poll\. Closed/).waitFor();
+  await org.getByText('Announce a time (optional)').click(); await org.locator('.choose input').first().check(); await org.getByRole('button', { name: 'Save choice' }).click(); await org.getByRole('button', { name: 'Calendar file' }).waitFor();
+  await org.getByText('Open for answers').waitFor(); // Choosing a time leaves the poll open.
   const p = await page(); await p.goto(link); await p.getByText('Chosen time').waitFor(); await shot(p, '5-chosen');
   const [d] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Calendar file' }).click()]); assert.match(readFileSync(await d.path(), 'utf8'), /BEGIN:VEVENT/);
-  assert.equal(await p.getByLabel('Your name').count(), 0);
+  assert.equal(await p.getByLabel('Your name').count(), 1);
+});
+test('organiser opens and closes the poll from the overview, now or on a date', async () => {
+  const p = await page(), visit = async () => { await p.goto(base); await p.goto(link); await p.locator('.slot').first().waitFor(); return p.getByLabel('Your name').count(); };
+  const date = org.locator('input[name=closes]'), stored = () => org.evaluate(async () => (await import('/js/db.js')).getOwnPoll(location.hash.split('/')[2]));
+  await org.getByRole('button', { name: 'Close now' }).click(); await org.getByRole('button', { name: 'Open again' }).waitFor(); await shot(org, '4b-closed'); assert.equal(await visit(), 0); await p.getByText('no longer takes answers').waitFor();
+  await date.fill('2020-01-01T10:00'); await org.getByRole('button', { name: 'Open again' }).click(); await org.getByText('has not passed yet').waitFor();
+  const day = new Date(Date.now() + 20 * 864e5).toISOString().slice(0, 10); await date.fill(`${day}T18:00`); await org.getByRole('button', { name: 'Open again' }).click(); await org.getByText(/^Closes .*18:00$/).waitFor(); await shot(org, '4a-open');
+  let s = await stored(); assert.equal(s.closed, false); assert.equal(s.deadlineMailAt, s.deadline); assert.equal(s.deadline - s.remindAt, 48 * 3600e3); assert.equal(await visit(), 1); await p.getByText(/^Answer by .*18:00/).waitFor();
+  await org.getByRole('button', { name: 'Remove date' }).click(); await org.getByText('No closing date').waitFor(); s = await stored(); assert.deepEqual([s.deadline, s.remindAt, s.deadlineMailAt, s.closed], [null, 0, 0, false]);
+});
+test('overlapping times sit side by side in the editor, and all days stay equally wide', async () => {
+  await org.getByRole('link', { name: 'Edit times and details' }).click(); await org.locator('.block').first().waitFor(); const day = await org.locator('.block').first().evaluate(b => b.closest('.cal-body') && [...document.querySelectorAll('.cal-col')].indexOf(b.parentElement));
+  await org.getByLabel('Date', { exact: true }).fill(await org.evaluate(async () => { const p = await (await import('/js/db.js')).getOwnPoll(location.hash.split('/')[2]); return new Date(Math.min(...p.slots.map(s => s.start))).toISOString().slice(0, 10); }));
+  await org.getByLabel('Start', { exact: true }).fill('09:30'); await org.getByLabel('End', { exact: true }).fill('10:30'); await org.getByRole('button', { name: 'Add time' }).click();
+  const [a, b] = await org.locator('.cal-col').nth(day).locator('.block').evaluateAll(l => l.map(x => x.getBoundingClientRect().toJSON()).sort((x, y) => x.top - y.top)); assert.ok(a.right <= b.left && b.top < a.bottom);
+  assert.equal(new Set(await org.locator('.cal-col').evaluateAll(l => l.map(x => Math.round(x.getBoundingClientRect().width)))).size, 1);
+  if (shots) { await org.locator('.cal').screenshot({ path: `${shots}/2b-overlap.png` }); }
+  await org.getByRole('link', { name: 'Cancel' }).click(); await org.getByLabel('Link to share').waitFor();
 });
 test('duplicate opens the editor straight away and shares nothing with the original', async () => {
   await org.getByRole('link', { name: 'Duplicate' }).click(); await org.getByRole('heading', { name: 'Duplicate poll' }).waitFor();

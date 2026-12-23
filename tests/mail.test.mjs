@@ -10,7 +10,7 @@ const ctx = vm.createContext({
   MailApp: { getRemainingDailyQuota: () => quota, sendEmail: (to, subject, body, o) => { quota--; mails.push({ to, subject, body, ...o }); } },
   LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
   ScriptApp: { getOAuthToken: () => 'owner', getProjectTriggers: () => triggers.slice(), deleteTrigger: t => triggers.splice(triggers.indexOf(t), 1), newTrigger: name => ({ timeBased: () => ({ everyMinutes: n => ({ create: () => triggers.push(name + n) }) }) }) },
-  Utilities: { formatDate: (d, timeZone, f) => new Intl.DateTimeFormat('en-GB', { timeZone, ...(f === 'HH:mm' ? {} : { day: 'numeric', month: 'short', year: 'numeric' }), ...(f.includes('HH') ? { hour: '2-digit', minute: '2-digit' } : {}) }).format(d) },
+  Utilities: { base64Decode: s => Buffer.from(s, 'base64'), newBlob: (data, type, name) => ({ data, type, name }), formatDate: (d, timeZone, f) => new Intl.DateTimeFormat('en-GB', { timeZone, ...(f === 'HH:mm' ? {} : { day: 'numeric', month: 'short', year: 'numeric' }), ...(f.includes('HH') ? { hour: '2-digit', minute: '2-digit' } : {}) }).format(d) },
   UrlFetchApp: { fetch(url, o) {
     if (url.startsWith('https://hooks.')) { hooks.push({ url, ...JSON.parse(o.payload) }); return {}; }
     const args = ['-s', '--noproxy', '*', '-X', o.method.toUpperCase(), '-w', '\n%{http_code}', '-H', 'Content-Type: application/json'];
@@ -39,6 +39,9 @@ test('responses are combined into one notification and the queue is emptied', ()
 test('invitations go once per person, and reminders only to those still waiting', () => {
   queue('p1', 'invite', 'ann'); assert.deepEqual(run(), ['b@x.org', 'c@x.org']);
   assert.ok(mails[0].body.includes('https://gatherslot.github.io/#/p/p1/tb')); assert.equal(mails[0].replyTo, 'ann@example.com');
+  // The designed version says the same, shows no bare link, and carries the wordmark with it.
+  const m = mails[0]; assert.match(m.htmlBody, /<a href="https:\/\/gatherslot\.github\.io\/#\/p\/p1\/tb"[^>]*>Choose your times</); assert.match(m.htmlBody, /src="cid:wordmark"/);
+  assert.equal(m.inlineImages.wordmark.data.subarray(1, 4).toString(), 'PNG'); assert.doesNotMatch(m.htmlBody.replace(/<[^>]*>/g, ' '), /https?:/);
   queue('p1', 'invite', 'ann'); assert.deepEqual(run(), []);
   ctx.write('polls/p1', { remindAt: now - 1 }); assert.deepEqual(run(), ['c@x.org']); assert.deepEqual(run(), []);
   assert.equal(ctx.read('polls/p1').data.remindAt, 0); assert.equal(ctx.read('polls/p1').data.organiser, 'Ann');
@@ -57,6 +60,10 @@ test('large lists have no cap of their own and continue when Google allows more'
   quota = 100; queue('p2', 'final', 'bulk'); const first = run(); quota = 100; assert.equal(new Set([...first, ...run()]).size, 130); assert.equal(run().length, 0);
   queue('p2', 'final', 'bulk'); assert.equal(run().length, 70);
   quota = 1; queue('p1', 'response', 'Bo'); assert.deepEqual(run(), ['ann@example.com']); // Notifications go first.
+});
+test('names and titles cannot add code or links to an email', () => {
+  set('p4', { ownerUid: 'eve', title: '<b>Hi</b> https://evil.example', organiser: '<img src=x>' }); quota = 100; queue('p4', 'invite', 'eve'); run();
+  const m = mails.find(x => x.htmlBody.includes('/p4/')).htmlBody; assert.match(m, /&lt;b&gt;Hi/); assert.doesNotMatch(m, /<b>|<img src=x|evil/);
 });
 test('links never point to an address outside the list', () => { assert.equal(ctx.site({ site: 'https://evil.example/' }), 'https://gatherslot.github.io/'); });
 test('expired polls are deleted with everything in them', () => {

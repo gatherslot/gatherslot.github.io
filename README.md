@@ -29,6 +29,8 @@ Everything except email works without this step. Use the Google account that own
 
 The script checks for work every five minutes. It has no public address.
 
+When `Code.gs` changes in this repository, paste the new version over the old one in the Apps Script editor and save it. `setup` does not need to run again.
+
 If the log shows a Firestore 403 error, open **Project Settings > Google Cloud Platform (GCP) Project** and set the project number to `155217317460`.
 
 ## Limits
@@ -44,7 +46,7 @@ If the log shows a Firestore 403 error, open **Project Settings > Google Cloud P
 - Poll links hold a 22-character random id. The database refuses to list polls to anyone but their organiser.
 - Answers are hidden from other respondents unless the organiser shows them. This is enforced in `firestore.rules`, not only in the page.
 - Invited email addresses are readable only by the organiser and the mail script.
-- Polls are deleted 90 days after their last date or deadline. The mail script does this, so step 3 is needed for it.
+- Polls are deleted 90 days after their last date or closing date. The mail script does this, so step 3 is needed for it.
 - The Firebase values in `js/config.js` are public identifiers, not secrets. Never commit a service account key.
 
 ## Font
