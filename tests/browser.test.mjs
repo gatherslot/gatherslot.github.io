@@ -248,6 +248,10 @@ test('dark mode follows the device until someone chooses, and the answer colours
   await p.emulateMedia({ colorScheme: 'dark' }); await p.goto(base); await p.locator('.landing .slot').first().waitFor(); await dark.waitFor();
   assert.deepEqual(await look(), { theme: 'dark', answers: 'standard', page: 'rgb(24, 25, 27)' }); assert.equal(await dark.getAttribute('aria-checked'), 'true');
   await p.emulateMedia({ colorScheme: 'light' }); await p.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+  // Text and background change in the same frame. A fade would make them the same grey halfway.
+  const both = await p.evaluate(() => { const now = () => ['h1', '.slot .pick:not(.on)', '.links a'].map(s => getComputedStyle(document.querySelector(s)).color).concat(getComputedStyle(document.body).backgroundColor);
+    document.querySelector('.theme').click(); const first = now(); return new Promise(r => setTimeout(() => r([first, now()]), 400)); });
+  assert.deepEqual(both[0], both[1]); await dark.click();
   await dark.click(); assert.equal((await look()).theme, 'dark'); assert.equal(await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--brand')), '#9fb0e6');
   await dark.click(); await p.waitForTimeout(500); assert.equal((await look()).page, 'rgb(255, 255, 255)');
   assert.equal(await p.locator('footer .sets').count(), 0); const seen = [await yes()]; for (const name of ['Red-green (deuteranopia)', 'Red-green (protanopia)', 'Blue-yellow (tritanopia)', 'No colour (achromatopsia)']) { await sets.click(); assert.equal((await sets.innerText()).replace(/\s+/g, ' ').trim(), name); seen.push(await yes()); }
@@ -257,6 +261,7 @@ test('dark mode follows the device until someone chooses, and the answer colours
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); // In every set the swatches have the same colours as the answers.
   const fill = l => l.evaluate(e => getComputedStyle(e).backgroundColor);
   await p.mouse.move(0, 0); await shot(p, '9-dark-phone');
+  assert.ok(await p.getByText('Change colours').first().isVisible());
   // The button keeps its size and place, however long the name of the set is.
   const box = JSON.stringify(await sets.boundingBox());
   for (let set = 0; set < 5; set++) { assert.equal(JSON.stringify(await sets.boundingBox()), box); assert.ok(await sets.evaluate(e => e.scrollWidth <= e.clientWidth)); for (const [i, k] of ['y', 'm', 'n'].entries()) assert.equal(await fill(p.locator('.trio i').nth(i)), await fill(p.locator(`.slot[data-a=${k}] .time`).first())); await sets.click(); } await p.context().close();
