@@ -14,9 +14,10 @@ export function icon(answer) {
  * The answer board: one equal row per time, grouped by day. In a poll every row has a button for
  * each answer; for sign-up sheets and bookings there is a single button that takes the place.
  * The row fills with the colour of the answer. With `views` people can switch to a calendar, where
- * they pick a time and answer it in the same kind of row underneath.
+ * they pick a time and answer it in the same kind of row underneath. `colours` is the button that
+ * changes the answer colours.
  */
-export function board(poll, answers, { tz, left = () => null, readonly = false, isNew = () => false, views = false }) {
+export function board(poll, answers, { tz, left = () => null, readonly = false, isNew = () => false, views = false, colours = null }) {
   const isPoll = poll.type === 'poll', days = h('div'), rows = new Map(), choices = isPoll && !readonly;
   let view = 'list', cal = null, picked = null;
 
@@ -100,7 +101,7 @@ export function board(poll, answers, { tz, left = () => null, readonly = false, 
   // Room for the longest label, on a phone and on a wider screen.
   const long = Math.max(...poll.slots.map(s => (s.label ?? '').length)) + (poll.slots.some(isNew) ? 10 : 0);
   const lines = per => String(Math.max(1, Math.ceil(long / per)));
-  const el = h(labelled ? 'div.board.tall' : 'div.board', { style: { '--lines': lines(30), '--wide-lines': lines(75) } }, views && !readonly && h('div.views', { role: 'group', 'aria-label': 'Show the times as' }, tabs), choices && lead, days,
+  const el = h(labelled ? 'div.board.tall' : 'div.board', { style: { '--lines': lines(30), '--wide-lines': lines(75) } }, views && !readonly && h('div.views', { role: 'group', 'aria-label': 'Show the times as' }, tabs), (choices || colours) && h('div.lead-row', choices && lead, colours), days,
     rest);
   return { el, draw, setZone(zone) { tz = zone; draw(); } };
 }

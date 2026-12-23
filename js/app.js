@@ -4,7 +4,7 @@ import * as S from './slots.js';
 import { calendar } from './calendar.js';
 import { emailTable } from './emails.js';
 import { answerCalendar, board, icon } from './board.js';
-import { displayControls, forDark, isDark } from './display.js';
+import { forDark, isDark, swatches, themeSwitch } from './display.js';
 import { RETENTION_DAYS, SIGN_IN } from './config.js';
 
 const main = document.getElementById('main'), top = document.getElementById('top'), foot = document.getElementById('foot');
@@ -39,7 +39,7 @@ function chrome(poll) {
     poll ? '' : u ? h('nav', h('a', { href: '#/' }, 'My polls'), h('button.link', { onclick: act(async () => { await db.signOut(); go('#/'); }) }, 'Sign out'))
       : h('nav', h('a', { href: '#/signin' }, 'Sign in')));
   links.replaceChildren(h('a', { href: '#/privacy' }, 'Privacy'), poll ? h('a', { href: '#/' }, 'Set up your own poll') : '');
-  if (!links.isConnected) foot.replaceChildren(links, displayControls);
+  if (!links.isConnected) foot.replaceChildren(links, themeSwitch);
 }
 
 /** Every way to sign in, with the email form folded away until it is wanted. */
@@ -81,7 +81,7 @@ function landing() {
       h('p', 'Paint the possible times onto a calendar and send one link. People answer with a name, and no account.'),
       h('h2', 'Sign in to set up a poll'), signInBox(),
       h('p.quiet', 'No set limit on respondents, no adverts and no paid tier. Only organisers sign in.')),
-    h('div', board(demo, { a: 'y', b: 'm', d: 'n' }, { tz: S.localZone() }).el)));
+    h('div', board(demo, { a: 'y', b: 'm', d: 'n' }, { tz: S.localZone(), colours: swatches }).el)));
 }
 
 const deleteButton = poll => h('button.danger', { 'aria-label': `Delete ${poll.title}`, onclick: act(async () => {
@@ -352,6 +352,7 @@ async function manage(id) {
       h('button', { onclick: () => editPerson(null) }, 'Add a person'),
       h('button', { disabled: !responses.length, onclick: () => download(`${file}.csv`, S.toCsv(S.resultRows(poll, responses, tz)), 'text/csv;charset=utf-8') }, 'Download CSV'),
       h('button', { disabled: !responses.length, onclick: exportXlsx }, 'Download Excel'), h('button', { onclick: act(redo) }, 'Refresh'))),
+    isPoll && responses.length > 0 && h('div.palette', swatches),
     responses.length ? table : h('p', 'No responses yet. Share the link to start collecting them.'),
     isPoll && h('details.announce', { open: poll.finalIds.length > 0 }, h('summary', 'Announce a time (optional)'),
       h('p.quiet', 'Ordered from best to worst. A chosen time appears on the shared page with calendar buttons. The poll stays open or closed as it is.'),
@@ -383,7 +384,7 @@ async function respond(id, token = '') {
   const name = h('input', { value: mine?.name ?? '', maxlength: 80, autocomplete: 'name', required: true });
   const comment = h('textarea', { rows: 2, maxlength: 1000, value: mine?.comment ?? '' });
   const zone = h('div.zone'), finals = h('div'), seen = h('div');
-  const b = board(poll, answers, { tz, left, readonly: !open, isNew: () => !!mine, views: true });
+  const b = board(poll, answers, { tz, left, readonly: !open, isNew: () => !!mine, views: true, colours: poll.type === 'poll' ? swatches : null });
   const calendarButtons = list => [h('button', { type: 'button', onclick: () => download('gatherslot.ics', S.toIcs(poll, list, linkFor(id)), 'text/calendar') }, 'Calendar file'),
     list.length === 1 && h('a.btn', { href: S.googleCalendarUrl(poll, list[0], linkFor(id)), target: '_blank', rel: 'noopener' }, 'Google Calendar')];
 

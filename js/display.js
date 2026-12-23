@@ -2,7 +2,7 @@ import { h } from './dom.js';
 
 // Light or dark, and the colours of the answers. Both stay in this browser. The first lines of index.html apply them before the page is drawn.
 const root = document.documentElement, device = matchMedia('(prefers-color-scheme: dark)');
-const SETS = { standard: ['Standard'], deutan: ['Red-green', 'deuteranopia'], protan: ['Red-green', 'protanopia'], tritan: ['Blue-yellow', 'tritanopia'], grey: ['No colour', 'achromatopsia'] };
+const SETS = { standard: ['Standard', 'answer colours'], deutan: ['Red-green', '(deuteranopia)'], protan: ['Red-green', '(protanopia)'], tritan: ['Blue-yellow', '(tritanopia)'], grey: ['No colour', '(achromatopsia)'] };
 const ids = Object.keys(SETS);
 const load = key => { try { return localStorage.getItem(`gatherslot.${key}`); } catch { return null; } };
 const save = (key, value) => { try { localStorage.setItem(`gatherslot.${key}`, value); } catch { /* Then it lasts until the page is closed. */ } };
@@ -24,7 +24,8 @@ const block = h('button.theme', { type: 'button', role: 'switch', 'aria-label': 
   block.classList.add('hit'); setTheme(next);
 }, onanimationend: () => block.classList.remove('hit') }, h('span.brick'),
 svg(`<circle cx="12" cy="12" r="4.6" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round">${rays}</g>`), svg('<path fill="currentColor" d="M20 14.6A8.4 8.4 0 0 1 9.4 4 8.4 8.4 0 1 0 20 14.6z"/>'));
-const swatches = h('button.sets', { type: 'button', title: 'Change the answer colours', onclick: () => {
+/** Goes next to the answers, where the colours are used. There is one, which moves along to the page that shows it. */
+export const swatches = h('button.sets', { type: 'button', title: 'Change the answer colours', onclick: () => {
   const next = ids[(ids.indexOf(root.dataset.answers) + 1) % ids.length];
   save('answers', next); setAnswers(next, true);
 } });
@@ -34,14 +35,14 @@ function setTheme(theme) {
   dispatchEvent(new Event('themechange'));
 }
 function setAnswers(wanted, flip = false) {
-  const id = SETS[wanted] ? wanted : 'standard', [name, medical] = SETS[id];
+  const id = SETS[wanted] ? wanted : 'standard', [name, more] = SETS[id];
   root.dataset.answers = id;
-  swatches.setAttribute('aria-label', `Answer colours: ${name}${medical ? `, ${medical}` : ''}. Press for the next set.`);
-  swatches.replaceChildren(h(flip ? 'span.trio.flip' : 'span.trio', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), h('span', name, medical && h('small', medical)));
+  swatches.setAttribute('aria-label', `Answer colours: ${id === 'standard' ? name : `${name} ${more}`}. Press for the next set.`);
+  swatches.replaceChildren(h(flip ? 'span.trio.flip' : 'span.trio', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), h('span', name, h('br'), more));
 }
 setTheme(load('theme') ?? (device.matches ? 'dark' : 'light'));
 setAnswers(load('answers'));
 // Until someone chooses, the page follows the device, also when that changes in the evening.
 device.addEventListener('change', () => { if (!load('theme')) setTheme(device.matches ? 'dark' : 'light'); });
 
-export const displayControls = h('div.display', { role: 'group', 'aria-label': 'Display' }, swatches, block);
+export const themeSwitch = block;
