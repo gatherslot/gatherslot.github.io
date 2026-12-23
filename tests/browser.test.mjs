@@ -87,10 +87,13 @@ test('respondents answer without signing in, in their own time zone, and answers
   const cy = await page(); await cy.goto(link); await cy.locator('.slot').first().waitFor(); assert.equal(await cy.getByRole('button', { name: /Convert/ }).count(), 0); assert.equal(await cy.getByText('Bo', { exact: true }).count(), 0);
   // The row takes the colour of its answer, pressing the answer again clears it, and the links fill in several rows.
   const answer = i => cy.locator('.slot').nth(i).getAttribute('data-a'), yes = i => mark(cy, 'Yes', i);
-  await yes(0); assert.equal(await cy.locator('.slot .time').first().evaluate(e => getComputedStyle(e).backgroundColor), 'rgb(169, 220, 177)');
+  assert.equal(await cy.locator('.rest').innerText(), 'Mark all 3 times as no');
+  await yes(0); assert.equal(await cy.locator('.rest').innerText(), 'Mark the 2 unanswered times as no'); assert.equal(await cy.locator('.slot .time').first().evaluate(e => getComputedStyle(e).backgroundColor), 'rgb(169, 220, 177)');
   await yes(0); assert.equal(await answer(0), '');
-  await cy.getByRole('button', { name: /^Yes to all of Mon/ }).click(); await cy.getByRole('button', { name: 'Mark the rest as no' }).click();
-  assert.deepEqual([await answer(0), await answer(1), await answer(2)], ['y', 'y', 'n']); await mark(cy, 'No', 2); assert.equal(await answer(2), '');
+  await cy.getByRole('button', { name: /^Yes to all of Mon/ }).click(); 
+  // The link for the rest says how many times it fills in, and is there only while there are any.
+  const rest = cy.locator('.rest'); assert.equal(await rest.innerText(), 'Mark the 1 unanswered time as no'); await rest.click(); assert.equal(await rest.isVisible(), false);
+  assert.deepEqual([await answer(0), await answer(1), await answer(2)], ['y', 'y', 'n']); await mark(cy, 'No', 2); assert.equal(await answer(2), ''); assert.equal(await rest.isVisible(), true);
   await shot(cy, '3c-respond-desktop'); await send(cy, '=Cy');
   await org.getByRole('button', { name: 'Refresh' }).click(); await org.getByText('2 responses', { exact: true }).waitFor();
   await org.getByRole('button', { name: 'Show answers to respondents' }).click(); await org.getByRole('button', { name: 'Hide answers from respondents' }).waitFor(); await shot(org, '4-results');

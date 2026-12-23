@@ -45,7 +45,7 @@ fieldset { border: 0; padding: 0; margin: 20px 0; } legend { font-weight: 600; p
 .tall .pick { border-top: 1px solid var(--edge); } .tall .time { border-top: 1px solid var(--edge); }
 .slot[data-a=y] .time, .slot[data-a=y] .on, .grid td.y { background: var(--yes); color: var(--yes-ink); } .slot[data-a=m] .time, .slot[data-a=m] .on, .grid td.m { background: var(--maybe); color: var(--maybe-ink); } .slot[data-a=n] .time, .slot[data-a=n] .on, .grid td.n { background: var(--no); color: var(--no-ink); } .slot .on { font-weight: 700; }
 .slot[data-a=y] .on:hover:not(:disabled) { background: var(--yes); } .slot[data-a=m] .on:hover:not(:disabled) { background: var(--maybe); } .slot[data-a=n] .on:hover:not(:disabled) { background: var(--no); }
-.rest { margin-top: 14px; } .grid td .icon { width: 15px; height: 15px; margin-right: 6px; vertical-align: -2px; }
+.rest { margin-top: 14px; } .rest[hidden] { display: none; } .grid td .icon { width: 15px; height: 15px; margin-right: 6px; vertical-align: -2px; }
 .desc { white-space: pre-wrap; overflow-wrap: anywhere; } .answer { border-top: 1px solid var(--line); margin-top: 28px; } .final { border: 2px solid var(--ink); padding: 14px 18px; margin: 18px 0; } .final h2 { margin: 0; }
 
 .scroll { overflow-x: auto; margin: 12px 0; } table { border-collapse: collapse; } th { text-align: left; } .list { width: 100%; min-width: 760px; } .list th, .list td { padding: 10px 14px 10px 0; border-bottom: 1px solid var(--line); vertical-align: middle; } .list td small { display: block; } .list .num { font-variant-numeric: tabular-nums; } .list td.acts { display: table-cell; white-space: nowrap; text-align: right; padding-right: 0; } .list .acts > * + * { margin-left: 8px; }
