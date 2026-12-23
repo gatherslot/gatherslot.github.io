@@ -4,7 +4,7 @@ import * as S from './slots.js';
 import { calendar } from './calendar.js';
 import { emailTable } from './emails.js';
 import { answerCalendar, board, icon } from './board.js';
-import { RETENTION_DAYS } from './config.js';
+import { RETENTION_DAYS, SIGN_IN } from './config.js';
 
 const main = document.getElementById('main'), top = document.getElementById('top'), foot = document.getElementById('foot');
 const COLOUR = '#2340a8';
@@ -33,11 +33,35 @@ function chrome(poll) {
   top.replaceChildren(
     poll?.logo ? h('img.logo', { src: poll.logo, alt: poll.organiser || 'Logo' }) : h('a.home', { href: '#/' }, 'GatherSlot'),
     poll ? '' : u ? h('nav', h('a', { href: '#/' }, 'My polls'), h('button.link', { onclick: act(async () => { await db.signOut(); go('#/'); }) }, 'Sign out'))
-      : h('nav', h('button.link', { onclick: signIn }, 'Sign in')));
+      : h('nav', h('a', { href: '#/signin' }, 'Sign in')));
   foot.replaceChildren(h('a', { href: '#/privacy' }, 'Privacy'), poll ? h('a', { href: '#/' }, 'Set up your own poll') : '');
 }
-const signIn = act(async () => { await db.signIn(); route(); });
-const googleButton = text => h('button.primary', { onclick: signIn }, text);
+
+/** Every way to sign in, with the email form folded away until it is wanted. */
+function signInBox() {
+  // An account that was made stays signed in even if its confirmation email failed, so the page moves on then too.
+  const enter = fn => act(async e => { try { await fn(e); } finally { if (db.user()) { if (location.hash === '#/signin') go('#/'); else route(); } } });
+  const box = h('div.signin'), email = h('input', { type: 'email', name: 'email', autocomplete: 'username', required: true });
+  const choices = () => box.replaceChildren(
+    SIGN_IN.google ? h('button.primary', { onclick: enter(() => db.signIn('google')) }, 'Sign in with Google') : '',
+    SIGN_IN.microsoft ? h('button', { onclick: enter(() => db.signIn('microsoft')) }, 'Sign in with Microsoft') : '',
+    SIGN_IN.email ? h('button', { onclick: () => { form(false); email.focus(); } }, 'Sign in with email') : '');
+  function form(isNew) {
+    const password = h('input', { type: 'password', name: 'password', autocomplete: isNew ? 'new-password' : 'current-password', required: true, minlength: isNew ? 10 : null });
+    const send = h('button.primary', isNew ? 'Set up account' : 'Sign in');
+    const submit = enter(() => (isNew ? db.newAccount : db.signInWithPassword)(email.value.trim(), password.value));
+    box.replaceChildren(h('form', { onsubmit: async e => { e.preventDefault(); send.disabled = true; await submit(); send.disabled = false; } },
+      field('Email address', email), field('Password', password, isNew ? 'At least 10 characters. A few unrelated words work well.' : null), send,
+      h('div.acts', h('button.link', { type: 'button', onclick: () => form(!isNew) }, isNew ? 'I already have an account' : 'Set up an account'),
+        !isNew && h('button.link', { type: 'button', onclick: act(async () => {
+          if (!email.value.trim() || !email.checkValidity()) { email.focus(); return toast('Fill in your email address first.'); }
+          await db.resetPassword(email.value.trim()); toast('If there is an account for that address, a link is on its way. Look in junk too.');
+        }) }, 'Forgot password'),
+        h('button.link', { type: 'button', onclick: choices }, 'Other ways to sign in'))));
+  }
+  choices();
+  return box;
+}
 
 // ---------------------------------------------------------------- Home
 
@@ -48,7 +72,7 @@ function landing() {
   show('', h('div.landing',
     h('div', h('h1', 'Find a time that suits the whole group'),
       h('p', 'Paint the possible times onto a calendar and send one link. People answer with a name, and no account.'),
-      googleButton('Sign in with Google to set up a poll'),
+      h('h2', 'Sign in to set up a poll'), signInBox(),
       h('p.quiet', 'No limit on respondents, no adverts and no paid tier. Only organisers sign in.')),
     h('div', board(demo, { a: 'y', b: 'm', d: 'n' }, { tz: S.localZone() }).el)));
 }
@@ -398,13 +422,23 @@ async function respond(id, token = '') {
 // ---------------------------------------------------------------- Other pages and routing
 
 const missing = (text = 'This poll was not found, or it belongs to a different account.') => show('Not found', h('h1', 'Nothing here'), h('p', text));
-const needSignIn = () => show('Sign in', h('h1', 'Sign in to manage polls'), h('p', 'Organisers sign in with Google. Answering a poll never needs an account.'), googleButton('Sign in with Google'));
+const needSignIn = () => show('Sign in', h('h1', 'Sign in to manage polls'), h('p', 'Answering a poll never needs an account.'), signInBox());
+const signInPage = () => (db.user() ? go('#/') : needSignIn());
+function confirmPage() {
+  const address = db.user().email, out = h('button.link', { onclick: act(async () => { await db.signOut(); route(); }) }, 'Use another account');
+  if (!address) return show('Confirm', h('h1', 'No email address'), h('p', 'This account did not share an email address, which GatherSlot needs for organisers.'), out);
+  show('Confirm your address', h('h1', 'Confirm your email address'),
+    h('p', 'A link was sent to ', h('b', address), '. Open it, then come back here. The email can take a few minutes and may land in junk.'),
+    h('p.quiet', 'Invitations carry your address, so GatherSlot checks once that it is yours.'),
+    h('div.acts', h('button.primary', { onclick: act(async () => { if (await db.checkConfirmed()) route(); else toast('Not confirmed yet. Open the link in the email first.'); }) }, 'I have opened the link'),
+      h('button', { onclick: act(async () => { await db.sendConfirmation(); toast('Sent again.'); }) }, 'Send it again'), out));
+}
 const privacy = () => show('Privacy', h('div.prose', h('h1', 'Privacy'),
   h('p', 'GatherSlot is a personal, non-commercial project. It has no adverts, analytics or tracking.'),
   h('h2', 'If you answer a poll'),
   h('p', 'The site stores your name, answers and optional comment. The organiser can see them. Other respondents can see them only if the organiser allows it, and the page says so before you send. A random identifier in your browser lets you change your answer later.'),
   h('h2', 'If you organise a poll'),
-  h('p', 'The site stores your Google account identifier, your email address and the poll. Your email address and your list of invited people are not visible to respondents. Invited people see your address when an invitation is sent.'),
+  h('p', 'The site stores an account identifier, your email address, your name if Google or Microsoft shares it, and the poll. If you use a password, Google Firebase keeps it in scrambled form, and the organiser of this site cannot see it. With Google or Microsoft, your password never reaches this site. Your email address and your list of invited people are not visible to respondents. Invited people see your address when an invitation is sent.'),
   h('h2', 'Links'), h('p', 'Every poll has a long random link and is not listed anywhere. Anyone who receives the link can open the poll.'),
   h('h2', 'Storage and deletion'), h('p', `Data is stored in Google Firebase. The organiser can delete a poll or a single response at any time. Polls are otherwise deleted about ${RETENTION_DAYS} days after their last date or deadline.`)));
 
@@ -416,7 +450,8 @@ async function route() {
   main.replaceChildren(h('p.quiet', 'Loading…'));
   try {
     if (page !== 'p') { await db.authReady(); chrome(); }
-    await ({ '': home, new: () => editor('new'), edit: () => editor('edit', id), copy: () => editor('copy', id), m: () => manage(id), p: () => respond(id, token), privacy }[page] ?? missing)();
+    if (page !== 'p' && page !== 'privacy' && db.user() && !db.confirmed() && !await db.checkConfirmed()) confirmPage();
+    else await ({ '': home, signin: signInPage, new: () => editor('new'), edit: () => editor('edit', id), copy: () => editor('copy', id), m: () => manage(id), p: () => respond(id, token), privacy }[page] ?? missing)();
   } catch (e) { console.error(e); show('Problem', h('h1', 'That did not load'), h('p', explain(e)), h('button', { onclick: route }, 'Try again')); }
   scrollTo(0, 0);
 }

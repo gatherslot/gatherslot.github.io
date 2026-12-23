@@ -2,7 +2,11 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
-    function isOrganiser() { return signedIn() && request.auth.token.firebase.sign_in_provider == 'google.com'; }
+    // Google checks addresses itself. With any other way to sign in, the address must have been confirmed.
+    function isOrganiser() {
+      return signedIn() && (request.auth.token.firebase.sign_in_provider == 'google.com'
+        || (request.auth.token.firebase.sign_in_provider in ['microsoft.com', 'password'] && request.auth.token.email_verified == true));
+    }
     function pollPath(id) { return /databases/$(database)/documents/polls/$(id); }
     function poll(id) { return get(pollPath(id)).data; }
     function owns(id) { return isOrganiser() && poll(id).ownerUid == request.auth.uid; }

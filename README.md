@@ -2,7 +2,7 @@
 
 Group availability polls, sign-up sheets and booking pages with no limit on respondents. The site is static and runs on GitHub Pages. Data is stored in Firebase Firestore.
 
-Organisers sign in with Google. Respondents open a link and give a name, without an account.
+Organisers sign in with Google, Microsoft or an email address and password. Respondents open a link and give a name, without an account.
 
 ## Setting up
 
@@ -10,9 +10,19 @@ Organisers sign in with Google. Respondents open a link and give a name, without
 
 In the [Firebase console](https://console.firebase.google.com/project/gatherslot):
 
-1. **Authentication > Sign-in method:** enable **Google** and **Anonymous**. Anonymous sign-in lets a respondent's browser change its own answer. Nobody sees a sign-in step.
+1. **Authentication > Sign-in method:** enable **Google**, **Email/Password** and **Anonymous**, and **Microsoft** as described below. Anonymous sign-in lets a respondent's browser change its own answer. Nobody sees a sign-in step.
 2. **Authentication > Settings > Authorised domains:** add `gatherslot.github.io`.
 3. **Firestore > Rules:** replace everything with the contents of [`firestore.rules`](firestore.rules) and publish. The site cannot read or save anything until this is done.
+4. **Authentication > Settings:** under **Password policy**, require at least 10 characters. Under **User actions**, keep **Email enumeration protection** on. Under **User account linking**, keep **Link accounts that use the same email**.
+
+#### Microsoft
+
+1. In the [Microsoft Entra admin centre](https://entra.microsoft.com/), open **App registrations > New registration**. This needs an Azure account.
+2. Choose **Any Entra ID Tenant + Personal Microsoft accounts**. Add the **Web** redirect address `https://gatherslot.firebaseapp.com/__/auth/handler`.
+3. Copy the **Application (client) ID**. Under **Certificates & secrets**, add a client secret and copy its value.
+4. Paste both into **Microsoft** under **Authentication > Sign-in method** in Firebase. The secret belongs only there, never in this repository. It expires, so renew it before the date Microsoft shows.
+
+To hide a way to sign in, set it to `false` under `SIGN_IN` in `js/config.js`.
 
 ### 2. GitHub Pages
 
@@ -45,6 +55,7 @@ If the log shows a Firestore 403 error, open **Project Settings > Google Cloud P
 
 - Poll links hold a 22-character random id. The database refuses to list polls to anyone but their organiser.
 - Answers are hidden from other respondents unless the organiser shows them. This is enforced in `firestore.rules`, not only in the page.
+- Organisers without a Google account must confirm their email address before they can save a poll or have emails sent. `firestore.rules` enforces this.
 - Invited email addresses are readable only by the organiser and the mail script.
 - Polls are deleted 90 days after their last date or closing date. The mail script does this, so step 3 is needed for it.
 - The Firebase values in `js/config.js` are public identifiers, not secrets. Never commit a service account key.

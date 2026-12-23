@@ -164,6 +164,29 @@ test('calendar days are equally wide, and a phone shows three at a time', async 
   await p.locator('.week').evaluate(e => e.scrollBy({ left: 110 })); await p.getByText('Days 2 to 4 of 5').waitFor(); // What a swipe does.
   await p.setViewportSize({ width: 1200, height: 900 }); await p.locator('.week-nav').waitFor({ state: 'hidden' });
 });
+test('email and Microsoft accounts work after the address is confirmed', async () => {
+  const openLink = async address => {
+    const { oobCodes } = await (await fetch('http://127.0.0.1:9099/emulator/v1/projects/gatherslot/oobCodes')).json();
+    const c = oobCodes.filter(x => x.email === address).at(-1); await fetch(c.oobLink + (c.requestType === 'PASSWORD_RESET' ? '&newPassword=four+other+plain+words' : '')); return c.requestType;
+  };
+  const p = await page({ width: 390, height: 844 }); await p.goto(`${base}?emulator=may`); await p.getByRole('link', { name: 'Sign in', exact: true }).click(); await p.getByRole('heading', { name: 'Sign in to manage polls' }).waitFor(); await shot(p, '8-signin');
+  await p.getByRole('button', { name: 'Sign in with email' }).click(); await p.getByRole('button', { name: 'Set up an account' }).click();
+  await p.getByLabel('Email address').fill('lee@example.com'); await p.getByLabel('Password').fill('some plain words'); await shot(p, '8b-new-account'); await p.getByRole('button', { name: 'Set up account' }).click();
+  await p.getByRole('heading', { name: 'Confirm your email address' }).waitFor(); await shot(p, '8c-confirm'); await p.getByRole('button', { name: 'I have opened the link' }).click(); await p.getByText('Not confirmed yet').waitFor();
+  assert.equal(await openLink('lee@example.com'), 'VERIFY_EMAIL'); await p.getByRole('button', { name: 'I have opened the link' }).click();
+  await p.getByRole('link', { name: 'New poll' }).click(); await p.getByLabel('Title').fill('By email'); await p.getByLabel('Date', { exact: true }).fill('2027-07-05'); await p.getByRole('button', { name: 'Add time' }).click();
+  await p.getByRole('button', { name: 'Save and get link' }).click(); await p.getByLabel('Link to share').waitFor();
+  // Wrong password, then a new one by email.
+  await p.getByRole('button', { name: 'Sign out' }).click(); await p.getByRole('button', { name: 'Sign in with email' }).click(); await p.getByLabel('Email address').fill('lee@example.com');
+  await p.getByLabel('Password').fill('wrong'); await p.getByRole('button', { name: 'Sign in', exact: true }).click(); await p.getByText('do not match an account').waitFor();
+  await p.getByRole('button', { name: 'Forgot password' }).click(); await p.getByText('a link is on its way').waitFor(); assert.equal(await openLink('lee@example.com'), 'PASSWORD_RESET');
+  await p.getByLabel('Password').fill('four other plain words'); await p.getByRole('button', { name: 'Sign in', exact: true }).click(); await p.getByRole('link', { name: 'By email' }).waitFor();
+  await p.getByRole('button', { name: 'Sign out' }).click(); await p.getByRole('button', { name: 'Sign in with Microsoft' }).click(); await p.getByRole('heading', { name: 'Confirm your email address' }).waitFor();
+  await openLink('may@example.com'); await p.getByRole('button', { name: 'I have opened the link' }).click(); await p.getByText('Nothing here yet').waitFor();
+  // It stays confirmed the next time.
+  await p.getByRole('button', { name: 'Sign out' }).click(); await p.getByRole('button', { name: 'Sign in with Microsoft' }).click(); await p.getByText('Nothing here yet').waitFor();
+  errors = errors.filter(e => !/400|invalid-credential|wrong-password/.test(e)); await p.close();
+});
 test('another organiser cannot open the results, and delete removes the poll', async () => {
   const eve = await page(); await eve.goto(`${base}?emulator=eve`); await eve.getByRole('button', { name: /Sign in with Google/ }).click(); await eve.getByText('Nothing here yet').waitFor();
   await eve.goto(link.replace('emulator=ann', 'emulator=eve').replace('#/p/', '#/m/')); await eve.getByRole('heading', { name: /Nothing here|did not load/ }).waitFor(); await eve.close();

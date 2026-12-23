@@ -18,13 +18,35 @@ if (emulator) {
 export const user = () => auth.currentUser;
 export const authReady = () => auth.authStateReady();
 export const signOut = () => fb.signOut(auth);
-export function signIn() {
+/** Google or Microsoft, in their own window. This site never sees that password. */
+export async function signIn(kind) {
+  const provider = kind === 'microsoft' ? new fb.OAuthProvider('microsoft.com') : new fb.GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
   if (emulator) {
     const id = new URLSearchParams(location.search).get('emulator') || 'ann';
-    return fb.signInWithCredential(auth, fb.GoogleAuthProvider.credential(
-      JSON.stringify({ sub: id, email: `${id}@example.com`, email_verified: true, name: id[0].toUpperCase() + id.slice(1) })));
-  }
-  return fb.signInWithPopup(auth, new fb.GoogleAuthProvider());
+    const token = JSON.stringify({ sub: id, email: `${id}@example.com`, email_verified: kind !== 'microsoft', name: id[0].toUpperCase() + id.slice(1) });
+    await fb.signInWithCredential(auth, kind === 'microsoft' ? provider.credential({ idToken: token }) : fb.GoogleAuthProvider.credential(token));
+  } else await fb.signInWithPopup(auth, provider);
+  if (!confirmed() && auth.currentUser.email) await sendConfirmation();
+}
+export const signInWithPassword = (email, password) => fb.signInWithEmailAndPassword(auth, email, password);
+export async function newAccount(email, password) {
+  await fb.createUserWithEmailAndPassword(auth, email, password);
+  await sendConfirmation();
+}
+const back = () => ({ url: location.origin + location.pathname + location.search });
+export const sendConfirmation = () => fb.sendEmailVerification(auth.currentUser, back());
+export const resetPassword = email => fb.sendPasswordResetEmail(auth, email, back());
+/**
+ * Emails are sent in the name of the organiser's address, so it has to be theirs. Google checks
+ * that itself. Other addresses are confirmed with a link. firestore.rules enforces the same.
+ */
+export const confirmed = () => auth.currentUser.emailVerified || auth.currentUser.providerData.some(p => p.providerId === 'google.com');
+/** Looks again after the link was opened, and fetches a pass that says so to the database. */
+export async function checkConfirmed() {
+  await auth.currentUser.reload();
+  if (confirmed()) await auth.currentUser.getIdToken(true);
+  return confirmed();
 }
 
 const pollRef = (d, id) => fb.doc(d, 'polls', id);
