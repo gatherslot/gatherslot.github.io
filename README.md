@@ -56,11 +56,11 @@ If the log shows a Firestore 403 error, open **Project Settings > Google Cloud P
 
 ### 4. Usage tracker
 
-The mail script also keeps a private spreadsheet, **GatherSlot usage**, in the Google Drive of the account that runs it. `setup` makes it and logs its address. Each morning it adds the day before: organisers and respondents so far, new people, people active in the last 30 days, database reads and writes, emails, storage, and how close the busiest of these came to its free limit. When that reaches 50%, the script emails the owner, at most once a week.
+The mail script also keeps a private spreadsheet, **GatherSlot usage**, in the Google Drive of the account that runs it. `setup` makes it and logs its address. Each morning it adds the day before: organisers and respondents so far, new people, people active in the last 30 days, answers, emails, and how close the busier of the last two came to its free limit. When that reaches 50%, the script emails the owner, at most once a week.
 
 - Respondents are counted once per browser, when they send an answer. People who only look at a poll are not counted.
-- Google's figures leave out some reads that count towards the limit, so real use is somewhat higher.
-- If reads, writes and storage say `not available`, enable the [Cloud Monitoring API](https://console.cloud.google.com/apis/library/monitoring.googleapis.com?project=gatherslot) for the project and run `setup` again.
+- Google shares database figures with a script only if billing is on, so the tracker counts answers instead. About 5 000 a day fit in the free limits, at roughly 10 reads each. This is an estimate. Polls that show answers to respondents use more.
+- The exact reads and writes are free to see under [Firestore > Usage](https://console.firebase.google.com/project/gatherslot/firestore/usage).
 - The spreadsheet holds totals only, with no names or addresses.
 
 ## Limits

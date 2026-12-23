@@ -11,9 +11,9 @@ var BASE = 'https://firestore.googleapis.com/v1/projects/' + PROJECT + '/databas
 var ACCOUNTS = 'https://identitytoolkit.googleapis.com/v1/projects/' + PROJECT + '/accounts';
 // Account emails stop below this many emails left today, so new accounts cannot use up the invitations.
 var KEEP = 40;
-var MONITORING = 'https://monitoring.googleapis.com/v3/projects/' + PROJECT + '/timeSeries';
-// The free allowance per day, and the total for storage. The owner gets an email once a day reaches WARN of any of them.
-var FREE = { reads: 50000, writes: 20000, emails: 100, storage: 1024 }, WARN = 0.5;
+// What fits in a free day. The owner gets an email once a day reaches WARN of either. Google shares its own database figures
+// only with projects that have billing, so answers stand in for them: each costs about 10 reads, and 50 000 a day are free.
+var FREE = { answers: 5000, emails: 100 }, WARN = 0.5;
 
 function setup() {
   // Stop here with a readable error if the database cannot be reached.
@@ -64,6 +64,7 @@ function sendQueue() {
       var done = !poll || !settings || (kind === 'response' ? tellOrganiser(pollId, poll.data, settings.data, items) : mailInvitees(pollId, poll.data, settings.data, kind, new Date(items[0].data.at).getTime()));
       // Unsent work stays in the queue for the next run or the next day.
       if (done) items.forEach(function (q) { remove(q.path, q.updateTime); });
+      if (done && kind === 'response') count('answers', items.length);
     } catch (e) { console.error(key + ': ' + e); }
   });
 }
@@ -193,27 +194,21 @@ function trackUsage() {
   var props = PropertiesService.getScriptProperties(), now = Date.now(), offset = Utilities.formatDate(new Date(now), 'America/Los_Angeles', 'Z');
   var end = Date.parse(quotaDay(now) + 'T00:00:00' + offset.slice(0, 3) + ':' + offset.slice(3)), start = end - 86400000, day = quotaDay(end - 43200000);
   var people = countPeople(start, end);
-  var used = {
-    reads: metric('document/read_ops_count', 'ALIGN_DELTA', start, end), writes: metric('document/write_ops_count', 'ALIGN_DELTA', start, end),
-    emails: Number(props.getProperty('sent ' + day) || 0), storage: metric('storage/data_and_index_storage_bytes', 'ALIGN_MAX', start, end),
-  };
-  if (used.storage !== null) used.storage = Math.round(used.storage / 104857.6) / 10;
-  var top = Object.keys(FREE).reduce(function (best, k) { return used[k] / FREE[k] > used[best] / FREE[best] ? k : best; }, 'emails');
-  var share = used[top] / FREE[top], cell = function (v) { return v === null ? 'not available' : v; };
+  var used = { answers: Number(props.getProperty('answers ' + day) || 0), emails: Number(props.getProperty('sent ' + day) || 0) };
+  var top = used.answers / FREE.answers > used.emails / FREE.emails ? 'answers' : 'emails', share = used[top] / FREE[top];
   var sheet = usageSheet(props), page = sheet.getSheets()[0];
   // Running setup() again on the same day replaces the line instead of adding a second one.
   var row = props.getProperty('lastDay') === day && page.getLastRow() > 1 ? page.getLastRow() : page.getLastRow() + 1;
-  var values = [day, people.organisers, people.respondents, people.fresh, people.active, cell(used.reads), cell(used.writes), used.emails, cell(used.storage), share];
+  var values = [day, people.organisers, people.respondents, people.fresh, people.active, used.answers, used.emails, share];
   page.getRange(row, 1, 1, values.length).setValues([values]);
   page.getRange(row, values.length).setNumberFormat('0%').setBackground(share >= 0.8 ? '#f4b6ae' : share >= WARN ? '#f9dc8c' : '#ffffff');
   props.setProperty('lastDay', day);
-  props.deleteProperty('sent ' + quotaDay(start - 43200000));
+  ['sent ', 'answers '].forEach(function (k) { props.deleteProperty(k + quotaDay(start - 43200000)); });
   console.log('Usage tracker: ' + sheet.getUrl());
   // At most one warning a week, so a busy period does not fill the inbox.
   if (share < WARN || now - Number(props.getProperty('warned') || 0) < 6.5 * 86400000 || MailApp.getRemainingDailyQuota() < 1) return;
-  var names = { reads: 'database reads', writes: 'database writes', emails: 'emails', storage: 'MB of storage' };
   send(Session.getEffectiveUser().getEmail(), 'GatherSlot used ' + Math.round(share * 100) + '% of a free limit', {
-    text: 'On ' + day + ', GatherSlot used ' + used[top] + ' of ' + FREE[top] + ' free ' + names[top] + '.',
+    text: 'On ' + day + ', GatherSlot handled ' + used[top] + ' ' + top + '. About ' + FREE[top] + ' a day fit in the free limits.',
     more: 'This is the time to decide how to handle more use. ' + (people.organisers + people.respondents) + ' people have used the site so far.',
     button: 'See the usage tracker', link: sheet.getUrl(), why: 'You get this email because you run GatherSlot. It comes at most once a week.',
   });
@@ -236,28 +231,25 @@ function countPeople(start, end) {
   return n;
 }
 
-/** One number for the day from Google Cloud Monitoring, or null if it cannot be read. */
-function metric(name, aligner, start, end) {
-  var sum = aligner === 'ALIGN_DELTA', query = {
-    filter: 'metric.type = "firestore.googleapis.com/' + name + '"', 'interval.startTime': new Date(start).toISOString(), 'interval.endTime': new Date(end).toISOString(),
-    'aggregation.alignmentPeriod': '86400s', 'aggregation.perSeriesAligner': aligner, 'aggregation.crossSeriesReducer': 'REDUCE_SUM', view: 'FULL',
-  };
+/** Adds to today's count. A failure here must never stop or repeat an email. */
+function count(what, n) {
   try {
-    var r = call('get', '?' + Object.keys(query).map(function (k) { return k + '=' + encodeURIComponent(query[k]); }).join('&'), null, MONITORING) || {};
-    var points = [];
-    (r.timeSeries || []).forEach(function (t) { t.points.forEach(function (p) { points.push(Number(p.value.int64Value || p.value.doubleValue || 0)); }); });
-    return points.reduce(function (a, b) { return sum ? a + b : Math.max(a, b); }, 0);
-  } catch (e) { console.error(name + ': ' + e); return null; }
+    var props = PropertiesService.getScriptProperties(), key = what + ' ' + quotaDay(Date.now());
+    props.setProperty(key, String(Number(props.getProperty(key) || 0) + n));
+  } catch (e) { console.error('Count: ' + e); }
 }
 
 function usageSheet(props) {
-  var id = props.getProperty('sheet');
-  if (id) { try { return SpreadsheetApp.openById(id); } catch (e) { console.error('A new spreadsheet is made, because the old one does not open: ' + e); } }
-  var sheet = SpreadsheetApp.create('GatherSlot usage'), page = sheet.getSheets()[0];
-  var head = ['Day (California)', 'Organisers so far', 'Respondents so far', 'New people that day', 'People active in 30 days', 'Database reads', 'Database writes', 'Emails', 'Storage (MB)', 'Closest to a free limit'];
+  var id = props.getProperty('sheet'), sheet = null;
+  if (id) { try { sheet = SpreadsheetApp.openById(id); } catch (e) { console.error('A new spreadsheet is made, because the old one does not open: ' + e); } }
+  if (sheet && props.getProperty('columns') === '2') return sheet;
+  sheet = sheet || SpreadsheetApp.create('GatherSlot usage');
+  var page = sheet.getSheets()[0], head = ['Day (California)', 'Organisers so far', 'Respondents so far', 'New people that day', 'People active in 30 days', 'Answers that day', 'Emails that day', 'Closest to a free limit'];
+  // The first version had other columns, so its test lines go.
+  page.clear();
   page.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold').setWrap(true);
   page.setFrozenRows(1);
-  props.setProperty('sheet', sheet.getId()); props.deleteProperty('lastDay');
+  props.setProperty('sheet', sheet.getId()); props.setProperty('columns', '2'); props.deleteProperty('lastDay');
   return sheet;
 }
 
@@ -275,11 +267,7 @@ function send(to, subject, mail, replyTo) {
   if (replyTo) options.replyTo = replyTo;
   var plain = [mail.text, (mail.list || []).join('\n'), mail.more, mail.button + ': ' + mail.link, '--\nGatherSlot\n' + mail.why];
   MailApp.sendEmail(to, subject.slice(0, 200), plain.filter(Boolean).join('\n\n'), options);
-  // Counting is for the usage tracker only. If it fails, the email has still gone out and must not go twice.
-  try {
-    var props = PropertiesService.getScriptProperties(), key = 'sent ' + quotaDay(Date.now());
-    props.setProperty(key, String(Number(props.getProperty(key) || 0) + 1));
-  } catch (e) { console.error('Email count: ' + e); }
+  count('sent', 1);
 }
 /**
  * One table row per part, spaced with cell padding, and the font on every cell. Outlook for Windows
@@ -327,7 +315,7 @@ function call(method, path, body, base) {
   });
   var code = res.getResponseCode();
   if (code === 404) return null;
-  if (code >= 300) throw new Error((!base ? 'Firestore ' : base === MONITORING ? 'Monitoring ' : 'Accounts ') + code + ': ' + res.getContentText().slice(0, 300));
+  if (code >= 300) throw new Error((base ? 'Accounts ' : 'Firestore ') + code + ': ' + res.getContentText().slice(0, 300));
   return JSON.parse(res.getContentText() || '{}');
 }
 function wrap(d) { return { path: d.name.split('/documents/')[1], data: decode({ mapValue: d }), updateTime: d.updateTime }; }
