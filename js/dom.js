@@ -16,8 +16,10 @@ export function h(spec, ...rest) {
 }
 
 let timer;
-export function toast(text) {
+/** A short message at the bottom, or at the top when it would cover `source`, the button that was pressed. */
+export function toast(text, source) {
   const t = document.getElementById('toast');
+  t.classList.toggle('high', !!source && source.getBoundingClientRect().bottom > innerHeight - 170);
   t.textContent = text; t.classList.add('on');
   clearTimeout(timer); timer = setTimeout(() => t.classList.remove('on'), 4000);
 }
