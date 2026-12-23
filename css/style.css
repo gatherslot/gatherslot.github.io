@@ -104,7 +104,7 @@ dialog { border: 2px solid var(--ink); border-radius: 3px; width: min(820px, 94v
 /* Distance from the joined position, in multiples of --x and --y: draw back, rush in, overshoot, bounce, rest. */
 @keyframes hit {
   0%, 48% { transform: translate(calc(5 * var(--x)), calc(5 * var(--y))); animation-timing-function: ease-out; }
-  56% { transform: translate(calc(8 * var(--x)), calc(8 * var(--y))); animation-timing-function: cubic-bezier(.8, 0, 1, .6); }
+  56% { transform: translate(calc(6 * var(--x)), calc(6 * var(--y))); animation-timing-function: cubic-bezier(.8, 0, 1, .6); }
   62% { transform: none; animation-timing-function: linear; }
   64% { transform: translate(calc(-1.6 * var(--x)), calc(-1.6 * var(--y))); }
   67% { transform: translate(calc(.7 * var(--x)), calc(.7 * var(--y))); }
