@@ -31,6 +31,14 @@ test('organiser saves a poll with its settings; guests and impostors cannot', as
   await no(setDoc(doc(g1, 'polls', 'z'.repeat(22)), poll({ ownerUid: 'g1' })));
   await no(save(ann, 'y'.repeat(22), poll({ logo: 'https://tracker.example/a.png' }), settings()));
 });
+test('other ways to sign in work once the address is confirmed', async () => {
+  const as = (id, provider, verified) => env.authenticatedContext(id, { email: `${id}@example.com`, email_verified: verified, firebase: { sign_in_provider: provider } }).firestore();
+  const save = (db, uid, id) => { const b = writeBatch(db); b.set(doc(db, 'polls', id), poll({ ownerUid: uid })); b.set(doc(db, 'polls', id, 'private', 'settings'), settings({ email: `${uid}@example.com` })); return b.commit(); };
+  for (const [i, p] of ['password', 'microsoft.com', 'github.com'].entries()) {
+    await no(save(as(`u${i}`, p, false), `u${i}`, `${i}`.repeat(22))); await yes(save(as(`u${i}`, p, true), `u${i}`, `${i}`.repeat(22)));
+  }
+  await no(save(as('u9', 'facebook.com', true), 'u9', '9'.repeat(22)));
+});
 test('a poll opens by link but cannot be listed by others', async () => {
   await yes(getDoc(doc(anyone, 'polls', P)));
   await no(getDocs(collection(anyone, 'polls'))); await no(getDocs(collection(eve, 'polls')));
@@ -75,6 +83,10 @@ test('the mail queue takes only honest requests and cannot be read', async () =>
   const q = (db, uid, kind, x = {}) => setDoc(doc(db, 'queue', `${P}_${kind}_${uid}`), { pollId: P, kind, at: serverTimestamp(), ...x });
   await yes(q(g1, 'g1', 'response')); await no(q(g2, 'g2', 'response'));
   await no(q(g1, 'g1', 'invite')); await no(q(eve, 'eve', 'invite')); await yes(q(ann, 'ann', 'invite'));
+  const as = (id, provider, verified) => env.authenticatedContext(id, { email: `${id}@example.com`, email_verified: verified, firebase: { sign_in_provider: provider } }).firestore();
+  const v = (db, uid, x = {}) => setDoc(doc(db, 'queue', `verify_${uid}`), { kind: 'verify', at: serverTimestamp(), ...x });
+  await yes(v(as('new', 'password', false), 'new')); await no(v(as('new', 'password', false), 'ann')); await no(v(as('new', 'password', false), 'new', { email: 'victim@example.com' }));
+  await no(v(as('old', 'password', true), 'old')); await no(v(g1, 'g1')); await no(v(anyone, 'x'));
   await no(getDocs(collection(ann, 'queue'))); await no(getDoc(doc(g1, 'queue', `${P}_response_g1`)));
 });
 test('organiser deletes 450 responses in batches', async () => {

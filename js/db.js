@@ -1,6 +1,6 @@
 import * as fb from '../vendor/firebase.js';
 import { firebaseConfig, RETENTION_DAYS } from './config.js';
-import { DAY, newId } from './slots.js';
+import { DAY, newId, reminderTime } from './slots.js';
 
 // Two separate sign-ins: organisers use Google, and respondents get an anonymous id that
 // only lets their own browser change their own answer. Neither replaces the other.
@@ -18,13 +18,49 @@ if (emulator) {
 export const user = () => auth.currentUser;
 export const authReady = () => auth.authStateReady();
 export const signOut = () => fb.signOut(auth);
-export function signIn() {
+/** Google, Microsoft or GitHub, in their own window. This site never sees that password. */
+export async function signIn(kind) {
+  const provider = { google: () => new fb.GoogleAuthProvider(), microsoft: () => new fb.OAuthProvider('microsoft.com'), github: () => new fb.GithubAuthProvider() }[kind]();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  // GitHub leaves out an address that is set to private unless it is asked for.
+  if (kind === 'github') provider.addScope('user:email');
   if (emulator) {
     const id = new URLSearchParams(location.search).get('emulator') || 'ann';
-    return fb.signInWithCredential(auth, fb.GoogleAuthProvider.credential(
-      JSON.stringify({ sub: id, email: `${id}@example.com`, email_verified: true, name: id[0].toUpperCase() + id.slice(1) })));
-  }
-  return fb.signInWithPopup(auth, new fb.GoogleAuthProvider());
+    const token = JSON.stringify({ sub: id, email: `${id}@example.com`, email_verified: kind === 'google', name: id[0].toUpperCase() + id.slice(1) });
+    await fb.signInWithCredential(auth, kind === 'microsoft' ? provider.credential({ idToken: token }) : provider.constructor.credential(token));
+  } else await fb.signInWithPopup(auth, provider);
+  if (!confirmed() && auth.currentUser.email) await sendConfirmation();
+}
+export const signInWithPassword = (email, password) => fb.signInWithEmailAndPassword(auth, email, password);
+export async function newAccount(email, password) {
+  await fb.createUserWithEmailAndPassword(auth, email, password);
+  await sendConfirmation();
+}
+const back = () => ({ url: location.origin + location.pathname + location.search });
+/** The mail script sends the designed email. If it cannot be asked, or on a second try, Firebase sends its own plain one at once. */
+export async function sendConfirmation(plain = false) {
+  if (!plain) try {
+    const batch = fb.writeBatch(db);
+    batch.set(fb.doc(db, 'queue', `verify_${auth.currentUser.uid}`), { kind: 'verify', at: fb.serverTimestamp() });
+    return await batch.commit();
+  } catch (e) { console.error(e); }
+  await fb.sendEmailVerification(auth.currentUser, back());
+}
+// For the links in account emails.
+export const applyCode = code => fb.applyActionCode(auth, code);
+export const resetAddress = code => fb.verifyPasswordResetCode(auth, code);
+export const setPassword = (code, password) => fb.confirmPasswordReset(auth, code, password);
+export const resetPassword = email => fb.sendPasswordResetEmail(auth, email, back());
+/**
+ * Emails are sent in the name of the organiser's address, so it has to be theirs. Google checks
+ * that itself. Other addresses are confirmed with a link. firestore.rules enforces the same.
+ */
+export const confirmed = () => auth.currentUser.emailVerified || auth.currentUser.providerData.some(p => p.providerId === 'google.com');
+/** Looks again after the link was opened, and fetches a pass that says so to the database. */
+export async function checkConfirmed() {
+  await auth.currentUser.reload();
+  if (confirmed()) await auth.currentUser.getIdToken(true);
+  return confirmed();
 }
 
 const pollRef = (d, id) => fb.doc(d, 'polls', id);
@@ -46,6 +82,8 @@ export const getSettings = async id => (await fb.getDoc(settingsRef(id))).data()
 export const getMailLog = async id => (await fb.getDoc(fb.doc(db, 'polls', id, 'private', 'mail'))).data()?.sent ?? {};
 export const getResponses = async id => (await fb.getDocs(sub(db, id, 'responses'))).docs.map(readResponse).sort(byTime);
 
+const expiry = (poll, now) => Math.max(now, ...poll.slots.map(s => s.end), poll.deadline ?? 0) + RETENTION_DAYS * DAY;
+
 export async function savePoll(id, poll, settings) {
   const now = Date.now();
   const isNew = !id;
@@ -53,7 +91,7 @@ export async function savePoll(id, poll, settings) {
   const data = {
     ...poll, ownerUid: auth.currentUser.uid, updatedAt: now, createdAt: poll.createdAt ?? now,
     caps: Object.fromEntries(poll.slots.filter(s => s.places).map(s => [s.id, s.places])),
-    expireAt: Math.max(now, ...poll.slots.map(s => s.end), poll.deadline ?? 0) + RETENTION_DAYS * DAY,
+    expireAt: expiry(poll, now),
   };
   delete data.id;
   const batch = fb.writeBatch(db);
@@ -69,6 +107,13 @@ export async function savePoll(id, poll, settings) {
   return id;
 }
 export const patchPoll = (id, changes) => fb.updateDoc(pollRef(db, id), { ...changes, updatedAt: Date.now() });
+
+/** Opens a poll until the given moment, or without an end if there is none. Reminders and the closing notice follow the new date. */
+export const openUntil = (poll, settings, deadline) => patchPoll(poll.id, {
+  closed: false, deadline, deadlineMailAt: deadline ?? 0, expireAt: expiry({ ...poll, deadline }, Date.now()),
+  remindAt: settings.reminders && settings.invitees.length ? reminderTime(deadline) : 0,
+});
+export const closeNow = id => patchPoll(id, { closed: true, deadlineMailAt: 0, remindAt: 0 });
 
 async function deleteAll(refs) {
   for (let i = 0; i < refs.length; i += 200) {

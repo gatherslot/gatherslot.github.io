@@ -33,6 +33,12 @@ before(async () => {
 });
 after(async () => { await browser?.close(); server?.close(); });
 
+/** Takes a waiting invitation request for this poll out of the queue, as the mail script would. */
+const takeInvite = async id => {
+  const root = 'http://127.0.0.1:8080/v1/', headers = { Authorization: 'Bearer owner' };
+  const { documents = [] } = await (await fetch(`${root}projects/gatherslot/databases/(default)/documents/queue?pageSize=300`, { headers })).json();
+  const d = documents.find(x => x.name.includes(`/${id}_invite_`)); if (d) await fetch(root + d.name, { method: 'DELETE', headers }); return !!d;
+};
 test('organiser paints times and gets a link', async () => {
   org = await page(); await org.goto(`${base}?emulator=ann`); await org.locator('.landing').waitFor(); await shot(org, '1-landing');
   await org.getByRole('button', { name: /Sign in with Google/ }).click(); await org.getByRole('link', { name: 'New poll' }).click();
@@ -41,9 +47,20 @@ test('organiser paints times and gets a link', async () => {
   assert.equal(await org.locator('.block').count(), 3);
   assert.match(await org.locator('.slots li').first().innerText(), /09:00 to 10:00/);
   assert.match(await org.locator('.slots li').nth(1).innerText(), /14:00 to 16:00/);
-  await org.getByLabel(/Invite by email/).fill('bo@example.com\ncy@example.com'); await shot(org, '2-editor');
+  // Each address has its own row, Enter goes to the next one, and a pasted list is spread over the rows.
+  const mail = n => org.getByLabel(`Email address ${n}`, { exact: true }); await mail(1).fill('bo@example'); await mail(1).press('Enter');
+  await org.keyboard.type('x@example.com'); await org.getByRole('button', { name: 'Save and get link' }).click(); await org.getByText('“bo@example” is not a complete email address.').waitFor();
+  await mail(1).fill('bo@example.com'); await org.getByRole('button', { name: 'Remove row 2' }).click(); await mail(2).focus();
+  await org.evaluate(() => navigator.clipboard.writeText('Cy <cy@example.com>; di@example.com, ed@example.com\nflo@example.com')); await org.keyboard.press('Control+V');
+  assert.deepEqual(await org.locator('.mail-row input').evaluateAll(l => l.map(i => i.value)), ['bo@example.com', 'cy@example.com', 'di@example.com', 'ed@example.com', 'flo@example.com', '']);
+  await shot(org, '2-editor'); for (const n of [5, 4, 3]) await org.getByRole('button', { name: `Remove row ${n}` }).click(); await org.getByText('2 addresses').waitFor();
   await org.getByRole('button', { name: 'Save and get link' }).click();
   link = await org.getByLabel('Link to share').inputValue(); assert.match(link, /#\/p\/[A-Za-z0-9]{22}$/);
+  // Saving asks for the invitations by itself. Saving again without a new address does not, and a new address does.
+  await org.getByText('Invitations go out within a minute or two').waitFor(); const id = link.split('/').pop();
+  assert.equal(await takeInvite(id), true); await org.getByRole('link', { name: 'Edit', exact: false }).first().click(); await org.getByRole('button', { name: 'Save changes' }).click(); await org.getByLabel('Link to share').waitFor(); assert.equal(await takeInvite(id), false);
+  await org.getByRole('link', { name: 'Edit', exact: false }).first().click(); await mail(3).fill('gus@example.com'); await org.getByRole('button', { name: 'Save changes' }).click(); await org.getByLabel('Link to share').waitFor(); assert.equal(await takeInvite(id), true);
+  await org.getByRole('link', { name: 'Edit', exact: false }).first().click(); await org.getByRole('button', { name: 'Remove row 3' }).click(); await org.getByRole('button', { name: 'Save changes' }).click(); await org.getByLabel('Link to share').waitFor(); assert.equal(await takeInvite(id), false);
 });
 test('respondents answer without signing in, in their own time zone, and answers stay hidden', async () => {
   const bo = await page({ width: 390, height: 844 }, 'Europe/Amsterdam'); await bo.goto(link); await bo.locator('.slot').first().waitFor();
@@ -96,17 +113,36 @@ test('a poll set in another time zone keeps its clock times', async () => {
   const p = await page(); await p.goto(`${base}?emulator=zed`); await p.getByRole('button', { name: /Sign in with Google/ }).click(); await p.getByRole('link', { name: 'New poll' }).click();
   await p.getByLabel('Title').fill('Tokyo call'); await p.locator('select[name=timezone]').selectOption('Asia/Tokyo');
   await p.getByLabel('Date', { exact: true }).fill('2027-07-05'); await p.getByRole('button', { name: 'Add time' }).click(); await p.locator('input[name=deadline]').fill('2027-07-01T12:00');
-  await p.getByRole('button', { name: 'Save and get link' }).click(); await p.getByText(/deadline Thu, 1 Jul 2027, 12:00[\s\S]*Times are in Asia\/Tokyo/).waitFor();
+  await p.getByRole('button', { name: 'Save and get link' }).click(); await p.getByText('Closes Thu, 1 Jul 2027, 12:00').waitFor(); await p.getByText(/Times are in Asia\/Tokyo/).waitFor();
   const url = await p.getByLabel('Link to share').inputValue(); await p.goto(url); await p.locator('.slot').first().waitFor();
   assert.match(await p.locator('.slot').first().innerText(), /09:00/); await p.getByRole('button', { name: /Convert to my time/ }).click(); assert.match(await p.locator('.slot').first().innerText(), /01:00/);
 });
 test('organiser adds, edits and removes a person, then chooses a time', async () => {
   await org.getByRole('button', { name: 'Add a person' }).click(); await org.locator('dialog .slot').first().getByRole('button', { name: 'Yes', exact: true }).click(); await org.locator('dialog input').fill('Di'); await org.locator('dialog').getByRole('button', { name: 'Save' }).click();
   await org.getByText('3 responses', { exact: true }).waitFor(); await org.getByRole('button', { name: 'Remove Di' }).click(); await org.getByText('2 responses', { exact: true }).waitFor();
-  await org.locator('.choose input').first().check(); await org.getByRole('button', { name: 'Save choice' }).click(); await org.getByText(/^Group poll\. Closed/).waitFor();
+  await org.getByText('Announce a time (optional)').click(); await org.locator('.choose input').first().check(); await org.getByRole('button', { name: 'Save choice' }).click(); await org.getByRole('button', { name: 'Calendar file' }).waitFor();
+  await org.getByText('Open for answers').waitFor(); // Choosing a time leaves the poll open.
   const p = await page(); await p.goto(link); await p.getByText('Chosen time').waitFor(); await shot(p, '5-chosen');
   const [d] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Calendar file' }).click()]); assert.match(readFileSync(await d.path(), 'utf8'), /BEGIN:VEVENT/);
-  assert.equal(await p.getByLabel('Your name').count(), 0);
+  assert.equal(await p.getByLabel('Your name').count(), 1);
+});
+test('organiser opens and closes the poll from the overview, now or on a date', async () => {
+  const p = await page(), visit = async () => { await p.goto(base); await p.goto(link); await p.locator('.slot').first().waitFor(); return p.getByLabel('Your name').count(); };
+  const date = org.locator('input[name=closes]'), stored = () => org.evaluate(async () => (await import('/js/db.js')).getOwnPoll(location.hash.split('/')[2]));
+  await org.getByRole('button', { name: 'Close now' }).click(); await org.getByRole('button', { name: 'Open again' }).waitFor(); await shot(org, '4b-closed'); assert.equal(await visit(), 0); await p.getByText('no longer takes answers').waitFor();
+  await date.fill('2020-01-01T10:00'); await org.getByRole('button', { name: 'Open again' }).click(); await org.getByText('has not passed yet').waitFor();
+  const day = new Date(Date.now() + 20 * 864e5).toISOString().slice(0, 10); await date.fill(`${day}T18:00`); await org.getByRole('button', { name: 'Open again' }).click(); await org.getByText(/^Closes .*18:00$/).waitFor(); await shot(org, '4a-open');
+  let s = await stored(); assert.equal(s.closed, false); assert.equal(s.deadlineMailAt, s.deadline); assert.equal(s.deadline - s.remindAt, 48 * 3600e3); assert.equal(await visit(), 1); await p.getByText(/^Answer by .*18:00/).waitFor();
+  await org.getByRole('button', { name: 'Remove date' }).click(); await org.getByText('No closing date').waitFor(); s = await stored(); assert.deepEqual([s.deadline, s.remindAt, s.deadlineMailAt, s.closed], [null, 0, 0, false]);
+});
+test('overlapping times sit side by side in the editor, and all days stay equally wide', async () => {
+  await org.getByRole('link', { name: 'Edit times and details' }).click(); await org.locator('.block').first().waitFor(); const day = await org.locator('.block').first().evaluate(b => b.closest('.cal-body') && [...document.querySelectorAll('.cal-col')].indexOf(b.parentElement));
+  await org.getByLabel('Date', { exact: true }).fill(await org.evaluate(async () => { const p = await (await import('/js/db.js')).getOwnPoll(location.hash.split('/')[2]); return new Date(Math.min(...p.slots.map(s => s.start))).toISOString().slice(0, 10); }));
+  await org.getByLabel('Start', { exact: true }).fill('09:30'); await org.getByLabel('End', { exact: true }).fill('10:30'); await org.getByRole('button', { name: 'Add time' }).click();
+  const [a, b] = await org.locator('.cal-col').nth(day).locator('.block').evaluateAll(l => l.map(x => x.getBoundingClientRect().toJSON()).sort((x, y) => x.top - y.top)); assert.ok(a.right <= b.left && b.top < a.bottom);
+  assert.equal(new Set(await org.locator('.cal-col').evaluateAll(l => l.map(x => Math.round(x.getBoundingClientRect().width)))).size, 1);
+  if (shots) { await org.locator('.cal').screenshot({ path: `${shots}/2b-overlap.png` }); }
+  await org.getByRole('link', { name: 'Cancel' }).click(); await org.getByLabel('Link to share').waitFor();
 });
 test('duplicate opens the editor straight away and shares nothing with the original', async () => {
   await org.getByRole('link', { name: 'Duplicate' }).click(); await org.getByRole('heading', { name: 'Duplicate poll' }).waitFor();
@@ -138,6 +174,44 @@ test('calendar days are equally wide, and a phone shows three at a time', async 
   await p.getByRole('button', { name: 'Earlier days' }).click(); await p.getByText('Days 1 to 3 of 5').waitFor();
   await p.locator('.week').evaluate(e => e.scrollBy({ left: 110 })); await p.getByText('Days 2 to 4 of 5').waitFor(); // What a swipe does.
   await p.setViewportSize({ width: 1200, height: 900 }); await p.locator('.week-nav').waitFor({ state: 'hidden' });
+});
+test('email and Microsoft accounts work after the address is confirmed', async () => {
+  const auth = 'http://127.0.0.1:9099', headers = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
+  // Asks for the confirmation link as the mail script does. "plain" takes the link from the email that Firebase sent.
+  const linkCode = async (address, kind, plain) => {
+    if (plain) return (await (await fetch(`${auth}/emulator/v1/projects/gatherslot/oobCodes`)).json()).oobCodes.filter(x => x.email === address && x.requestType === kind).at(-1).oobCode;
+    const accounts = `${auth}/identitytoolkit.googleapis.com/v1/projects/gatherslot/accounts`, post = async (path, body) => (await fetch(accounts + path, { method: 'POST', headers, body: JSON.stringify(body) })).json();
+    const uid = (await post(':lookup', { email: [address] })).users[0].localId, url = `http://127.0.0.1:8080/v1/projects/gatherslot/databases/(default)/documents/queue/verify_${uid}`;
+    assert.equal((await fetch(url, { headers })).status, 200); await fetch(url, { method: 'DELETE', headers });
+    return new URL((await post(':sendOobCode', { requestType: kind, email: address, returnOobLink: true })).oobLink).searchParams.get('oobCode');
+  };
+  const openLink = async (address, plain) => {
+    const q = await p.context().newPage(); await q.goto(`${base}?emulator=may&mode=verifyEmail&oobCode=${await linkCode(address, 'VERIFY_EMAIL', plain)}&apiKey=x`);
+    await q.getByRole('button', { name: 'Confirm my address' }).click(); await q.getByRole('heading', { name: 'My polls' }).waitFor(); assert.doesNotMatch(q.url(), /oobCode/); await q.close();
+  };
+  const p = await page({ width: 390, height: 844 }); await p.goto(`${base}?emulator=may`); await p.getByRole('link', { name: 'Sign in', exact: true }).click(); await p.getByRole('heading', { name: 'Sign in to manage polls' }).waitFor(); await shot(p, '8-signin');
+  await p.getByRole('button', { name: 'Sign in with email' }).click(); await p.getByRole('button', { name: 'Set up an account' }).click();
+  await p.getByLabel('Email address').fill('lee@example.com'); await p.getByLabel('Password').fill('some plain words'); await shot(p, '8b-new-account'); await p.getByRole('button', { name: 'Set up account' }).click();
+  await p.getByRole('heading', { name: 'Confirm your email address' }).waitFor(); await shot(p, '8c-confirm'); await p.getByRole('button', { name: 'I have opened the link' }).click(); await p.getByText('Not confirmed yet').waitFor();
+  await p.getByRole('button', { name: 'Send it again' }).click(); await p.getByText('Sent again, this time by Google Firebase').waitFor(); await openLink('lee@example.com', true); await p.getByRole('button', { name: 'I have opened the link' }).click();
+  await p.getByRole('link', { name: 'New poll' }).click(); await p.getByLabel('Title').fill('By email'); await p.getByLabel('Date', { exact: true }).fill('2027-07-05'); await p.getByRole('button', { name: 'Add time' }).click();
+  await p.getByRole('button', { name: 'Save and get link' }).click(); await p.getByLabel('Link to share').waitFor();
+  // Wrong password, then a new one by email.
+  await p.getByRole('button', { name: 'Sign out' }).click(); await p.getByRole('button', { name: 'Sign in with email' }).click(); await p.getByLabel('Email address').fill('lee@example.com');
+  await p.getByLabel('Password').fill('wrong'); await p.getByRole('button', { name: 'Sign in', exact: true }).click(); await p.getByText('do not match an account').waitFor();
+  await p.getByRole('button', { name: 'Forgot password' }).click(); await p.getByText('a link is on its way').waitFor(); const reset = `${base}?emulator=may&mode=resetPassword&oobCode=${await linkCode('lee@example.com', 'PASSWORD_RESET', true)}`;
+  const q = await p.context().newPage(); await q.setViewportSize({ width: 390, height: 844 }); await q.goto(reset); await q.getByText('lee@example.com').waitFor(); await shot(q, '8d-new-password');
+  await q.getByLabel('New password').fill('four other plain words'); await q.getByRole('button', { name: 'Save password' }).click(); await q.getByRole('link', { name: 'By email' }).waitFor(); assert.doesNotMatch(q.url(), /oobCode/);
+  await q.goto(reset); await q.getByText('expired or was already used').waitFor(); await q.goto(base + '?emulator=may'); await q.getByRole('button', { name: 'Sign out' }).click(); await q.getByRole('heading', { name: 'Sign in to set up a poll' }).waitFor(); await q.close(); await p.reload(); await p.getByRole('button', { name: 'Sign in with email' }).click(); await p.getByLabel('Email address').fill('lee@example.com');
+  await p.getByLabel('Password').fill('four other plain words'); await p.getByRole('button', { name: 'Sign in', exact: true }).click(); await p.getByRole('link', { name: 'By email' }).waitFor();
+  await p.getByRole('button', { name: 'Sign out' }).click(); await p.getByRole('button', { name: 'Sign in with Microsoft' }).click(); await p.getByRole('heading', { name: 'Confirm your email address' }).waitFor();
+  await openLink('may@example.com'); await p.getByRole('button', { name: 'I have opened the link' }).click(); await p.getByText('Nothing here yet').waitFor();
+  // It stays confirmed the next time.
+  await p.getByRole('button', { name: 'Sign out' }).click(); await p.getByRole('button', { name: 'Sign in with Microsoft' }).click(); await p.getByText('Nothing here yet').waitFor();
+  await p.getByRole('button', { name: 'Sign out' }).click(); await p.getByRole('heading', { name: 'Sign in to set up a poll' }).waitFor();
+  await p.goto(`${base}?emulator=gil`); await p.getByRole('button', { name: 'Sign in with GitHub' }).click(); await p.getByRole('heading', { name: 'Confirm your email address' }).waitFor();
+  await openLink('gil@example.com'); await p.getByRole('button', { name: 'I have opened the link' }).click(); await p.getByText('Nothing here yet').waitFor();
+  errors = errors.filter(e => !/400|invalid-credential|wrong-password/.test(e)); await p.close();
 });
 test('another organiser cannot open the results, and delete removes the poll', async () => {
   const eve = await page(); await eve.goto(`${base}?emulator=eve`); await eve.getByRole('button', { name: /Sign in with Google/ }).click(); await eve.getByText('Nothing here yet').waitFor();

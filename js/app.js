@@ -2,8 +2,9 @@ import { act, download, explain, h, toast } from './dom.js';
 import * as db from './db.js';
 import * as S from './slots.js';
 import { calendar } from './calendar.js';
+import { emailTable } from './emails.js';
 import { answerCalendar, board, icon } from './board.js';
-import { RETENTION_DAYS } from './config.js';
+import { RETENTION_DAYS, SIGN_IN } from './config.js';
 
 const main = document.getElementById('main'), top = document.getElementById('top'), foot = document.getElementById('foot');
 const COLOUR = '#2340a8';
@@ -32,11 +33,36 @@ function chrome(poll) {
   top.replaceChildren(
     poll?.logo ? h('img.logo', { src: poll.logo, alt: poll.organiser || 'Logo' }) : h('a.home', { href: '#/' }, 'GatherSlot'),
     poll ? '' : u ? h('nav', h('a', { href: '#/' }, 'My polls'), h('button.link', { onclick: act(async () => { await db.signOut(); go('#/'); }) }, 'Sign out'))
-      : h('nav', h('button.link', { onclick: signIn }, 'Sign in')));
+      : h('nav', h('a', { href: '#/signin' }, 'Sign in')));
   foot.replaceChildren(h('a', { href: '#/privacy' }, 'Privacy'), poll ? h('a', { href: '#/' }, 'Set up your own poll') : '');
 }
-const signIn = act(async () => { await db.signIn(); route(); });
-const googleButton = text => h('button.primary', { onclick: signIn }, text);
+
+/** Every way to sign in, with the email form folded away until it is wanted. */
+function signInBox() {
+  // An account that was made stays signed in even if its confirmation email failed, so the page moves on then too.
+  const enter = fn => act(async e => { try { await fn(e); } finally { if (db.user()) { if (location.hash === '#/signin') go('#/'); else route(); } } });
+  const box = h('div.signin'), email = h('input', { type: 'email', name: 'email', autocomplete: 'username', required: true });
+  const choices = () => box.replaceChildren(
+    SIGN_IN.google ? h('button.primary', { onclick: enter(() => db.signIn('google')) }, 'Sign in with Google') : '',
+    SIGN_IN.microsoft ? h('button', { onclick: enter(() => db.signIn('microsoft')) }, 'Sign in with Microsoft') : '',
+    SIGN_IN.github ? h('button', { onclick: enter(() => db.signIn('github')) }, 'Sign in with GitHub') : '',
+    SIGN_IN.email ? h('button', { onclick: () => { form(false); email.focus(); } }, 'Sign in with email') : '');
+  function form(isNew) {
+    const password = h('input', { type: 'password', name: 'password', autocomplete: isNew ? 'new-password' : 'current-password', required: true, minlength: isNew ? 10 : null });
+    const send = h('button.primary', isNew ? 'Set up account' : 'Sign in');
+    const submit = enter(() => (isNew ? db.newAccount : db.signInWithPassword)(email.value.trim(), password.value));
+    box.replaceChildren(h('form', { onsubmit: async e => { e.preventDefault(); send.disabled = true; await submit(); send.disabled = false; } },
+      field('Email address', email), field('Password', password, isNew ? 'At least 10 characters. A few unrelated words work well.' : null), send,
+      h('div.acts', h('button.link', { type: 'button', onclick: () => form(!isNew) }, isNew ? 'I already have an account' : 'Set up an account'),
+        !isNew && h('button.link', { type: 'button', onclick: act(async () => {
+          if (!email.value.trim() || !email.checkValidity()) { email.focus(); return toast('Fill in your email address first.'); }
+          await db.resetPassword(email.value.trim()); toast('If there is an account for that address, a link is on its way. Look in junk too.');
+        }) }, 'Forgot password'),
+        h('button.link', { type: 'button', onclick: choices }, 'Other ways to sign in'))));
+  }
+  choices();
+  return box;
+}
 
 // ---------------------------------------------------------------- Home
 
@@ -47,7 +73,7 @@ function landing() {
   show('', h('div.landing',
     h('div', h('h1', 'Find a time that suits the whole group'),
       h('p', 'Paint the possible times onto a calendar and send one link. People answer with a name, and no account.'),
-      googleButton('Sign in with Google to set up a poll'),
+      h('h2', 'Sign in to set up a poll'), signInBox(),
       h('p.quiet', 'No limit on respondents, no adverts and no paid tier. Only organisers sign in.')),
     h('div', board(demo, { a: 'y', b: 'm', d: 'n' }, { tz: S.localZone() }).el)));
 }
@@ -62,7 +88,7 @@ async function home() {
     return h('tr',
       h('td', h('a', { href: `#/m/${p.id}` }, p.title), h('small', TYPES[p.type][0])),
       h('td', `${S.fmtDay(s[0], tz)}${s.length > 1 ? ` to ${S.fmtDay(s.at(-1), tz)}` : ''}`),
-      h('td.num', count), h('td', p.finalIds.length ? 'Time chosen' : S.isOpen(p) ? 'Open' : 'Closed'),
+      h('td.num', count), h('td', S.isOpen(p) ? 'Open' : 'Closed', p.finalIds.length > 0 && h('small', 'Time chosen')),
       h('td.acts', h('button', { onclick: copy(linkFor(p.id)) }, 'Copy link'), h('a.btn', { href: `#/edit/${p.id}` }, 'Edit'), h('a.btn', { href: `#/copy/${p.id}` }, 'Duplicate')));
   };
   show('My polls', h('div.head', h('h1', 'My polls'), h('a.btn.primary', { href: '#/new' }, 'New poll')),
@@ -140,10 +166,10 @@ async function editor(mode, id) {
   const logoBox = h('span');
   const drawLogo = () => logoBox.replaceChildren(...(logo ? [h('img.logo', { src: logo, alt: 'Current logo' }), h('button.link', { type: 'button', onclick: () => { logo = ''; drawLogo(); dirty(); } }, 'Remove logo')] : []));
   const pickLogo = act(async e => { const f = e.target.files[0]; if (f) { logo = await shrink(f); drawLogo(); } });
-  const toInput = ms => new Date(S.toWall(ms, tz)).toISOString().slice(0, 16);
   const zoneSelect = h('select', { name: 'timezone', onchange: e => { tz = e.target.value; cal.redraw(); } },
     [...new Set([tz, S.localZone(), 'UTC', ...Intl.supportedValuesOf('timeZone')])].map(z => h('option', { value: z, selected: z === tz }, nice(z))));
 
+  const emails = emailTable(settings.invitees.map(i => i.email), dirty);
   const form = h('form', { oninput: dirty, onsubmit: e => e.preventDefault() },
     h('fieldset.types', h('legend', 'Type'), Object.entries(TYPES).map(([k, [name, what]]) => h('label',
       h('input', { type: 'radio', name: 'type', value: k, checked: poll.type === k, disabled: mode === 'edit' && poll.type !== k, onchange: () => { poll.type = k; drawSlots(); } }), h('span', h('b', name), h('small', what))))),
@@ -159,13 +185,13 @@ async function editor(mode, id) {
     field('Place or meeting link', h('input', { name: 'location', value: poll.location, maxlength: 500 }), 'A room, address, or a Meet, Zoom, Teams or Webex link'),
     field('Organiser name', h('input', { name: 'organiser', value: poll.organiser ?? db.user().displayName ?? '', maxlength: 100 }), 'Shown to everyone with the link'),
     h('h2', 'Responses'),
-    field('Deadline', h('input', { type: 'datetime-local', name: 'deadline', value: poll.deadline ? toInput(poll.deadline) : '' }), 'In the poll’s time zone. Leave empty for no deadline.'),
+    field('Closing date', h('input', { type: 'datetime-local', name: 'deadline', value: poll.deadline ? S.toField(poll.deadline, tz) : '' }), 'The poll stops taking answers then. It is in the poll’s time zone and can stay empty.'),
     check('Let respondents see each other’s names and answers', poll.showResponses, 'showResponses'),
     check('Allow comments', poll.comments, 'comments'),
     h('h2', 'Email'),
-    check(`Email me at ${db.user().email} about new and changed responses, and when the deadline passes`, settings.notify, 'notify'),
-    field('Invite by email', h('textarea', { name: 'invitees', rows: 3, value: settings.invitees.map(i => i.email).join('\n') }), 'Optional. One address per line. Invitations are sent from the results page, which also shows who has not answered. Respondents never see this list.'),
-    check('Remind invited people who have not answered, one to two days before the deadline', settings.reminders, 'reminders'),
+    check(`Email me at ${db.user().email} about new and changed responses, and when the closing date passes`, settings.notify, 'notify'),
+    h('div.field', h('span', 'Invite by email'), h('small', 'Optional. Press Enter for the next row, or paste a whole list. Invitations go out as soon as you save. People who were already invited do not get a second one. The results page shows who has not answered. Respondents never see this list.'), emails.el),
+    check('Remind invited people who have not answered, one to two days before the closing date', settings.reminders, 'reminders'),
     h('details', h('summary', 'Logo, colour and Zapier'),
       field('Colour', h('input', { type: 'color', name: 'colour', value: poll.colour })),
       field('Logo', h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', onchange: pickLogo })), logoBox,
@@ -178,8 +204,10 @@ async function editor(mode, id) {
     if (!poll.slots.length) { cal.el.scrollIntoView({ block: 'center' }); return toast('Add at least one time.'); }
     if (poll.slots.length > 1000) return toast('A poll can hold up to 1 000 times.');
     if (f.webhook && !f.webhook.startsWith('https://hooks.zapier.com/')) return toast('The Zapier address must start with https://hooks.zapier.com/');
-    const invitees = S.parseInvitees(f.invitees, settings.invitees);
-    const deadline = !f.deadline ? null : source?.deadline && tz === source.timezone && f.deadline === toInput(source.deadline) ? source.deadline : S.fromWall(Date.parse(`${f.deadline}Z`), tz);
+    const { list, wrong } = emails.read();
+    if (wrong) { wrong.focus(); return toast(`“${wrong.value.trim()}” is not a complete email address.`); }
+    const invitees = S.parseInvitees(list.join('\n'), settings.invitees);
+    const deadline = !f.deadline ? null : source?.deadline && tz === source.timezone && f.deadline === S.toField(source.deadline, tz) ? source.deadline : S.fromField(f.deadline, tz);
     const slots = S.reconcileIds(original, poll.slots.map(toReal)).map(s => ({
       id: s.id, start: s.start, end: s.end, allDay: !!s.allDay,
       label: poll.type === 'signup' ? (s.label ?? '').trim() : '', places: poll.type === 'booking' ? 1 : poll.type === 'signup' ? s.places ?? null : null,
@@ -195,7 +223,15 @@ async function editor(mode, id) {
     };
     if (mode === 'edit') data.createdAt = source.createdAt;
     const saved = await db.savePoll(mode === 'edit' ? id : null, data, { notify: !!f.notify, reminders: !!f.reminders, webhook: f.webhook, invitees });
-    leaveCheck = null; toast('Saved.'); go(`#/m/${saved}`);
+    leaveCheck = null;
+    // New addresses are invited straight away. People who already had an invitation do not get a second one.
+    const added = invitees.some(i => mode !== 'edit' || !settings.invitees.some(o => o.token === i.token));
+    let text = 'Saved.';
+    if (added && !data.closed && !(deadline && deadline <= Date.now())) {
+      try { await db.requestMail(saved, 'invite'); text = 'Saved. Invitations go out within a minute or two.'; }
+      catch (e) { console.error(e); text = 'Saved, but the invitations could not be sent. Use “Send invitations” below.'; }
+    }
+    toast(text); go(`#/m/${saved}`);
   }
   drawLogo(); drawSlots();
   show(mode === 'edit' ? 'Edit' : 'New poll', h('h1', { edit: 'Edit poll', copy: 'Duplicate poll', new: 'New poll' }[mode]), form);
@@ -261,31 +297,51 @@ async function manage(id) {
     download(`${file}.xlsx`, blob, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   });
   const chosen = new Set(poll.finalIds);
+
+  // Opening and closing, now or on a date. Choosing a time never changes this.
+  function status() {
+    const open = S.isOpen(poll), date = h('input', { type: 'datetime-local', name: 'closes', value: poll.deadline && (open || poll.deadline > Date.now()) ? S.toField(poll.deadline, tz) : '' });
+    const until = (done, needed) => act(async () => {
+      if (date.validity.badInput || (needed && !date.value)) { date.focus(); return toast('Fill in the date and the time.'); }
+      const deadline = date.value ? S.fromField(date.value, tz) : null;
+      if (deadline && deadline <= Date.now()) { date.focus(); return toast('Choose a moment that has not passed yet.'); }
+      await db.openUntil(poll, settings, deadline); toast(done); await redo();
+    });
+    const now = open ? (poll.deadline ? `Closes ${S.fmtMoment(poll.deadline, tz)}` : 'No closing date')
+      : !poll.closed ? `Closed on ${S.fmtMoment(poll.deadline, tz)}` : 'You closed it. New answers and changes are refused.';
+    return h(open ? 'section.status.is-open' : 'section.status', { 'aria-label': 'Open or closed' },
+      h('div.status-now', h('div', h('b', open ? 'Open for answers' : 'Closed'), h('small', now)),
+        open ? h('button', { onclick: act(async () => { await db.closeNow(id); toast('Closed.'); await redo(); }) }, 'Close now') : h('button.primary', { onclick: until('Open again.') }, 'Open again')),
+      h('div.status-date', h('label.inline', open ? 'Close on' : 'Close again on (optional)', date),
+        open && h('button', { onclick: until('Closing date saved.', true) }, 'Save date'),
+        open && poll.deadline && h('button.link', { onclick: act(async () => { await db.openUntil(poll, settings, null); toast('Closing date removed.'); await redo(); }) }, 'Remove date')));
+  }
   const mail = (kind, text) => act(async () => { await db.requestMail(id, kind); toast(text); });
 
   show(poll.title,
     h('p.crumb', h('a', { href: '#/' }, 'My polls')),
     h('div.head', h('h1', poll.title), h('div.acts', h('a.btn', { href: `#/edit/${id}` }, 'Edit times and details'), h('a.btn', { href: `#/copy/${id}` }, 'Duplicate'))),
-    h('p', `${TYPES[poll.type][0]}. ${S.isOpen(poll) ? 'Open for responses' : 'Closed'}${poll.deadline ? `, deadline ${S.fmtMoment(poll.deadline, tz)}` : ''}. ${poll.showResponses ? 'Respondents can see each other’s answers.' : 'Only you can see the answers.'} Times are in ${nice(tz)}.`),
+    h('p', `${TYPES[poll.type][0]}. ${poll.showResponses ? 'Respondents can see each other’s answers.' : 'Only you can see the answers.'} Times are in ${nice(tz)}.`),
     h('div.share', h('input', { value: url, readonly: true, 'aria-label': 'Link to share', onfocus: e => e.target.select() }), h('button.primary', { onclick: copy(url) }, 'Copy link'), h('a.btn', { href: url, target: '_blank' }, 'Open')),
     h('div.acts',
-      h('button', { onclick: patch({ showResponses: !poll.showResponses }, poll.showResponses ? 'Answers are now hidden.' : 'Answers are now visible to respondents.') }, poll.showResponses ? 'Hide answers from respondents' : 'Show answers to respondents'),
-      S.isOpen(poll) ? h('button', { onclick: patch({ closed: true }, 'Closed.') }, 'Close poll')
-        : h('button', { onclick: patch({ closed: false, ...(poll.deadline && poll.deadline < Date.now() ? { deadline: null, remindAt: 0 } : {}) }, 'Open again.') }, poll.deadline && poll.deadline < Date.now() ? 'Reopen without deadline' : 'Reopen poll')),
+      h('button', { onclick: patch({ showResponses: !poll.showResponses }, poll.showResponses ? 'Answers are now hidden.' : 'Answers are now visible to respondents.') }, poll.showResponses ? 'Hide answers from respondents' : 'Show answers to respondents')),
+    status(),
     h('div.head', h('h2', responses.length === 1 ? '1 response' : `${responses.length} responses`), h('div.acts',
       h('button', { onclick: () => editPerson(null) }, 'Add a person'),
       h('button', { disabled: !responses.length, onclick: () => download(`${file}.csv`, S.toCsv(S.resultRows(poll, responses, tz)), 'text/csv;charset=utf-8') }, 'Download CSV'),
       h('button', { disabled: !responses.length, onclick: exportXlsx }, 'Download Excel'), h('button', { onclick: act(redo) }, 'Refresh'))),
     responses.length ? table : h('p', 'No responses yet. Share the link to start collecting them.'),
-    isPoll && [h('h2', 'Choose the time'), h('p.quiet', 'Ordered from best to worst. The chosen time appears on the shared page with calendar buttons.'),
+    isPoll && h('details.announce', { open: poll.finalIds.length > 0 }, h('summary', 'Announce a time (optional)'),
+      h('p.quiet', 'Ordered from best to worst. A chosen time appears on the shared page with calendar buttons. The poll stays open or closed as it is.'),
       h('ul.choose', best.map(({ slot, y, m, n }) => h('li', h('label.check', h('input', { type: 'checkbox', checked: chosen.has(slot.id), onchange: e => (e.target.checked ? chosen.add(slot.id) : chosen.delete(slot.id)) }), h('span', S.fmtSlot(slot, tz))), h('small', `${y} yes, ${m} if need be, ${n} no`)))),
-      h('div.acts', h('button.primary', { onclick: act(async () => { await db.patchPoll(id, { finalIds: [...chosen], closed: chosen.size > 0 }); toast(chosen.size ? 'Time chosen and poll closed.' : 'Choice cleared and poll reopened.'); await redo(); }) }, 'Save choice'),
-        poll.finalIds.length > 0 && settings.invitees.length > 0 && h('button', { onclick: mail('final', 'The chosen time will be emailed within about five minutes.') }, 'Email the choice to invited people'),
-        poll.finalIds.length > 0 && h('button', { onclick: () => download(`${file}.ics`, S.toIcs(poll, slots.filter(s => poll.finalIds.includes(s.id)), url), 'text/calendar') }, 'Calendar file'))],
+      h('div.acts', h('button.primary', { onclick: act(async () => { await db.patchPoll(id, { finalIds: [...chosen] }); toast(chosen.size ? 'The chosen time is on the shared page.' : 'Choice cleared.'); await redo(); }) }, 'Save choice'),
+        poll.finalIds.length > 0 && settings.invitees.length > 0 && h('button', { onclick: mail('final', 'The chosen time will be emailed within a minute or two.') }, 'Email the choice to invited people'),
+        poll.finalIds.length > 0 && h('button', { onclick: () => download(`${file}.ics`, S.toIcs(poll, slots.filter(s => poll.finalIds.includes(s.id)), url), 'text/calendar') }, 'Calendar file'))),
     settings.invitees.length > 0 && [h('div.head', h('h2', `Invited: ${settings.invitees.length - waiting.length} of ${settings.invitees.length} answered`), h('div.acts',
-      h('button', { onclick: mail('invite', 'Invitations will go out within about five minutes.') }, 'Send invitations'),
-      h('button', { disabled: !waiting.length, onclick: mail('reminder', 'Reminders will go out within about five minutes.') }, 'Remind those waiting'))),
-      h('ul.slots', settings.invitees.map(i => h('li', h('span', i.email), h('small', answered.has(i.token) ? 'Answered' : sent[i.token] ? `Invited ${S.fmtMoment(sent[i.token], tz)}` : 'Not invited yet'), h('button.link', { onclick: copy(linkFor(id, i.token), 'Personal link copied.') }, 'Copy personal link'))))],
+      settings.invitees.some(i => !sent[i.token]) && h('button', { onclick: mail('invite', 'Invitations will go out within a minute or two.') }, 'Send invitations'),
+      h('button', { disabled: !waiting.length, onclick: mail('reminder', 'Reminders will go out within a minute or two.') }, 'Remind those waiting'))),
+      settings.invitees.some(i => !sent[i.token]) && h('p.quiet', 'Invitations go out by themselves after saving. Use the button only if an address still says “Not sent yet” after a few minutes.'),
+      h('ul.slots', settings.invitees.map(i => h('li', h('span', i.email), h('small', answered.has(i.token) ? 'Answered' : sent[i.token] ? `Invited ${S.fmtMoment(sent[i.token], tz)}` : 'Not sent yet'), h('button.link', { onclick: copy(linkFor(id, i.token), 'Personal link copied.') }, 'Copy personal link'))))],
     h('p.danger', h('button.link', { onclick: act(async () => { if (confirm(`Delete “${poll.title}” and all its responses? This cannot be undone.`)) { await db.deletePoll(id); toast('Deleted.'); go('#/'); } }) }, 'Delete this poll'),
       ` Otherwise it is deleted ${RETENTION_DAYS} days after its last date.`));
 }
@@ -361,7 +417,7 @@ async function respond(id, token = '') {
     h('h1', poll.title), poll.organiser && h('p.quiet', `Organised by ${poll.organiser}`),
     poll.description && h('p.desc', poll.description),
     poll.location && h('p', 'Place: ', /^https?:\/\/\S+$/.test(poll.location) ? h('a', { href: poll.location, target: '_blank', rel: 'noopener noreferrer' }, poll.location) : poll.location),
-    finals, !open && !poll.finalIds.length && h('p.note', 'This poll is closed and no longer takes answers.'),
+    finals, !open && h('p.note', 'This poll is closed and no longer takes answers.'),
     zone,
     open && poll.type !== 'poll' && h('p.lead', poll.type === 'signup' ? 'Choose every session you want to join.' : 'Choose the time you want to book.'),
     b.el,
@@ -376,17 +432,56 @@ async function respond(id, token = '') {
 // ---------------------------------------------------------------- Other pages and routing
 
 const missing = (text = 'This poll was not found, or it belongs to a different account.') => show('Not found', h('h1', 'Nothing here'), h('p', text));
-const needSignIn = () => show('Sign in', h('h1', 'Sign in to manage polls'), h('p', 'Organisers sign in with Google. Answering a poll never needs an account.'), googleButton('Sign in with Google'));
+const needSignIn = () => show('Sign in', h('h1', 'Sign in to manage polls'), h('p', 'Answering a poll never needs an account.'), signInBox());
+const signInPage = () => (db.user() ? go('#/') : needSignIn());
+function confirmPage() {
+  const address = db.user().email, out = h('button.link', { onclick: act(async () => { await db.signOut(); route(); }) }, 'Use another account');
+  if (!address) return show('Confirm', h('h1', 'No email address'), h('p', 'This account did not share an email address, which GatherSlot needs for organisers.'), out);
+  show('Confirm your address', h('h1', 'Confirm your email address'),
+    h('p', 'A link was sent to ', h('b', address), '. Open it, then come back here. The email can take a minute or two and may land in junk.'),
+    h('p.quiet', 'Invitations carry your address, so GatherSlot checks once that it is yours.'),
+    h('div.acts', h('button.primary', { onclick: act(async () => { if (await db.checkConfirmed()) route(); else toast('Not confirmed yet. Open the link in the email first.'); }) }, 'I have opened the link'),
+      h('button', { onclick: act(async () => { await db.sendConfirmation(true); toast('Sent again, this time by Google Firebase. It looks plainer.'); }) }, 'Send it again'), out));
+}
 const privacy = () => show('Privacy', h('div.prose', h('h1', 'Privacy'),
   h('p', 'GatherSlot is a personal, non-commercial project. It has no adverts, analytics or tracking.'),
   h('h2', 'If you answer a poll'),
   h('p', 'The site stores your name, answers and optional comment. The organiser can see them. Other respondents can see them only if the organiser allows it, and the page says so before you send. A random identifier in your browser lets you change your answer later.'),
   h('h2', 'If you organise a poll'),
-  h('p', 'The site stores your Google account identifier, your email address and the poll. Your email address and your list of invited people are not visible to respondents. Invited people see your address when an invitation is sent.'),
+  h('p', 'The site stores an account identifier, your email address, your name if Google, Microsoft or GitHub shares it, and the poll. If you use a password, Google Firebase keeps it in scrambled form, and the organiser of this site cannot see it. With Google, Microsoft or GitHub, your password never reaches this site. Your email address and your list of invited people are not visible to respondents. Invited people see your address when an invitation is sent.'),
   h('h2', 'Links'), h('p', 'Every poll has a long random link and is not listed anywhere. Anyone who receives the link can open the poll.'),
   h('h2', 'Storage and deletion'), h('p', `Data is stored in Google Firebase. The organiser can delete a poll or a single response at any time. Polls are otherwise deleted about ${RETENTION_DAYS} days after their last date or deadline.`)));
 
 let current = location.hash;
+// ---------------------------------------------------------------- Links in account emails
+
+const query = new URLSearchParams(location.search);
+let action = query.has('mode') && query.has('oobCode') ? { mode: query.get('mode'), code: query.get('oobCode') } : null;
+/** Takes the one-time code out of the address, so it never ends up in a shared link. */
+function endAction() {
+  action = null;
+  for (const k of ['mode', 'oobCode', 'apiKey', 'lang', 'continueUrl']) query.delete(k);
+  history.replaceState(null, '', location.pathname + (query.size ? `?${query}` : '') + location.hash);
+}
+async function actionPage() {
+  const { mode, code } = action;
+  if (mode === 'resetPassword') {
+    const address = await db.resetAddress(code);
+    const password = h('input', { type: 'password', autocomplete: 'new-password', required: true, minlength: 10 }), send = h('button.primary', 'Save password');
+    const submit = act(async () => { await db.setPassword(code, password.value); await db.signInWithPassword(address, password.value); endAction(); toast('Your password was changed.'); go('#/'); });
+    return show('New password', h('h1', 'Choose a new password'), h('p', 'For ', h('b', address)),
+      h('div.signin', h('form', { onsubmit: async e => { e.preventDefault(); send.disabled = true; await submit(); send.disabled = false; } },
+        h('input', { type: 'email', autocomplete: 'username', value: address, hidden: true }), field('New password', password, 'At least 10 characters. A few unrelated words work well.'), send)));
+  }
+  // A click is needed, because mail filters open links by themselves and would use up the code.
+  show('Confirm your address', h('h1', 'Confirm your email address'), h('p', 'One click and your address is confirmed.'),
+    h('button.primary', { onclick: act(async () => {
+      await db.applyCode(code); endAction();
+      if (db.user() && await db.checkConfirmed()) { toast('Your address is confirmed.'); return go('#/'); }
+      show('Address confirmed', h('h1', 'Your address is confirmed'), h('p', 'Go back to the page where you set up your account, or sign in here.'), signInBox());
+    }) }, 'Confirm my address'));
+}
+
 async function route() {
   if (leaveCheck && location.hash !== current && !leaveCheck()) { history.replaceState(null, '', current || '#/'); return; }
   leaveCheck = null; current = location.hash;
@@ -394,7 +489,10 @@ async function route() {
   main.replaceChildren(h('p.quiet', 'Loading…'));
   try {
     if (page !== 'p') { await db.authReady(); chrome(); }
-    await ({ '': home, new: () => editor('new'), edit: () => editor('edit', id), copy: () => editor('copy', id), m: () => manage(id), p: () => respond(id, token), privacy }[page] ?? missing)();
+    if (action && page) endAction();
+    if (action) await actionPage();
+    else if (page !== 'p' && page !== 'privacy' && db.user() && !db.confirmed() && !await db.checkConfirmed()) confirmPage();
+    else await ({ '': home, signin: signInPage, new: () => editor('new'), edit: () => editor('edit', id), copy: () => editor('copy', id), m: () => manage(id), p: () => respond(id, token), privacy }[page] ?? missing)();
   } catch (e) { console.error(e); show('Problem', h('h1', 'That did not load'), h('p', explain(e)), h('button', { onclick: route }, 'Try again')); }
   scrollTo(0, 0);
 }

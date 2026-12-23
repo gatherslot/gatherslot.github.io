@@ -1,5 +1,5 @@
 import { h } from './dom.js';
-import { DAY, fmtClock, fmtTime, newId, shiftDays, slotKey, toWall } from './slots.js';
+import { DAY, fmtClock, fmtTime, newId, shiftDays, slotKey, toWall, weekLayout } from './slots.js';
 
 const HOUR_PX = 44, STEP = 15;
 // Slots are in wall time (see slots.js), so a day is a number: its midnight.
@@ -89,7 +89,7 @@ export function calendar(slots, getZone, onchange) {
     root.querySelector(`[data-id="${s.id}"]`)?.focus();
   }
 
-  function block(s) {
+  function block({ slot: s, lane, lanes }) {
     const a = minutes(s.start);
     const el = h('div.block', {
       'data-id': s.id, tabindex: 0, role: 'group',
@@ -98,11 +98,16 @@ export function calendar(slots, getZone, onchange) {
     }, h('span', fmtClock(s.start, tz), '–', fmtClock(s.end, tz)),
     h('button.x', { type: 'button', 'aria-label': `Remove ${fmtTime(s, tz)}`, onclick: () => remove(s) }, '×'), h('i.grip'));
     place(el, a, Math.min(1440, a + (s.end - s.start) / 60000));
+    // Times that overlap sit side by side.
+    el.style.left = `calc(${(lane / lanes) * 100}% + 2px)`; el.style.width = `calc(${100 / lanes}% - 4px)`;
     return el;
   }
 
   function draw() {
-    const top = scroller.scrollTop, ds = days(), today = midnight(now());
+    const top = scroller.scrollTop, side = scroller.scrollLeft, ds = days(), today = midnight(now());
+    const layout = new Map(weekLayout(slots, tz).weeks.flat().map(d => [d.date, d.timed])), here = ds.flatMap(d => layout.get(d) ?? []);
+    // All days get wider together when times overlap, so that they stay equal.
+    scroller.style.setProperty('--day', `${Math.max(92, 66 * Math.max(1, ...here.map(t => t.lanes)))}px`);
     const label = `${name(ds[0], { day: 'numeric', month: 'short' })} to ${name(ds[6], { day: 'numeric', month: 'short', year: 'numeric' })}`;
     const go = n => () => { week = n ? week + n * DAY : monday(now()); draw(); };
     scroller.replaceChildren(
@@ -125,7 +130,7 @@ export function calendar(slots, getZone, onchange) {
               const m = Math.min(1410, Math.floor((e.clientY - col.getBoundingClientRect().top) / HOUR_PX * 2) * 30);
               add({ start: at(d, m), end: at(d, m + duration) }); commit();
             },
-          }, slots.filter(s => !s.allDay && midnight(s.start) === d).map(block));
+          }, (layout.get(d) ?? []).filter(t => midnight(t.slot.start) === d).map(block));
           return col;
         })));
     root.replaceChildren(
@@ -138,7 +143,7 @@ export function calendar(slots, getZone, onchange) {
           [15, 30, 45, 60, 90, 120, 180, 240].map(m => h('option', { value: String(m), selected: m === duration }, m < 60 ? `${m} min` : `${m / 60} h`)))),
         h('button', { type: 'button', onclick: copyWeek }, 'Copy week to next')),
       scroller);
-    scroller.scrollTop = top;
+    scroller.scrollTop = top; scroller.scrollLeft = side;
   }
   draw();
   // The calendar opens on working hours, or on the first slot if that is earlier.

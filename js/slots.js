@@ -53,6 +53,10 @@ export function weeksToFuture(slots, now = Date.now()) {
   return first >= now ? 0 : Math.ceil((now - first) / (7 * DAY));
 }
 
+/** The value of a date and time field, in the given zone, and back. */
+export const toField = (ms, tz) => new Date(toWall(ms, tz)).toISOString().slice(0, 16);
+export const fromField = (value, tz) => fromWall(Date.parse(`${value}Z`), tz);
+
 /** Same schedule as Doodle: 48 h before, 36 h for short polls, none under two days. */
 export function reminderTime(deadline, now = Date.now()) {
   if (!deadline) return 0;
@@ -191,8 +195,10 @@ export function googleCalendarUrl(poll, s, url) {
   });
 }
 
+const EMAIL = /[^\s,;<>"'()@]+@[^\s,;<>"'()@]+\.[^\s,;<>"'()@.]+/g;
+export const findEmails = text => [...new Set(text.toLowerCase().match(EMAIL) ?? [])];
+export const isEmail = text => new RegExp(`^${EMAIL.source}$`).test(text);
 export function parseInvitees(text, existing = []) {
   const known = new Map(existing.map(i => [i.email, i]));
-  const emails = [...new Set((text.toLowerCase().match(/[^\s,;<>"']+@[^\s,;<>"']+\.[^\s,;<>"']+/g) ?? []))];
-  return emails.map(email => known.get(email) ?? { email, token: newId(12) });
+  return findEmails(text).map(email => known.get(email) ?? { email, token: newId(12) });
 }

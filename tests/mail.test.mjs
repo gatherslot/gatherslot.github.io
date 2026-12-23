@@ -10,7 +10,7 @@ const ctx = vm.createContext({
   MailApp: { getRemainingDailyQuota: () => quota, sendEmail: (to, subject, body, o) => { quota--; mails.push({ to, subject, body, ...o }); } },
   LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
   ScriptApp: { getOAuthToken: () => 'owner', getProjectTriggers: () => triggers.slice(), deleteTrigger: t => triggers.splice(triggers.indexOf(t), 1), newTrigger: name => ({ timeBased: () => ({ everyMinutes: n => ({ create: () => triggers.push(name + n) }) }) }) },
-  Utilities: { formatDate: (d, timeZone, f) => new Intl.DateTimeFormat('en-GB', { timeZone, ...(f === 'HH:mm' ? {} : { day: 'numeric', month: 'short', year: 'numeric' }), ...(f.includes('HH') ? { hour: '2-digit', minute: '2-digit' } : {}) }).format(d) },
+  Utilities: { base64Decode: s => Buffer.from(s, 'base64'), newBlob: (data, type, name) => ({ data, type, name }), formatDate: (d, timeZone, f) => new Intl.DateTimeFormat('en-GB', { timeZone, ...(f === 'HH:mm' ? {} : { day: 'numeric', month: 'short', year: 'numeric' }), ...(f.includes('HH') ? { hour: '2-digit', minute: '2-digit' } : {}) }).format(d) },
   UrlFetchApp: { fetch(url, o) {
     if (url.startsWith('https://hooks.')) { hooks.push({ url, ...JSON.parse(o.payload) }); return {}; }
     const args = ['-s', '--noproxy', '*', '-X', o.method.toUpperCase(), '-w', '\n%{http_code}', '-H', 'Content-Type: application/json'];
@@ -22,6 +22,7 @@ const ctx = vm.createContext({
 });
 vm.runInContext(readFileSync('apps-script/Code.gs', 'utf8'), ctx);
 ctx.BASE = 'http://127.0.0.1:8080/v1/projects/demo-mail/databases/(default)/documents';
+ctx.ACCOUNTS = 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/demo-mail/accounts';
 const now = Date.now(), H = 3600e3;
 const poll = x => ({ ownerUid: 'ann', type: 'poll', title: 'Lunch https://evil.example/x', organiser: 'Ann', slots: [{ id: 's1', start: now + 90 * H, end: now + 91 * H, allDay: false }], finalIds: [], closed: false, deadline: now + 40 * H, timezone: 'Europe/London', remindAt: 0, deadlineMailAt: 0, expireAt: now + 900 * H, ...x });
 const set = (id, p, s) => { ctx.write(`polls/${id}`, poll(p)); ctx.write(`polls/${id}/private/settings`, { email: 'ann@example.com', notify: true, reminders: true, webhook: '', invitees: [{ email: 'b@x.org', token: 'tb' }, { email: 'c@x.org', token: 'tc' }], ...s }); };
@@ -37,8 +38,12 @@ test('responses are combined into one notification and the queue is emptied', ()
   assert.deepEqual(run(), []);
 });
 test('invitations go once per person, and reminders only to those still waiting', () => {
-  queue('p1', 'invite', 'ann'); assert.deepEqual(run(), ['b@x.org', 'c@x.org']);
+  queue('p1', 'invite', 'ann'); mails.length = 0; ctx.sendWaiting(); assert.deepEqual(mails.map(m => m.to), ['b@x.org', 'c@x.org']); const first = mails.slice();
+  assert.deepEqual(run(), []); mails.push(...first);
   assert.ok(mails[0].body.includes('https://gatherslot.github.io/#/p/p1/tb')); assert.equal(mails[0].replyTo, 'ann@example.com');
+  // The designed version says the same, shows no bare link, and carries the wordmark with it.
+  const m = mails[0]; assert.match(m.htmlBody, /<a href="https:\/\/gatherslot\.github\.io\/#\/p\/p1\/tb"[^>]*>Choose your times</); assert.match(m.htmlBody, /src="cid:wordmark"/);
+  assert.equal(m.inlineImages.wordmark.data.subarray(1, 4).toString(), 'PNG'); assert.doesNotMatch(m.htmlBody.replace(/<[^>]*>/g, ' '), /https?:/);
   queue('p1', 'invite', 'ann'); assert.deepEqual(run(), []);
   ctx.write('polls/p1', { remindAt: now - 1 }); assert.deepEqual(run(), ['c@x.org']); assert.deepEqual(run(), []);
   assert.equal(ctx.read('polls/p1').data.remindAt, 0); assert.equal(ctx.read('polls/p1').data.organiser, 'Ann');
@@ -58,14 +63,26 @@ test('large lists have no cap of their own and continue when Google allows more'
   queue('p2', 'final', 'bulk'); assert.equal(run().length, 70);
   quota = 1; queue('p1', 'response', 'Bo'); assert.deepEqual(run(), ['ann@example.com']); // Notifications go first.
 });
+test('names and titles cannot add code or links to an email', () => {
+  set('p4', { ownerUid: 'eve', title: '<b>Hi</b> https://evil.example', organiser: '<img src=x>' }); quota = 100; queue('p4', 'invite', 'eve'); run();
+  const m = mails.find(x => x.htmlBody.includes('/p4/')).htmlBody; assert.match(m, /&lt;b&gt;Hi/); assert.doesNotMatch(m, /<b>|<img src=x|evil/);
+});
 test('links never point to an address outside the list', () => { assert.equal(ctx.site({ site: 'https://evil.example/' }), 'https://gatherslot.github.io/'); });
 test('expired polls are deleted with everything in them', () => {
   set('p3', { expireAt: now - 1 }); ctx.write('polls/p3/responses/a', { name: 'A' }); ctx.write('polls/p3/claims/s1__0', { rid: 'a' });
   run(); for (const p of ['', '/responses/a', '/claims/s1__0', '/private/settings']) assert.equal(ctx.read(`polls/p3${p}`), null);
   assert.ok(ctx.read('polls/p1'));
 });
-test('setup leaves one five-minute trigger, and stops with an error if the database is out of reach', () => {
-  ctx.setup(); ctx.setup(); assert.deepEqual(triggers, ['tick5']);
+test('a new organiser gets a designed confirmation email, unless little of the allowance is left', () => {
+  const id = `new${now}`, email = `${id}@x.org`; ctx.call('post', '', { localId: id, email }, ctx.ACCOUNTS);
+  const ask = at => ctx.write(`queue/verify_${id}`, { kind: 'verify', at: new Date(at).toISOString() }), waiting = () => !!ctx.read(`queue/verify_${id}`);
+  quota = 40; ask(Date.now()); assert.deepEqual(run(), []); assert.ok(waiting());
+  quota = 100; assert.deepEqual(run(), [email]); assert.ok(!waiting());
+  assert.match(mails[0].htmlBody, /<a href="https:\/\/gatherslot\.github\.io\/\?mode=verifyEmail&amp;oobCode=[^"&]+"[^>]*>Confirm my address</); assert.match(mails[0].htmlBody, /src="cid:wordmark"/);
+  ask(Date.now() - 2 * H); assert.deepEqual(run(), []); assert.ok(!waiting());
+});
+test('setup leaves one short and one full schedule, and stops with an error if the database is out of reach', () => {
+  ctx.setup(); ctx.setup(); assert.deepEqual(triggers, ['sendWaiting1', 'tick5']);
   const fetch = ctx.UrlFetchApp.fetch; triggers.length = 0;
   ctx.UrlFetchApp.fetch = () => ({ getResponseCode: () => 403, getContentText: () => 'no access' });
   assert.throws(() => ctx.setup(), /Firestore 403/);

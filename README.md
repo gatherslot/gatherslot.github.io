@@ -2,7 +2,7 @@
 
 Group availability polls, sign-up sheets and booking pages with no limit on respondents. The site is static and runs on GitHub Pages. Data is stored in Firebase Firestore.
 
-Organisers sign in with Google. Respondents open a link and give a name, without an account.
+Organisers sign in with Google, Microsoft, GitHub or an email address and password. Respondents open a link and give a name, without an account.
 
 ## Setting up
 
@@ -10,9 +10,30 @@ Organisers sign in with Google. Respondents open a link and give a name, without
 
 In the [Firebase console](https://console.firebase.google.com/project/gatherslot):
 
-1. **Authentication > Sign-in method:** enable **Google** and **Anonymous**. Anonymous sign-in lets a respondent's browser change its own answer. Nobody sees a sign-in step.
+1. **Authentication > Sign-in method:** enable **Google**, **Email/Password** and **Anonymous**, and **Microsoft** and **GitHub** as described below. Leave **Email link (passwordless sign-in)** off, because the site does not use it. Anonymous sign-in lets a respondent's browser change its own answer. Nobody sees a sign-in step.
 2. **Authentication > Settings > Authorised domains:** add `gatherslot.github.io`.
 3. **Firestore > Rules:** replace everything with the contents of [`firestore.rules`](firestore.rules) and publish. The site cannot read or save anything until this is done.
+4. **Authentication > Settings:** under **Password policy**, require at least 10 characters. Under **User actions**, keep **Email enumeration protection** on. Under **User account linking**, keep **Link accounts that use the same email**.
+
+#### Account emails
+
+1. **Authentication > Templates > Password reset:** click the pencil. Set the sender name to `GatherSlot` and the subject to `Choose a new GatherSlot password`. Replace the message with [`emails/password-reset.html`](emails/password-reset.html).
+2. On the same screen, click **Customise action URL** and enter `https://gatherslot.github.io/`. It then applies to every account email, so that links open this site instead of a Firebase page.
+3. **Templates > Email address verification:** set the sender name to `GatherSlot`. Firebase does not allow changes to this message. The mail script therefore sends its own version, and Firebase's plain one is only used by **Send it again**.
+
+#### Microsoft
+
+1. In the [Microsoft Entra admin centre](https://entra.microsoft.com/), open **App registrations > New registration**. This needs an Azure account.
+2. Choose **Any Entra ID Tenant + Personal Microsoft accounts**. Add the **Web** redirect address `https://gatherslot.firebaseapp.com/__/auth/handler`.
+3. Copy the **Application (client) ID**. Under **Certificates & secrets**, add a client secret and copy its value.
+4. Paste both into **Microsoft** under **Authentication > Sign-in method** in Firebase. The secret belongs only there, never in this repository. It expires, so renew it before the date Microsoft shows.
+
+#### GitHub
+
+1. On GitHub, [register an OAuth app](https://github.com/settings/applications/new). Use `https://gatherslot.github.io/` as homepage and `https://gatherslot.firebaseapp.com/__/auth/handler` as authorization callback URL.
+2. Generate a client secret. Paste the client ID and the secret into **GitHub** under **Authentication > Sign-in method** in Firebase. The secret belongs only there.
+
+To hide a way to sign in, set it to `false` under `SIGN_IN` in `js/config.js`.
 
 ### 2. GitHub Pages
 
@@ -27,7 +48,9 @@ Everything except email works without this step. Use the Google account that own
 3. Under **Project Settings**, tick **Show "appsscript.json" manifest file in editor**, then replace that file with [`apps-script/appsscript.json`](apps-script/appsscript.json).
 4. Select the function `setup`, click **Run** and approve the permissions. Google warns that the app is unverified, because it is your own private script. The log then shows `Ready.` and the number of emails left today.
 
-The script checks for work every five minutes. It has no public address.
+The script sends waiting emails every minute. Every five minutes it also handles reminders, closing dates and expired polls. It has no public address.
+
+When `Code.gs` changes in this repository, paste the new version over the old one in the Apps Script editor. Do the same with `appsscript.json` if it changed. Save, run `setup` once more and approve any new permission. That renews the schedule and sends nothing twice.
 
 If the log shows a Firestore 403 error, open **Project Settings > Google Cloud Platform (GCP) Project** and set the project number to `155217317460`.
 
@@ -43,8 +66,9 @@ If the log shows a Firestore 403 error, open **Project Settings > Google Cloud P
 
 - Poll links hold a 22-character random id. The database refuses to list polls to anyone but their organiser.
 - Answers are hidden from other respondents unless the organiser shows them. This is enforced in `firestore.rules`, not only in the page.
+- Organisers without a Google account must confirm their email address before they can save a poll or have emails sent. `firestore.rules` enforces this.
 - Invited email addresses are readable only by the organiser and the mail script.
-- Polls are deleted 90 days after their last date or deadline. The mail script does this, so step 3 is needed for it.
+- Polls are deleted 90 days after their last date or closing date. The mail script does this, so step 3 is needed for it.
 - The Firebase values in `js/config.js` are public identifiers, not secrets. Never commit a service account key.
 
 ## Font
