@@ -242,3 +242,17 @@ test('the logo animation shows only when loading takes a moment, and stands stil
   await p.emulateMedia({ reducedMotion: 'reduce' }); assert.equal(await box.locator('.swirl').evaluate(e => getComputedStyle(e).animationName), 'none');
   release(); await p.locator('.landing').waitFor(); assert.equal(await box.count(), 0); await p.context().close();
 });
+test('dark mode follows the device until someone chooses, and the answer colours step through every set', async () => {
+  const p = await page({ width: 390, height: 800 }), look = () => p.evaluate(() => ({ ...document.documentElement.dataset, page: getComputedStyle(document.body).backgroundColor }));
+  const yes = () => p.locator('.slot[data-a=y] .on').first().evaluate(e => getComputedStyle(e).backgroundColor), dark = p.getByRole('switch', { name: 'Dark mode' }), sets = p.locator('.sets');
+  await p.emulateMedia({ colorScheme: 'dark' }); await p.goto(base); await p.locator('.landing .slot').first().waitFor(); await dark.waitFor();
+  assert.deepEqual(await look(), { theme: 'dark', answers: 'standard', page: 'rgb(24, 25, 27)' }); assert.equal(await dark.getAttribute('aria-checked'), 'true');
+  await p.emulateMedia({ colorScheme: 'light' }); await p.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+  await dark.click(); assert.equal((await look()).theme, 'dark'); assert.equal(await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--brand')), '#9fb0e6');
+  await dark.click(); await p.waitForTimeout(500); assert.equal((await look()).page, 'rgb(255, 255, 255)');
+  const seen = [await yes()]; for (const name of ['deuteranopia', 'protanopia', 'tritanopia', 'achromatopsia']) { await sets.click(); assert.match(await sets.getAttribute('aria-label'), new RegExp(name)); seen.push(await yes()); }
+  assert.equal(new Set(seen).size, 5); await sets.click(); assert.equal(await yes(), seen[0]); await sets.click(); await dark.click();
+  // Both are remembered, against the setting of the device.
+  await p.reload(); await dark.waitFor(); const l = await look(); assert.equal(l.theme, 'dark'); assert.equal(l.answers, 'deutan');
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await shot(p, '9-dark-phone'); await p.context().close();
+});
