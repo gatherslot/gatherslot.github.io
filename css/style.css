@@ -92,14 +92,25 @@ dialog { border: 2px solid var(--ink); border-radius: 3px; width: min(820px, 94v
   .polls td.acts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; white-space: normal; } .polls .acts > * + * { margin-left: 0; }
 }
 
-/* Loading: the two blocks of the logo circle each other and join. Shown only after 0.4 s, so quick pages do not flash. */
+/* Loading: the two blocks of the logo circle each other, draw back, hit and lock together. Shown only after 0.4 s, so quick pages do not flash. */
 .loader { display: grid; justify-items: center; gap: 14px; padding: 96px 0; animation: appear .25s .4s both; }
-.loader svg { overflow: visible; } .loader p { margin: 0; } .loader rect { fill: #9fb0e6; } .loader path { fill: #2340a8; }
-.loader .swirl { transform-origin: 16px 16px; animation: swirl 1.8s infinite; }
-.loader .one { --away: translate(-5px, -4px); animation: join 1.8s infinite; } .loader .two { --away: translate(5px, 4px); animation: join 1.8s infinite; }
-.loader path { animation: overlap 1.8s infinite; }
+.loader svg { overflow: visible; } .loader p { margin: 0; } .loader rect { fill: #9fb0e6; } .loader path { fill: #2340a8; transform-origin: 16px 16px; }
+.loader .swirl { transform-origin: 16px 16px; animation: swirl 2s infinite; }
+.loader .one { --x: -1px; --y: -.8px; animation: hit 2s infinite; } .loader .two { --x: 1px; --y: .8px; animation: hit 2s infinite; }
+.loader path { animation: lock 2s infinite; }
 @keyframes appear { from { opacity: 0; } }
-@keyframes swirl { from { transform: rotate(0); animation-timing-function: cubic-bezier(.45, 0, .3, 1); } 60%, to { transform: rotate(360deg); } }
-@keyframes join { 0%, 25%, to { transform: var(--away); animation-timing-function: ease-in-out; } 60%, 85% { transform: none; animation-timing-function: ease-in-out; } }
-@keyframes overlap { 0%, 55% { opacity: 0; } 64%, 84% { opacity: 1; } 89%, to { opacity: 0; } }
+/* One turn, then a short jolt of the whole logo at the hit. */
+@keyframes swirl { from { transform: rotate(0); animation-timing-function: cubic-bezier(.45, 0, .3, 1); } 52%, 62% { transform: rotate(360deg) scale(1); } 64% { transform: rotate(360deg) scale(.9); } 68% { transform: rotate(360deg) scale(1.05); } 72%, to { transform: rotate(360deg) scale(1); } }
+/* Distance from the joined position, in multiples of --x and --y: draw back, rush in, overshoot, bounce, rest. */
+@keyframes hit {
+  0%, 48% { transform: translate(calc(5 * var(--x)), calc(5 * var(--y))); animation-timing-function: ease-out; }
+  56% { transform: translate(calc(8 * var(--x)), calc(8 * var(--y))); animation-timing-function: cubic-bezier(.8, 0, 1, .6); }
+  62% { transform: none; animation-timing-function: linear; }
+  64% { transform: translate(calc(-1.6 * var(--x)), calc(-1.6 * var(--y))); }
+  67% { transform: translate(calc(.7 * var(--x)), calc(.7 * var(--y))); }
+  70%, 92% { transform: none; animation-timing-function: ease-in; }
+  to { transform: translate(calc(5 * var(--x)), calc(5 * var(--y))); }
+}
+/* The shared time is there at once, not faded in. */
+@keyframes lock { 0%, 61.9% { opacity: 0; transform: scale(1); } 62% { opacity: 1; transform: scale(1.1); } 64% { opacity: 1; transform: scale(1.45); } 69%, 92% { opacity: 1; transform: scale(1); } 92.1%, to { opacity: 0; transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .loader .swirl, .loader rect, .loader path { animation: none; } }
