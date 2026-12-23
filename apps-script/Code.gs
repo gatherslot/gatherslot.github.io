@@ -190,16 +190,25 @@ function send(to, subject, mail, replyTo) {
   var plain = [mail.text, (mail.list || []).join('\n'), mail.more, mail.button + ': ' + mail.link, '--\nGatherSlot\n' + mail.why];
   MailApp.sendEmail(to, subject.slice(0, 200), plain.filter(Boolean).join('\n\n'), options);
 }
+/**
+ * One table row per part, spaced with cell padding, and the font on every cell. Outlook for Windows
+ * drops margins around tables and pictures, and does not pass the font on to a table inside.
+ */
+var FONT = "font-family:'Segoe UI',-apple-system,BlinkMacSystemFont,Roboto,Helvetica,Arial,sans-serif;";
+var TEXT = FONT + 'font-size:17px;line-height:27px;color:#1c2430;', SMALL = FONT + 'font-size:14px;line-height:22px;color:#55606f;';
 function html(mail) {
-  var p = function (s, style) { return s ? '<p style="margin:0 0 16px;' + (style || '') + '">' + esc(s) + '</p>' : ''; };
-  var list = (mail.list || []).map(function (l) { return '<li style="margin:0 0 4px">' + esc(l.replace(/^- /, '')) + '</li>'; }).join('');
-  return '<div lang="en" style="max-width:560px;font:16px/1.5 Verdana,Arial,sans-serif;color:#1c2430">' + p(mail.text) +
-    (list ? '<ul style="margin:0 0 16px;padding-left:22px">' + list + '</ul>' : '') + p(mail.more) +
-    '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 12px"><tr><td bgcolor="#2340a8" style="border-radius:3px;padding:12px 22px">' +
-    '<a href="' + esc(mail.link) + '" style="color:#ffffff;font-weight:bold;text-decoration:none">' + esc(mail.button) + '</a></td></tr></table>' +
-    p('The button opens ' + mail.link.split('/')[2] + '.', 'font-size:13px;color:#55606f') +
-    '<div style="border-top:1px solid #c9ced6;padding-top:14px"><img src="cid:logo" width="142" height="32" alt="GatherSlot" style="display:block;margin:0 0 6px;font-weight:bold">' +
-    p(mail.why, 'font-size:13px;color:#55606f') + '</div></div>';
+  var row = function (content, below, style) { return content ? '<tr><td style="' + style + 'padding:0 0 ' + below + 'px">' + content + '</td></tr>' : ''; };
+  var table = '<table role="presentation" cellpadding="0" cellspacing="0" border="0"', list = mail.list || [];
+  return '<div lang="en">' + table + ' width="560" style="width:100%;max-width:560px">' +
+    '<tr><td height="12" style="font-size:0;line-height:12px">&nbsp;</td></tr>' +
+    row(esc(mail.text), list.length ? 12 : 20, TEXT) +
+    list.map(function (l, i) { return row('&bull;&nbsp; ' + esc(l.replace(/^- /, '')), i < list.length - 1 ? 6 : 20, TEXT); }).join('') +
+    row(mail.more && esc(mail.more), 20, TEXT) +
+    '<tr><td style="padding:12px 0 16px">' + table + '><tr><td align="center" valign="middle" bgcolor="#2340a8" style="' + FONT + 'font-size:17px;line-height:24px;border-radius:3px;padding:14px 28px">' +
+    '<a href="' + esc(mail.link) + '" style="' + FONT + 'color:#ffffff;font-weight:bold;text-decoration:none">' + esc(mail.button) + '</a></td></tr></table></td></tr>' +
+    row('The button opens ' + esc(mail.link.split('/')[2]) + '.', 36, SMALL) +
+    '<tr><td style="border-top:1px solid #c9ced6;padding:28px 0 16px"><img src="cid:logo" width="142" height="32" alt="GatherSlot" border="0" style="display:block"></td></tr>' +
+    row(esc(mail.why), 12, SMALL) + '</table></div>';
 }
 function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 /** One line of plain text with web addresses taken out, so a title cannot carry a link to another site. */
