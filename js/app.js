@@ -13,7 +13,6 @@ const TYPES = {
   signup: ['Sign-up sheet', 'People put their name to one or more sessions. Places can be limited.'],
   booking: ['Booking page', 'Each time can be booked once. Works for one-to-one meetings.'],
 };
-const nice = zone => zone.replaceAll('_', ' ');
 const linkFor = (id, token) => `${location.origin}${location.pathname}${location.search}#/p/${id}${token ? `/${token}` : ''}`;
 const go = hash => { if (location.hash === hash) route(); else location.hash = hash; };
 const show = (title, ...nodes) => { document.title = title ? `${title} – GatherSlot` : 'GatherSlot'; main.replaceChildren(...nodes.flat().filter(Boolean)); };
@@ -44,10 +43,8 @@ function signInBox() {
   let asked = ''; // The address that already got a link. Asking again sends Firebase's own email.
   const box = h('div.signin'), email = h('input', { type: 'email', name: 'email', autocomplete: 'username', required: true });
   const choices = () => box.replaceChildren(
-    SIGN_IN.google ? h('button.primary', { onclick: enter(() => db.signIn('google')) }, 'Sign in with Google') : '',
-    SIGN_IN.microsoft ? h('button', { onclick: enter(() => db.signIn('microsoft')) }, 'Sign in with Microsoft') : '',
-    SIGN_IN.github ? h('button', { onclick: enter(() => db.signIn('github')) }, 'Sign in with GitHub') : '',
-    SIGN_IN.email ? h('button', { onclick: () => { form(false); email.focus(); } }, 'Sign in with email') : '');
+    ...[['google', 'Google'], ['microsoft', 'Microsoft'], ['github', 'GitHub'], ['email', 'email']].filter(([kind]) => SIGN_IN[kind]).map(([kind, name]) =>
+      h('button', { onclick: kind === 'email' ? () => { form(false); email.focus(); } : enter(() => db.signIn(kind)) }, h('img', { src: `logos/${kind}.svg`, alt: '', width: 20, height: 20 }), `Sign in with ${name}`)));
   function form(isNew) {
     const password = h('input', { type: 'password', name: 'password', autocomplete: isNew ? 'new-password' : 'current-password', required: true, minlength: isNew ? 10 : null });
     const send = h('button.primary', isNew ? 'Set up account' : 'Sign in');
@@ -142,6 +139,7 @@ async function editor(mode, id) {
   const cal = calendar(poll.slots, () => tz, () => { drawSlots(); dirty(); });
   const dirty = () => { leaveCheck = () => confirm('Leave without saving? The changes will be lost.'); };
   function drawSlots() {
+    nameZones();
     const extra = poll.type === 'signup';
     slotList.replaceChildren(h('div.head', h('h3', poll.slots.length === 1 ? '1 time' : `${poll.slots.length} times`),
       poll.slots.length > 0 && h('div.acts',
@@ -174,8 +172,15 @@ async function editor(mode, id) {
   const logoBox = h('span');
   const drawLogo = () => logoBox.replaceChildren(...(logo ? [h('img.logo', { src: logo, alt: 'Current logo' }), h('button.link', { type: 'button', onclick: () => { logo = ''; drawLogo(); dirty(); } }, 'Remove logo')] : []));
   const pickLogo = act(async e => { const f = e.target.files[0]; if (f) { logo = await shrink(f); drawLogo(); } });
-  const zoneSelect = h('select', { name: 'timezone', onchange: e => { tz = e.target.value; cal.redraw(); } },
-    [...new Set([tz, S.localZone(), 'UTC', ...Intl.supportedValuesOf('timeZone')])].map(z => h('option', { value: z, selected: z === tz }, nice(z))));
+  const zoneSelect = h('select', { name: 'timezone', onchange: e => { tz = e.target.value; nameZones(); cal.redraw(); } },
+    [...new Set([tz, S.localZone(), 'UTC', ...Intl.supportedValuesOf('timeZone')])].map(z => h('option', { value: z, selected: z === tz })));
+  // Offsets change with the seasons, so the list shows those that hold on the day of the first time.
+  let zonesFor;
+  function nameZones() {
+    const first = Math.min(...poll.slots.filter(s => !s.allDay).map(s => s.start)), day = Number.isFinite(first) ? S.fromWall(first, tz) : Date.now();
+    if (day !== zonesFor) for (const o of zoneSelect.options) o.textContent = S.zoneName(o.value, [{ start: day }]);
+    zonesFor = day;
+  }
 
   const emails = emailTable(settings.invitees.map(i => i.email), dirty);
   const form = h('form', { oninput: dirty, onsubmit: e => e.preventDefault() },
@@ -301,7 +306,10 @@ async function manage(id) {
     const { default: write } = await import('../vendor/xlsx.js');
     const cell = (v, head) => ({ value: v, type: typeof v === 'number' ? Number : String, ...(head ? { fontWeight: 'bold', wrap: true } : {}) });
     const rows = S.resultRows(poll, responses, tz).map((r, i) => r.map((v, j) => (v === '' ? null : cell(v, i === 0 || j === 0))));
-    const blob = await write(rows, { columns: rows[0].map(() => ({ width: 20 })), stickyRowsCount: 1, stickyColumnsCount: 1 }).toBlob();
+    // Real Excel rules, so the colour follows when someone changes an answer in the file.
+    const rule = (word, backgroundColor, textColor) => ({ cellRange: { from: { row: 2, column: 2 }, to: { row: responses.length + 1, column: slots.length + 1 } }, condition: { operator: '=', value: word }, style: { backgroundColor, textColor } });
+    const conditionalFormatting = [rule(isPoll ? S.ANSWERS.y : 'Booked', '#a9dcb1', '#0f4524'), ...(isPoll ? [rule(S.ANSWERS.m, '#fbdc85', '#523900'), rule(S.ANSWERS.n, '#f6bfb6', '#6d1a10')] : [])];
+    const blob = await write(rows, { conditionalFormatting, columns: rows[0].map(() => ({ width: 20 })), stickyRowsCount: 1, stickyColumnsCount: 1 }).toBlob();
     download(`${file}.xlsx`, blob, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   });
   const chosen = new Set(poll.finalIds);
@@ -329,7 +337,7 @@ async function manage(id) {
   show(poll.title,
     h('p.crumb', h('a', { href: '#/' }, 'My polls')),
     h('div.head', h('h1', poll.title), h('div.acts', h('a.btn', { href: `#/edit/${id}` }, 'Edit times and details'), h('a.btn', { href: `#/copy/${id}` }, 'Duplicate'), deleteButton(poll))),
-    h('p', `${TYPES[poll.type][0]}. ${poll.showResponses ? 'Respondents can see each other’s answers.' : 'Only you can see the answers.'} Times are in ${nice(tz)}.`),
+    h('p', `${TYPES[poll.type][0]}. ${poll.showResponses ? 'Respondents can see each other’s answers.' : 'Only you can see the answers.'} Times are in ${S.zoneName(tz, poll.slots)}.`),
     h('div.share', h('input', { value: url, readonly: true, 'aria-label': 'Link to share', onfocus: e => e.target.select() }), h('button.primary', { onclick: copy(url) }, 'Copy link'), h('a.btn', { href: url, target: '_blank' }, 'Open')),
     h('div.acts',
       h('button', { onclick: patch({ showResponses: !poll.showResponses }, poll.showResponses ? 'Answers are now hidden.' : 'Answers are now visible to respondents.') }, poll.showResponses ? 'Hide answers from respondents' : 'Show answers to respondents')),
@@ -375,8 +383,8 @@ async function respond(id, token = '') {
 
   function draw() {
     const other = tz === own ? poll.timezone : own;
-    zone.replaceChildren(h('span', 'Times are in ', h('b', nice(tz))),
-      ...(S.sameClock(poll.slots, own, poll.timezone) ? [] : [h('button', { type: 'button', onclick: () => { tz = other; b.setZone(tz); draw(); } }, tz === own ? `Back to ${nice(other)}` : `Convert to my time (${nice(other)})`)]),
+    zone.replaceChildren(h('span', 'Times are in ', h('b', S.zoneName(tz, poll.slots))),
+      ...(S.sameClock(poll.slots, own, poll.timezone) ? [] : [h('button', { type: 'button', onclick: () => { tz = other; b.setZone(tz); draw(); } }, tz === own ? `Back to ${S.zoneName(other, poll.slots)}` : `Convert to my time: ${S.zoneName(other, poll.slots)}`)]),
       ...(poll.deadline && open ? [h('span', `Answer by ${S.fmtMoment(poll.deadline, tz)}`)] : []));
     const f = S.sortSlots(poll.slots.filter(s => poll.finalIds.includes(s.id)));
     finals.replaceChildren(...(f.length ? [h('section.final', h('h2', 'Chosen time'), f.map(s => h('p', h('b', S.fmtSlot(s, tz)), h('span.acts', calendarButtons([s])))))] : []));
@@ -393,7 +401,7 @@ async function respond(id, token = '') {
     const missed = poll.type === 'poll' ? poll.slots.length - Object.keys(a).length : 0;
     history.pushState(null, '');
     addEventListener('popstate', form, { once: true });
-    show(poll.title, h('h1', `Is this right, ${name.value.trim()}?`), h('p.quiet', `${poll.title}. Times are in ${nice(tz)}.`),
+    show(poll.title, h('h1', `Is this right, ${name.value.trim()}?`), h('p.quiet', `${poll.title}. Times are in ${S.zoneName(tz, poll.slots)}.`),
       missed > 0 && h('p.missed', `${missed === 1 ? '1 time has' : `${missed} times have`} no answer yet. You can still send it as it is.`),
       answerCalendar(poll, a, tz),
       comment.value.trim() && h('p.desc', h('b', 'Comment: '), comment.value.trim()),

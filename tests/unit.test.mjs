@@ -77,3 +77,10 @@ test('week calendar: zones, overlaps, midnight, clock changes and whole days', (
   const back = S.weekLayout([u('x', '2027-10-31T00:30', '2027-10-31T01:15')], 'Europe/Amsterdam').weeks[0][0].timed[0];
   assert.deepEqual([back.from, back.to], [2.5, 3.25]); // 02:30 to 02:15 on the clock, 45 minutes in fact.
 });
+test('time zones show their offset on the dates of the poll', () => {
+  const at = (...d) => d.map(x => ({ start: Date.parse(x), end: Date.parse(x) + S.HOUR }));
+  assert.equal(S.zoneName('Europe/London', at('2027-01-10T09:00Z')), 'Europe/London (GMT+0)'); assert.equal(S.zoneName('Europe/London', at('2027-07-10T09:00Z')), 'Europe/London (GMT+1)');
+  assert.equal(S.zoneName('Asia/Kolkata', at('2027-01-10T09:00Z')), 'Asia/Kolkata (GMT+5:30)'); assert.equal(S.zoneName('America/New_York', at('2027-01-10T09:00Z')), 'America/New York (GMT-5)');
+  assert.equal(S.zoneName('Europe/London', at('2027-11-05T09:00Z', '2027-10-20T09:00Z')), 'Europe/London (GMT+1, then GMT+0)');
+  assert.match(S.zoneName('UTC'), /^UTC \(GMT\+0\)$/);
+});

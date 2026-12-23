@@ -64,6 +64,13 @@ export function reminderTime(deadline, now = Date.now()) {
   return gap > 5 * DAY ? deadline - 48 * HOUR : gap >= 2 * DAY ? deadline - 36 * HOUR : 0;
 }
 
+const offset = (ms, timeZone) => new Intl.DateTimeFormat('en-GB', { timeZone, timeZoneName: 'shortOffset' }).formatToParts(ms).find(p => p.type === 'timeZoneName').value.replace(/^(GMT|UTC)$/, 'GMT+0');
+/** "Europe/London (GMT+1)". Slots on both sides of a clock change give "(GMT+1, then GMT+0)". */
+export function zoneName(tz, slots = []) {
+  const times = sortSlots(slots.filter(s => !s.allDay)).map(s => s.start);
+  return `${tz.replaceAll('_', ' ')} (${[...new Set((times.length ? times : [Date.now()]).map(t => offset(t, tz)))].join(', then ')})`;
+}
+
 const zoneOf = (slot, tz) => (slot.allDay ? 'UTC' : tz);
 const fmt = (ms, timeZone, o) => new Intl.DateTimeFormat('en-GB', { timeZone, ...o }).format(ms);
 export const dayKey = (slot, tz) => {
