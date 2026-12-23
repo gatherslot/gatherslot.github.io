@@ -48,11 +48,20 @@ Everything except email works without this step. Use the Google account that own
 3. Under **Project Settings**, tick **Show "appsscript.json" manifest file in editor**, then replace that file with [`apps-script/appsscript.json`](apps-script/appsscript.json).
 4. Select the function `setup`, click **Run** and approve the permissions. Google warns that the app is unverified, because it is your own private script. The log then shows `Ready.` and the number of emails left today.
 
-The script sends waiting emails every minute. Every five minutes it also handles reminders, closing dates and expired polls. It has no public address.
+The script sends waiting emails every minute. Every five minutes it also handles reminders, closing dates and expired polls. Once a day it updates the usage tracker. It has no public address.
 
 When `Code.gs` changes in this repository, paste the new version over the old one in the Apps Script editor. Do the same with `appsscript.json` if it changed. Save, run `setup` once more and approve any new permission. That renews the schedule and sends nothing twice.
 
 If the log shows a Firestore 403 error, open **Project Settings > Google Cloud Platform (GCP) Project** and set the project number to `155217317460`.
+
+### 4. Usage tracker
+
+The mail script also keeps a private spreadsheet, **GatherSlot usage**, in the Google Drive of the account that runs it. `setup` makes it and logs its address. Each morning it adds the day before: organisers and respondents so far, new people, people active in the last 30 days, database reads and writes, emails, storage, and how close the busiest of these came to its free limit. When that reaches 50%, the script emails the owner, at most once a week.
+
+- Respondents are counted once per browser, when they send an answer. People who only look at a poll are not counted.
+- Google's figures leave out some reads that count towards the limit, so real use is somewhat higher.
+- If reads, writes and storage say `not available`, enable the [Cloud Monitoring API](https://console.cloud.google.com/apis/library/monitoring.googleapis.com?project=gatherslot) for the project and run `setup` again.
+- The spreadsheet holds totals only, with no names or addresses.
 
 ## Limits
 

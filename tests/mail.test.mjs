@@ -5,13 +5,25 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 const mails = [], hooks = [], triggers = []; let quota = 100;
+// The usage tracker: script properties, one spreadsheet, and Google Cloud Monitoring.
+const props = new Map(), rows = []; let metrics = {}, sheets = 0;
+const range = (r, c) => ({ setValues([v]) { rows[r - 1] = Object.assign(rows[r - 1] || [], v); return this; }, setNumberFormat() { return this; }, setFontWeight() { return this; }, setWrap() { return this; }, setBackground(x) { rows[r - 1].colour = x; return this; } });
+const book = { getId: () => 'book', getUrl: () => 'https://docs.google.com/spreadsheets/d/book/edit', getSheets: () => [{ getRange: range, getLastRow: () => rows.length, setFrozenRows() {} }] };
 const ctx = vm.createContext({
   console,
   MailApp: { getRemainingDailyQuota: () => quota, sendEmail: (to, subject, body, o) => { quota--; mails.push({ to, subject, body, ...o }); } },
   LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
-  ScriptApp: { getOAuthToken: () => 'owner', getProjectTriggers: () => triggers.slice(), deleteTrigger: t => triggers.splice(triggers.indexOf(t), 1), newTrigger: name => ({ timeBased: () => ({ everyMinutes: n => ({ create: () => triggers.push(name + n) }) }) }) },
-  Utilities: { base64Decode: s => Buffer.from(s, 'base64'), newBlob: (data, type, name) => ({ data, type, name }), formatDate: (d, timeZone, f) => f === 'Z' ? new Intl.DateTimeFormat('en-GB', { timeZone, timeZoneName: 'longOffset' }).formatToParts(d).find(p => p.type === 'timeZoneName').value.replace(/^GMT$/, 'GMT+00:00').replace(/GMT|:/g, '') : new Intl.DateTimeFormat('en-GB', { timeZone, ...(f === 'HH:mm' ? {} : { day: 'numeric', month: 'short', year: 'numeric' }), ...(f.includes('HH') ? { hour: '2-digit', minute: '2-digit' } : {}) }).format(d) },
+  ScriptApp: { getOAuthToken: () => 'owner', getProjectTriggers: () => triggers.slice(), deleteTrigger: t => triggers.splice(triggers.indexOf(t), 1), newTrigger: name => ({ timeBased: () => ({ everyMinutes: n => ({ create: () => triggers.push(name + n) }), everyDays: () => ({ atHour: h => ({ create: () => triggers.push(name + h) }) }) }) }) },
+  Utilities: { base64Decode: s => Buffer.from(s, 'base64'), newBlob: (data, type, name) => ({ data, type, name }), formatDate: (d, timeZone, f) => f === 'yyyy-MM-dd' ? new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d) : f === 'Z' ? new Intl.DateTimeFormat('en-GB', { timeZone, timeZoneName: 'longOffset' }).formatToParts(d).find(p => p.type === 'timeZoneName').value.replace(/^GMT$/, 'GMT+00:00').replace(/GMT|:/g, '') : new Intl.DateTimeFormat('en-GB', { timeZone, ...(f === 'HH:mm' ? {} : { day: 'numeric', month: 'short', year: 'numeric' }), ...(f.includes('HH') ? { hour: '2-digit', minute: '2-digit' } : {}) }).format(d) },
+  PropertiesService: { getScriptProperties: () => ({ getProperty: k => props.get(k) ?? null, setProperty: (k, v) => { assert.equal(typeof v, 'string'); props.set(k, v); }, deleteProperty: k => props.delete(k) }) },
+  SpreadsheetApp: { create: () => { sheets++; rows.length = 0; return book; }, openById: () => book },
+  Session: { getEffectiveUser: () => ({ getEmail: () => 'owner@example.com' }) },
   UrlFetchApp: { fetch(url, o) {
+    if (url.startsWith('https://monitoring.')) {
+      const q = new URL(url).searchParams, name = q.get('filter').match(/firestore\.googleapis\.com\/([a-z_/]+)/)[1], v = metrics?.[name];
+      assert.equal(new Date(q.get('interval.endTime')) - new Date(q.get('interval.startTime')), 86400e3);
+      return { getResponseCode: () => metrics ? 200 : 403, getContentText: () => JSON.stringify(v ? { timeSeries: [{ points: v.map(n => ({ value: { int64Value: String(n) } })) }] } : {}) };
+    }
     if (url.startsWith('https://hooks.')) { hooks.push({ url, ...JSON.parse(o.payload) }); return {}; }
     const args = ['-s', '--noproxy', '*', '-X', o.method.toUpperCase(), '-w', '\n%{http_code}', '-H', 'Content-Type: application/json'];
     for (const [k, v] of Object.entries(o.headers)) args.push('-H', `${k}: ${v}`);
@@ -91,11 +103,30 @@ test('a forgotten password gets a designed email, at most three a day, and nothi
   ask(email); assert.deepEqual(run(), []); assert.equal(ctx.read('queue/reset_guest'), null);
 });
 test('setup leaves one short and one full schedule, and stops with an error if the database is out of reach', () => {
-  ctx.setup(); ctx.setup(); assert.deepEqual(triggers, ['sendWaiting1', 'tick5']);
+  ctx.setup(); ctx.setup(); assert.deepEqual(triggers, ['sendWaiting1', 'tick5', 'daily9']);
   const fetch = ctx.UrlFetchApp.fetch; triggers.length = 0;
   ctx.UrlFetchApp.fetch = () => ({ getResponseCode: () => 403, getContentText: () => 'no access' });
   assert.throws(() => ctx.setup(), /Firestore 403/);
   ctx.UrlFetchApp.fetch = () => ({ getResponseCode: () => 404, getContentText: () => '' });
   assert.throws(() => ctx.setup(), /No Firestore database/);
   ctx.UrlFetchApp.fetch = fetch; assert.deepEqual(triggers, []);
+});
+test('the usage tracker adds one line a day and warns the owner once when a limit comes near', () => {
+  const people = [['org', { email: `o${now}@x.org` }], ['guest1', {}], ['guest2', {}]];
+  const before = ctx.countPeople(0, 1); for (const [id, x] of people) ctx.call('post', '', { localId: id + now, ...x }, ctx.ACCOUNTS);
+  const after = ctx.countPeople(now - H, Date.now() + H);
+  assert.equal(after.organisers - before.organisers, 1); assert.equal(after.respondents - before.respondents, 2);
+  assert.ok(after.fresh >= 3); assert.ok(after.active >= 3);
+  const start = Date.parse(ctx.quotaDay(now) + 'T12:00:00Z') - 86400e3, day = ctx.quotaDay(start);
+  props.clear(); rows.length = 0; sheets = 0; quota = 100; mails.length = 0;
+  props.set(`sent ${day}`, '12'); metrics = { 'document/read_ops_count': [6000, 4000], 'document/write_ops_count': [300], 'storage/data_and_index_storage_bytes': [2621440] };
+  ctx.daily(); assert.equal(sheets, 1); assert.equal(rows.length, 2); assert.equal(rows[1][0], day); assert.deepEqual([...rows[1].slice(5)], [10000, 300, 12, 2.5, 0.2]); assert.equal(mails.length, 0);
+  // A second run on the same day replaces the line. 60% of the reads gives one warning, not two.
+  metrics['document/read_ops_count'] = [30000]; ctx.daily(); ctx.daily(); assert.equal(sheets, 1); assert.equal(rows.length, 2); assert.equal(rows[1][9], 0.6); assert.equal(rows[1].colour, '#f9dc8c');
+  assert.deepEqual(mails.map(m => m.to), ['owner@example.com']); assert.match(mails[0].subject, /60%/); assert.match(mails[0].body, /30000 of 50000 free database reads/);
+  // The warning itself is counted as an email of today.
+  assert.equal(props.get(`sent ${ctx.quotaDay(Date.now())}`), '1');
+  // Without access to Google's figures the people and emails are still recorded.
+  metrics = null; props.set('lastDay', 'earlier'); ctx.daily(); assert.equal(rows.length, 3); assert.equal(rows[2][5], 'not available'); assert.equal(rows[2][7], 12);
+  assert.ok(!JSON.stringify(rows).includes('@')); metrics = {};
 });
