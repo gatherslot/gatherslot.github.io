@@ -21,6 +21,8 @@ header { display: flex; justify-content: space-between; align-items: center; min
 header .home { color: var(--ink); font-weight: 750; font-size: 20px; text-decoration: none; display: flex; align-items: center; gap: 9px; }
 header nav { display: flex; gap: 20px; align-items: center; } .logo { max-height: 48px; max-width: 220px; display: block; margin: 8px 0; }
 footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px 24px; margin: 72px 0 32px; font-size: 15px; } footer a { color: var(--soft); }
+/* Safari on an iPhone takes a tap near the bottom of the screen as a call for its toolbar, so nothing to press sits there. */
+@media (max-width: 760px), (pointer: coarse) { footer { padding-bottom: 64px; } }
 
 button, .btn { font: inherit; font-size: 16px; min-height: 40px; padding: 6px 14px; border: 1px solid var(--ink); border-radius: 3px; background: var(--raise); color: var(--ink); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
 button:hover:not(:disabled), .btn:hover { background-color: var(--faint); } button:disabled { opacity: .5; cursor: default; }

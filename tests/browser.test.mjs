@@ -257,6 +257,8 @@ test('dark mode follows the device until someone chooses, and the answer colours
   await dark.click(); await p.waitForTimeout(500); assert.equal((await look()).page, 'rgb(255, 255, 255)');
   assert.equal(await p.locator('footer .sets').count(), 0); const seen = [await yes()]; for (const name of ['Red-green (deuteranopia)', 'Red-green (protanopia)', 'Blue-yellow (tritanopia)', 'No colour (achromatopsia)']) { await sets.click(); assert.equal(await sets.getAttribute('aria-label'), `Change colours. Now: ${name}`); assert.equal((await sets.innerText()).replace(/\s+/g, ' ').trim(), name); assert.equal(await p.locator('.dots i').evaluateAll(d => d.findIndex(x => x.className === 'here')), seen.length); seen.push(await yes()); }
   assert.equal(new Set(seen).size, 5); await sets.click(); assert.equal(await yes(), seen[0]); await sets.click(); await dark.click();
+  // On a phone the switch stays clear of the strip at the bottom where Safari shows its toolbar.
+  assert.ok(await p.evaluate(() => { scrollTo(0, document.documentElement.scrollHeight); return innerHeight - document.querySelector('.theme').getBoundingClientRect().bottom; }) >= 90);
   // Both are remembered, against the setting of the device.
   await p.reload(); await dark.waitFor(); const l = await look(); assert.equal(l.theme, 'dark'); assert.equal(l.answers, 'deutan');
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); // In every set the swatches have the same colours as the answers.
