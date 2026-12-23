@@ -37,7 +37,7 @@ export const act = fn => async e => {
 
 export function explain(e) {
   const c = String(e.code ?? '');
-  if (c.includes('popup-blocked')) return 'The browser blocked the Google window. Allow pop-ups for this site and try again.';
+  if (c.includes('popup-blocked')) return 'The browser blocked the sign-in window. Allow pop-ups for this site and try again.';
   if (c.includes('popup-closed') || c.includes('cancelled-popup')) return 'Sign-in was cancelled.';
   if (c.includes('unauthorized-domain')) return 'This web address is not on the Firebase list of authorised domains.';
   if (c.includes('operation-not-allowed') || c.includes('admin-restricted')) return 'This sign-in method is not switched on in Firebase.';

@@ -3,7 +3,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, copyFileSync } from 'node:fs';
 import { extname } from 'node:path';
 import { execFileSync } from 'node:child_process';
 const require = createRequire(import.meta.url);
@@ -101,6 +101,7 @@ test('downloads', async () => {
   const [n1, f1] = await get('Download CSV'); assert.equal(n1, 'Reading-group.csv'); const csv = readFileSync(f1, 'utf8'); assert.match(csv, /'=Cy,Yes,Yes,/); assert.match(csv, /Bo,Yes,If need be,No/);
   const [n2, f2] = await get('Download Excel'); assert.equal(n2, 'Reading-group.xlsx');
   const xml = execFileSync('unzip', ['-p', f2], { encoding: 'utf8', maxBuffer: 1e8 }); assert.match(xml, /Bo/); assert.match(xml, /If need be/); assert.doesNotMatch(xml, /<f>/);
+  assert.equal((xml.match(/<cfRule /g) ?? []).length, 3); if (process.env.SHOTS) copyFileSync(f2, `${process.env.SHOTS}/results.xlsx`);
 });
 test('editing times keeps the link and the unaffected answers', async () => {
   await org.getByRole('link', { name: 'Edit times and details' }).click(); await org.locator('.block').first().waitFor();
@@ -113,7 +114,7 @@ test('a poll set in another time zone keeps its clock times', async () => {
   const p = await page(); await p.goto(`${base}?emulator=zed`); await p.getByRole('button', { name: /Sign in with Google/ }).click(); await p.getByRole('link', { name: 'New poll' }).click();
   await p.getByLabel('Title').fill('Tokyo call'); await p.locator('select[name=timezone]').selectOption('Asia/Tokyo');
   await p.getByLabel('Date', { exact: true }).fill('2027-07-05'); await p.getByRole('button', { name: 'Add time' }).click(); await p.locator('input[name=deadline]').fill('2027-07-01T12:00');
-  await p.getByRole('button', { name: 'Save and get link' }).click(); await p.getByText('Closes Thu, 1 Jul 2027, 12:00').waitFor(); await p.getByText(/Times are in Asia\/Tokyo/).waitFor();
+  await p.getByRole('button', { name: 'Save and get link' }).click(); await p.getByText('Closes Thu, 1 Jul 2027, 12:00').waitFor(); await p.getByText(/Times are in Asia\/Tokyo \(GMT\+9\)/).waitFor();
   const url = await p.getByLabel('Link to share').inputValue(); await p.goto(url); await p.locator('.slot').first().waitFor();
   assert.match(await p.locator('.slot').first().innerText(), /09:00/); await p.getByRole('button', { name: /Convert to my time/ }).click(); assert.match(await p.locator('.slot').first().innerText(), /01:00/);
 });

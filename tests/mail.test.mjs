@@ -10,7 +10,7 @@ const ctx = vm.createContext({
   MailApp: { getRemainingDailyQuota: () => quota, sendEmail: (to, subject, body, o) => { quota--; mails.push({ to, subject, body, ...o }); } },
   LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
   ScriptApp: { getOAuthToken: () => 'owner', getProjectTriggers: () => triggers.slice(), deleteTrigger: t => triggers.splice(triggers.indexOf(t), 1), newTrigger: name => ({ timeBased: () => ({ everyMinutes: n => ({ create: () => triggers.push(name + n) }) }) }) },
-  Utilities: { base64Decode: s => Buffer.from(s, 'base64'), newBlob: (data, type, name) => ({ data, type, name }), formatDate: (d, timeZone, f) => new Intl.DateTimeFormat('en-GB', { timeZone, ...(f === 'HH:mm' ? {} : { day: 'numeric', month: 'short', year: 'numeric' }), ...(f.includes('HH') ? { hour: '2-digit', minute: '2-digit' } : {}) }).format(d) },
+  Utilities: { base64Decode: s => Buffer.from(s, 'base64'), newBlob: (data, type, name) => ({ data, type, name }), formatDate: (d, timeZone, f) => f === 'Z' ? new Intl.DateTimeFormat('en-GB', { timeZone, timeZoneName: 'longOffset' }).formatToParts(d).find(p => p.type === 'timeZoneName').value.replace(/^GMT$/, 'GMT+00:00').replace(/GMT|:/g, '') : new Intl.DateTimeFormat('en-GB', { timeZone, ...(f === 'HH:mm' ? {} : { day: 'numeric', month: 'short', year: 'numeric' }), ...(f.includes('HH') ? { hour: '2-digit', minute: '2-digit' } : {}) }).format(d) },
   UrlFetchApp: { fetch(url, o) {
     if (url.startsWith('https://hooks.')) { hooks.push({ url, ...JSON.parse(o.payload) }); return {}; }
     const args = ['-s', '--noproxy', '*', '-X', o.method.toUpperCase(), '-w', '\n%{http_code}', '-H', 'Content-Type: application/json'];
@@ -41,9 +41,9 @@ test('invitations go once per person, and reminders only to those still waiting'
   queue('p1', 'invite', 'ann'); mails.length = 0; ctx.sendWaiting(); assert.deepEqual(mails.map(m => m.to), ['b@x.org', 'c@x.org']); const first = mails.slice();
   assert.deepEqual(run(), []); mails.push(...first);
   assert.ok(mails[0].body.includes('https://gatherslot.github.io/#/p/p1/tb')); assert.equal(mails[0].replyTo, 'ann@example.com');
-  // The designed version says the same, shows no bare link, and carries the wordmark with it.
-  const m = mails[0]; assert.match(m.htmlBody, /<a href="https:\/\/gatherslot\.github\.io\/#\/p\/p1\/tb"[^>]*>Choose your times</); assert.match(m.htmlBody, /src="cid:wordmark"/);
-  assert.equal(m.inlineImages.wordmark.data.subarray(1, 4).toString(), 'PNG'); assert.doesNotMatch(m.htmlBody.replace(/<[^>]*>/g, ' '), /https?:/);
+  // The designed version says the same, shows no bare link, and carries the logo with it.
+  const m = mails[0]; assert.match(m.htmlBody, /<a href="https:\/\/gatherslot\.github\.io\/#\/p\/p1\/tb"[^>]*>Choose your times</); assert.match(m.htmlBody, /src="cid:logo"/);
+  assert.equal(m.inlineImages.logo.data.subarray(1, 4).toString(), 'PNG'); assert.doesNotMatch(m.htmlBody.replace(/<[^>]*>/g, ' '), /https?:/);
   queue('p1', 'invite', 'ann'); assert.deepEqual(run(), []);
   ctx.write('polls/p1', { remindAt: now - 1 }); assert.deepEqual(run(), ['c@x.org']); assert.deepEqual(run(), []);
   assert.equal(ctx.read('polls/p1').data.remindAt, 0); assert.equal(ctx.read('polls/p1').data.organiser, 'Ann');
@@ -51,7 +51,8 @@ test('invitations go once per person, and reminders only to those still waiting'
 test('chosen time and passed deadline', () => {
   ctx.write('polls/p1', { finalIds: ['s1'], deadlineMailAt: now - 1 }); queue('p1', 'final', 'ann');
   assert.deepEqual(run().sort(), ['ann@example.com', 'b@x.org', 'c@x.org']);
-  assert.match(mails.find(m => m.to === 'b@x.org').body, /has chosen a time[\s\S]*Europe\/London/);
+  assert.match(mails.find(m => m.to === 'b@x.org').body, /has chosen a time[\s\S]*\(Europe\/London, GMT\+[01]\)/);
+  assert.equal(ctx.zone(Date.UTC(2027, 0, 10), 'Asia/Kolkata'), 'Asia/Kolkata, GMT+5:30'); assert.equal(ctx.zone(Date.UTC(2027, 0, 10), 'America/New_York'), 'America/New York, GMT-5');
 });
 test('large lists have no cap of their own and continue when Google allows more', () => {
   const invitees = Array.from({ length: 130 }, (_, i) => ({ email: `u${i}@x.org`, token: `t${i}` }));
@@ -78,7 +79,7 @@ test('a new organiser gets a designed confirmation email, unless little of the a
   const ask = at => ctx.write(`queue/verify_${id}`, { kind: 'verify', at: new Date(at).toISOString() }), waiting = () => !!ctx.read(`queue/verify_${id}`);
   quota = 40; ask(Date.now()); assert.deepEqual(run(), []); assert.ok(waiting());
   quota = 100; assert.deepEqual(run(), [email]); assert.ok(!waiting());
-  assert.match(mails[0].htmlBody, /<a href="https:\/\/gatherslot\.github\.io\/\?mode=verifyEmail&amp;oobCode=[^"&]+"[^>]*>Confirm my address</); assert.match(mails[0].htmlBody, /src="cid:wordmark"/);
+  assert.match(mails[0].htmlBody, /<a href="https:\/\/gatherslot\.github\.io\/\?mode=verifyEmail&amp;oobCode=[^"&]+"[^>]*>Confirm my address</); assert.match(mails[0].htmlBody, /src="cid:logo"/);
   ask(Date.now() - 2 * H); assert.deepEqual(run(), []); assert.ok(!waiting());
 });
 test('a forgotten password gets a designed email, at most three a day, and nothing for unknown addresses', () => {
