@@ -25,6 +25,8 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-i
 @media (max-width: 760px), (pointer: coarse) { footer { padding-bottom: 64px; } }
 
 button, .btn { font: inherit; font-size: 16px; min-height: 40px; padding: 6px 14px; border: 1px solid var(--ink); border-radius: 3px; background: var(--raise); color: var(--ink); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+/* Pressing the same thing twice in a row must not zoom in on a phone. Pinching still works. */
+button, a, label, summary, input, select { touch-action: manipulation; }
 button:hover:not(:disabled), .btn:hover { background-color: var(--faint); } button:disabled { opacity: .5; cursor: default; }
 .primary, .primary:hover:not(:disabled) { background: var(--brand); border-color: var(--brand); color: var(--on-brand); font-weight: 600; } .primary:hover:not(:disabled) { filter: brightness(.9); }
 .link { border: 0; padding: 0 2px; background: none; color: var(--brand); text-decoration: underline; min-height: 32px; }
