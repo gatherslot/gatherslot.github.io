@@ -18,14 +18,15 @@ export function forDark(hex) {
 
 const svg = inner => { const e = h('span.pic', { 'aria-hidden': 'true' }); e.innerHTML = `<svg viewBox="0 0 24 24">${inner}</svg>`; return e; };
 const rays = [0, 45, 90, 135, 180, 225, 270, 315].map(a => `<path d="M12 1.6v2.6" transform="rotate(${a} 12 12)"/>`).join('');
+let fading;
 const block = h('button.theme', { type: 'button', role: 'switch', 'aria-label': 'Dark mode', title: 'Dark mode', onclick: () => {
   const next = isDark() ? 'light' : 'dark';
-  save('theme', next); root.classList.add('switching'); setTimeout(() => root.classList.remove('switching'), 350);
+  save('theme', next); root.classList.add('switching'); clearTimeout(fading); fading = setTimeout(() => root.classList.remove('switching'), 300);
   block.classList.add('hit'); setTheme(next);
 }, onanimationend: () => block.classList.remove('hit') }, h('span.brick'),
 svg(`<circle cx="12" cy="12" r="4.6" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round">${rays}</g>`), svg('<path fill="currentColor" d="M20 14.6A8.4 8.4 0 0 1 9.4 4 8.4 8.4 0 1 0 20 14.6z"/>'));
 /** Goes next to the answers, where the colours are used. There is one, which moves along to the page that shows it. */
-export const swatches = h('button.sets', { type: 'button', title: 'Change the answer colours', onclick: () => {
+export const swatches = h('button.sets', { type: 'button', onclick: () => {
   const next = ids[(ids.indexOf(root.dataset.answers) + 1) % ids.length];
   save('answers', next); setAnswers(next, true);
 } });
@@ -35,10 +36,11 @@ function setTheme(theme) {
   dispatchEvent(new Event('themechange'));
 }
 function setAnswers(wanted, flip = false) {
-  const id = SETS[wanted] ? wanted : 'standard', [name, more] = SETS[id];
+  const id = SETS[wanted] ? wanted : 'standard';
   root.dataset.answers = id;
-  swatches.setAttribute('aria-label', `Answer colours: ${id === 'standard' ? name : `${name} ${more}`}. Press for the next set.`);
-  swatches.replaceChildren(h(flip ? 'span.trio.flip' : 'span.trio', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), h('span', name, h('br'), more));
+  swatches.setAttribute('aria-label', `Change colours. Now: ${SETS[id].join(' ')}`);
+  swatches.replaceChildren(h(flip ? 'span.trio.flip' : 'span.trio', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), h('span', SETS[id][0], h('br'), SETS[id][1]),
+    h('span.dots', { 'aria-hidden': 'true' }, ids.map(i => h(i === id ? 'i.here' : 'i'))));
 }
 setTheme(load('theme') ?? (device.matches ? 'dark' : 'light'));
 setAnswers(load('answers'));

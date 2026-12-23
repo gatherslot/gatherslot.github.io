@@ -248,9 +248,14 @@ test('dark mode follows the device until someone chooses, and the answer colours
   await p.emulateMedia({ colorScheme: 'dark' }); await p.goto(base); await p.locator('.landing .slot').first().waitFor(); await dark.waitFor();
   assert.deepEqual(await look(), { theme: 'dark', answers: 'standard', page: 'rgb(24, 25, 27)' }); assert.equal(await dark.getAttribute('aria-checked'), 'true');
   await p.emulateMedia({ colorScheme: 'light' }); await p.waitForFunction(() => document.documentElement.dataset.theme === 'light');
-  await dark.click(); assert.equal((await look()).theme, 'dark'); assert.equal(await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--brand')), '#9fb0e6');
+  // Backgrounds fade, words change once and all together: never a colour in between.
+  const seenColours = await p.evaluate(() => { const at = ['h1', '.slot .pick:not(.on)', '.links a', 'body'], seen = at.map(() => new Set());
+    document.querySelector('.theme').click(); const t = performance.now();
+    return new Promise(done => { const f = () => { at.forEach((s, i) => seen[i].add(getComputedStyle(document.querySelector(s))[s === 'body' ? 'backgroundColor' : 'color'])); performance.now() - t < 500 ? requestAnimationFrame(f) : done(seen.map(x => x.size)); }; f(); }); });
+  assert.ok(seenColours.slice(0, 3).every(n => n === 2), String(seenColours)); assert.ok(seenColours[3] > 2, String(seenColours)); await dark.click(); await p.waitForTimeout(500);
+  await dark.click(); await p.waitForTimeout(400); assert.equal((await look()).theme, 'dark'); assert.equal(await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--brand')), 'rgb(159, 176, 230)');
   await dark.click(); await p.waitForTimeout(500); assert.equal((await look()).page, 'rgb(255, 255, 255)');
-  assert.equal(await p.locator('footer .sets').count(), 0); const seen = [await yes()]; for (const name of ['Red-green (deuteranopia)', 'Red-green (protanopia)', 'Blue-yellow (tritanopia)', 'No colour (achromatopsia)']) { await sets.click(); assert.equal((await sets.innerText()).replace(/\s+/g, ' ').trim(), name); seen.push(await yes()); }
+  assert.equal(await p.locator('footer .sets').count(), 0); const seen = [await yes()]; for (const name of ['Red-green (deuteranopia)', 'Red-green (protanopia)', 'Blue-yellow (tritanopia)', 'No colour (achromatopsia)']) { await sets.click(); assert.equal(await sets.getAttribute('aria-label'), `Change colours. Now: ${name}`); assert.equal((await sets.innerText()).replace(/\s+/g, ' ').trim(), name); assert.equal(await p.locator('.dots i').evaluateAll(d => d.findIndex(x => x.className === 'here')), seen.length); seen.push(await yes()); }
   assert.equal(new Set(seen).size, 5); await sets.click(); assert.equal(await yes(), seen[0]); await sets.click(); await dark.click();
   // Both are remembered, against the setting of the device.
   await p.reload(); await dark.waitFor(); const l = await look(); assert.equal(l.theme, 'dark'); assert.equal(l.answers, 'deutan');
