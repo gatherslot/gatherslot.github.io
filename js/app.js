@@ -74,7 +74,7 @@ function landing() {
     h('div', h('h1', 'Find a time that suits the whole group'),
       h('p', 'Paint the possible times onto a calendar and send one link. People answer with a name, and no account.'),
       h('h2', 'Sign in to set up a poll'), signInBox(),
-      h('p.quiet', 'No limit on respondents, no adverts and no paid tier. Only organisers sign in.')),
+      h('p.quiet', 'No set limit on respondents, no adverts and no paid tier. Only organisers sign in.')),
     h('div', board(demo, { a: 'y', b: 'm', d: 'n' }, { tz: S.localZone() }).el)));
 }
 

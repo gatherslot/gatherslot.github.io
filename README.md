@@ -1,6 +1,6 @@
 # GatherSlot
 
-Group availability polls, sign-up sheets and booking pages with no limit on respondents. The site is static and runs on GitHub Pages. Data is stored in Firebase Firestore.
+Group availability polls, sign-up sheets and booking pages with no set limit on respondents. The site is static and runs on GitHub Pages. Data is stored in Firebase Firestore.
 
 Organisers sign in with Google, Microsoft, GitHub or an email address and password. Respondents open a link and give a name, without an account.
 
