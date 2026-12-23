@@ -45,7 +45,7 @@ fieldset { border: 0; padding: 0; margin: 20px 0; } legend { font-weight: 600; p
 .tall .pick { border-top: 1px solid var(--edge); } .tall .time { border-top: 1px solid var(--edge); }
 .slot[data-a=y] .time, .slot[data-a=y] .on, .grid td.y { background: var(--yes); color: var(--yes-ink); } .slot[data-a=m] .time, .slot[data-a=m] .on, .grid td.m { background: var(--maybe); color: var(--maybe-ink); } .slot[data-a=n] .time, .slot[data-a=n] .on, .grid td.n { background: var(--no); color: var(--no-ink); } .slot .on { font-weight: 700; }
 .slot[data-a=y] .on:hover:not(:disabled) { background: var(--yes); } .slot[data-a=m] .on:hover:not(:disabled) { background: var(--maybe); } .slot[data-a=n] .on:hover:not(:disabled) { background: var(--no); }
-.rest { margin-top: 14px; } .grid td .icon { width: 15px; height: 15px; margin-right: 6px; vertical-align: -2px; }
+.rest { margin-top: 14px; } .rest[hidden] { display: none; } .grid td .icon { width: 15px; height: 15px; margin-right: 6px; vertical-align: -2px; }
 .desc { white-space: pre-wrap; overflow-wrap: anywhere; } .answer { border-top: 1px solid var(--line); margin-top: 28px; } .final { border: 2px solid var(--ink); padding: 14px 18px; margin: 18px 0; } .final h2 { margin: 0; }
 
 .scroll { overflow-x: auto; margin: 12px 0; } table { border-collapse: collapse; } th { text-align: left; } .list { width: 100%; min-width: 760px; } .list th, .list td { padding: 10px 14px 10px 0; border-bottom: 1px solid var(--line); vertical-align: middle; } .list td small { display: block; } .list .num { font-variant-numeric: tabular-nums; } .list td.acts { display: table-cell; white-space: nowrap; text-align: right; padding-right: 0; } .list .acts > * + * { margin-left: 8px; }
@@ -80,7 +80,7 @@ dialog { border: 2px solid var(--ink); border-radius: 3px; width: min(820px, 94v
 .mail-table { border: 1px solid var(--edge); border-radius: 3px; overflow: hidden; } .mail-head, .mail-row { display: grid; grid-template-columns: 48px 1fr 44px; } .mail-head { background: var(--faint); font-size: 15px; font-weight: 600; border-bottom: 1px solid var(--edge); } .mail-head span { padding: 6px 10px; } .mail-rows { max-height: 422px; overflow-y: auto; }
 .mail-row { border-bottom: 1px solid var(--line); } .mail-row > span { display: grid; place-items: center; color: var(--soft); font-size: 15px; border-right: 1px solid var(--line); } .mail-row input { border: 0; border-radius: 0; width: 100%; min-width: 0; } .mail-row input:focus-visible { outline-offset: -3px; } .mail-row [aria-invalid=true] { background: var(--no); color: var(--no-ink); } .mail-row button { border: 0; border-left: 1px solid var(--line); border-radius: 0; padding: 0; font-size: 20px; color: var(--soft); } .mail-row button:focus-visible { outline-offset: -3px; } .mail-foot { padding: 6px 10px; }
 .answer-here { position: sticky; bottom: 0; z-index: 3; margin-top: 14px; padding: 4px 0 10px; background: #fff; border-top: 1px solid var(--line); } .missed { border: 1px solid var(--edge); border-radius: 3px; padding: 9px 12px; background: var(--faint); max-width: 760px; } .confirm { margin: 22px 0; } .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-@media (max-width: 760px) { .weeks { --show: var(--few); } .landing { grid-template-columns: 1fr; gap: 28px; } .landing h1 { font-size: 34px; } .big { width: 100%; } .cal-scroll { height: 440px; } body { padding: 0 14px; } .share { flex-wrap: wrap; } .share input { flex-basis: 100%; } }
+@media (max-width: 760px) { .weeks { --show: var(--few); } .landing { grid-template-columns: 1fr; gap: 28px; } .landing h1 { font-size: 34px; } .big { width: 100%; } .signin { max-width: none; } .cal-scroll { height: 440px; } body { padding: 0 14px; } .share { flex-wrap: wrap; } .share input { flex-basis: 100%; } }
 .landing .board .lead { margin-top: 6px; }
 @media (max-width: 520px) { .slot { grid-template-columns: 104px repeat(3, 1fr); } .slot .pick { font-size: 14px; } }
 @media (min-width: 761px) { .tall .slot { grid-template-rows: calc(8px + 22px * var(--wide-lines)) 64px; } }
@@ -91,3 +91,26 @@ dialog { border: 2px solid var(--ink); border-radius: 3px; width: min(820px, 94v
   .polls td { padding: 0; border: 0; } .polls td:first-child, .polls td:nth-child(2) { grid-column: 1 / -1; } .polls td.num::before { content: 'Responses: '; } .polls td:nth-child(4) { text-align: right; }
   .polls td.acts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; white-space: normal; } .polls .acts > * + * { margin-left: 0; }
 }
+
+/* Loading: the two blocks of the logo circle each other, draw back, hit and lock together. Shown only after 0.4 s, so quick pages do not flash. */
+.loader { display: grid; justify-items: center; gap: 14px; padding: 96px 0; animation: appear .25s .4s both; }
+.loader svg { overflow: visible; } .loader p { margin: 0; } .loader rect { fill: #9fb0e6; } .loader path { fill: #2340a8; transform-origin: 16px 16px; }
+.loader .swirl { transform-origin: 16px 16px; animation: swirl 2s infinite; }
+.loader .one { --x: -1px; --y: -.8px; animation: hit 2s infinite; } .loader .two { --x: 1px; --y: .8px; animation: hit 2s infinite; }
+.loader path { animation: lock 2s infinite; }
+@keyframes appear { from { opacity: 0; } }
+/* One turn, then a short jolt of the whole logo at the hit. */
+@keyframes swirl { from { transform: rotate(0); animation-timing-function: cubic-bezier(.45, 0, .3, 1); } 52%, 62% { transform: rotate(360deg) scale(1); } 64% { transform: rotate(360deg) scale(.9); } 68% { transform: rotate(360deg) scale(1.05); } 72%, to { transform: rotate(360deg) scale(1); } }
+/* Distance from the joined position, in multiples of --x and --y: draw back, rush in, overshoot, bounce, rest. */
+@keyframes hit {
+  0%, 48% { transform: translate(calc(5 * var(--x)), calc(5 * var(--y))); animation-timing-function: ease-out; }
+  56% { transform: translate(calc(6 * var(--x)), calc(6 * var(--y))); animation-timing-function: cubic-bezier(.8, 0, 1, .6); }
+  62% { transform: none; animation-timing-function: linear; }
+  64% { transform: translate(calc(-1.6 * var(--x)), calc(-1.6 * var(--y))); }
+  67% { transform: translate(calc(.7 * var(--x)), calc(.7 * var(--y))); }
+  70%, 92% { transform: none; animation-timing-function: ease-in; }
+  to { transform: translate(calc(5 * var(--x)), calc(5 * var(--y))); }
+}
+/* The shared time is there at once, not faded in. */
+@keyframes lock { 0%, 61.9% { opacity: 0; transform: scale(1); } 62% { opacity: 1; transform: scale(1.1); } 64% { opacity: 1; transform: scale(1.45); } 69%, 92% { opacity: 1; transform: scale(1); } 92.1%, to { opacity: 0; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .loader .swirl, .loader rect, .loader path { animation: none; } }

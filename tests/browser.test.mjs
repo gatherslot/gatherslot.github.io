@@ -87,10 +87,13 @@ test('respondents answer without signing in, in their own time zone, and answers
   const cy = await page(); await cy.goto(link); await cy.locator('.slot').first().waitFor(); assert.equal(await cy.getByRole('button', { name: /Convert/ }).count(), 0); assert.equal(await cy.getByText('Bo', { exact: true }).count(), 0);
   // The row takes the colour of its answer, pressing the answer again clears it, and the links fill in several rows.
   const answer = i => cy.locator('.slot').nth(i).getAttribute('data-a'), yes = i => mark(cy, 'Yes', i);
-  await yes(0); assert.equal(await cy.locator('.slot .time').first().evaluate(e => getComputedStyle(e).backgroundColor), 'rgb(169, 220, 177)');
+  assert.equal(await cy.locator('.rest').innerText(), 'Mark all 3 times as no');
+  await yes(0); assert.equal(await cy.locator('.rest').innerText(), 'Mark the 2 unanswered times as no'); assert.equal(await cy.locator('.slot .time').first().evaluate(e => getComputedStyle(e).backgroundColor), 'rgb(169, 220, 177)');
   await yes(0); assert.equal(await answer(0), '');
-  await cy.getByRole('button', { name: /^Yes to all of Mon/ }).click(); await cy.getByRole('button', { name: 'Mark the rest as no' }).click();
-  assert.deepEqual([await answer(0), await answer(1), await answer(2)], ['y', 'y', 'n']); await mark(cy, 'No', 2); assert.equal(await answer(2), '');
+  await cy.getByRole('button', { name: /^Yes to all of Mon/ }).click(); 
+  // The link for the rest says how many times it fills in, and is there only while there are any.
+  const rest = cy.locator('.rest'); assert.equal(await rest.innerText(), 'Mark the 1 unanswered time as no'); await rest.click(); assert.equal(await rest.isVisible(), false);
+  assert.deepEqual([await answer(0), await answer(1), await answer(2)], ['y', 'y', 'n']); await mark(cy, 'No', 2); assert.equal(await answer(2), ''); assert.equal(await rest.isVisible(), true);
   await shot(cy, '3c-respond-desktop'); await send(cy, '=Cy');
   await org.getByRole('button', { name: 'Refresh' }).click(); await org.getByText('2 responses', { exact: true }).waitFor();
   await org.getByRole('button', { name: 'Show answers to respondents' }).click(); await org.getByRole('button', { name: 'Hide answers from respondents' }).waitFor(); await shot(org, '4-results');
@@ -229,3 +232,13 @@ test('another organiser cannot open the results, and delete removes the poll', a
   const p = await page(); await p.goto(link); await p.getByText('does not lead to a poll').waitFor();
 });
 test('no unexpected errors in the browser console', () => assert.deepEqual(errors, []));
+test('the logo animation shows only when loading takes a moment, and stands still if motion is unwanted', async () => {
+  const p = await page({ width: 390, height: 800 }); let release; const held = new Promise(r => { release = r; });
+  await p.route('**/vendor/firebase.js', async r => { await held; await r.continue(); });
+  await p.goto(base, { waitUntil: 'commit' }); const box = p.locator('.loader'), seen = () => box.evaluate(e => +getComputedStyle(e).opacity);
+  await box.waitFor({ state: 'attached' }); assert.ok(await box.evaluate(e => { const a = e.getAnimations()[0]; a.pause(); a.currentTime = 300; const early = getComputedStyle(e).opacity === '0'; a.play(); return early; }));
+  await p.waitForTimeout(700); assert.equal(await seen(), 1);
+  const r = await box.locator('svg').boundingBox(); assert.ok(Math.abs(r.x + r.width / 2 - 195) <= 1);
+  await p.emulateMedia({ reducedMotion: 'reduce' }); assert.equal(await box.locator('.swirl').evaluate(e => getComputedStyle(e).animationName), 'none');
+  release(); await p.locator('.landing').waitFor(); assert.equal(await box.count(), 0); await p.context().close();
+});

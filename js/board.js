@@ -40,7 +40,15 @@ export function board(poll, answers, { tz, left = () => null, readonly = false, 
       if (!readonly) { b.disabled = full(s); b.setAttribute('aria-label', `${fmtTime(s, tz)}${s.label ? `, ${s.label}` : ''}: ${word(s)}`); }
     }
   }
-  const set = (s, a) => { if (a) answers[s.id] = a; else delete answers[s.id]; refresh(s); };
+  const set = (s, a) => { if (a) answers[s.id] = a; else delete answers[s.id]; refresh(s); countRest(); };
+  // Fills in only what is still empty, says how many times that is, and disappears once there is nothing left to fill.
+  const rest = choices && h('button.link.rest', { type: 'button', onclick: () => poll.slots.forEach(s => { if (!answers[s.id]) set(s, 'n'); }) });
+  function countRest() {
+    if (!rest) return;
+    const n = poll.slots.filter(s => !answers[s.id]).length, all = n === poll.slots.length;
+    rest.hidden = !n;
+    rest.textContent = n === 1 ? 'Mark the 1 unanswered time as no' : `Mark ${all ? 'all' : 'the'} ${n} ${all ? '' : 'unanswered '}times as no`;
+  }
   /** Pressing the current answer again clears it. */
   function press(s, a) {
     const value = answers[s.id] === a ? undefined : a;
@@ -79,7 +87,7 @@ export function board(poll, answers, { tz, left = () => null, readonly = false, 
   }
   const lead = h('p.lead');
   function draw() {
-    rows.clear(); cal = null;
+    rows.clear(); cal = null; countRest();
     lead.textContent = view === 'calendar' ? 'Pick a time, then answer below.' : 'Choose an answer for each time.';
     if (view === 'calendar') drawCalendar(); else drawList();
   }
@@ -93,7 +101,7 @@ export function board(poll, answers, { tz, left = () => null, readonly = false, 
   const long = Math.max(...poll.slots.map(s => (s.label ?? '').length)) + (poll.slots.some(isNew) ? 10 : 0);
   const lines = per => String(Math.max(1, Math.ceil(long / per)));
   const el = h(labelled ? 'div.board.tall' : 'div.board', { style: { '--lines': lines(30), '--wide-lines': lines(75) } }, views && !readonly && h('div.views', { role: 'group', 'aria-label': 'Show the times as' }, tabs), choices && lead, days,
-    choices && h('button.link.rest', { type: 'button', onclick: () => poll.slots.forEach(s => { if (!answers[s.id]) set(s, 'n'); }) }, 'Mark the rest as no'));
+    rest);
   return { el, draw, setZone(zone) { tz = zone; draw(); } };
 }
 
