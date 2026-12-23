@@ -66,7 +66,7 @@ test('respondents answer without signing in, in their own time zone, and answers
   const bo = await page({ width: 390, height: 844 }, 'Europe/Amsterdam'); await bo.goto(link); await bo.locator('.slot').first().waitFor();
   assert.match(await bo.locator('.slot').first().innerText(), /09:00\s+to 10:00/); await bo.getByRole('button', { name: /Convert to my time/ }).click();
   assert.match(await bo.locator('.slot').first().innerText(), /10:00\s+to 11:00/);
-  await mark(bo, 'Yes', 0); await mark(bo, 'If need be', 1); await mark(bo, 'No', 2); assert.equal(await bo.locator('.lead-row .sets').count(), 1); await shot(bo, '3-respond-phone'); await bo.locator('.sets').click(); await shot(bo, '3e-list-phone'); await bo.keyboard.press('Escape');
+  await mark(bo, 'Yes', 0); await mark(bo, 'If need be', 1); await mark(bo, 'No', 2); assert.equal(await bo.locator('.lead-row .sets').count(), 1); await shot(bo, '3-respond-phone');
   await bo.getByRole('button', { name: /Back to Europe\/London/ }).click(); assert.match(await bo.locator('.slot').nth(1).innerText(), /14:00[\s\S]*If need be/);
   const sizes = await bo.locator('.slot').evaluateAll(t => [...new Set(t.map(x => `${x.offsetWidth}x${x.offsetHeight}`))]); assert.equal(sizes.length, 1);
   // Every day has the same structure, so rows line up under each other.
@@ -96,7 +96,7 @@ test('respondents answer without signing in, in their own time zone, and answers
   assert.deepEqual([await answer(0), await answer(1), await answer(2)], ['y', 'y', 'n']); await mark(cy, 'No', 2); assert.equal(await answer(2), ''); assert.equal(await rest.isVisible(), true);
   await shot(cy, '3c-respond-desktop'); await send(cy, '=Cy');
   await org.getByRole('button', { name: 'Refresh' }).click(); await org.getByText('2 responses', { exact: true }).waitFor();
-  await org.getByRole('button', { name: 'Show answers to respondents' }).click(); await org.getByRole('button', { name: 'Hide answers from respondents' }).waitFor(); assert.equal(await org.locator('.palette .sets').count(), 1); await shot(org, '4-results'); await org.locator('.sets').click(); await org.waitForTimeout(100); await shot(org, '4c-results-list'); await org.keyboard.press('Escape');
+  await org.getByRole('button', { name: 'Show answers to respondents' }).click(); await org.getByRole('button', { name: 'Hide answers from respondents' }).waitFor(); assert.equal(await org.locator('.palette .sets').count(), 1); await shot(org, '4-results');
   await cy.goto(base); await cy.goto(link); await cy.getByText('2 responses so far').waitFor();
 });
 test('downloads', async () => {
@@ -250,17 +250,12 @@ test('dark mode follows the device until someone chooses, and the answer colours
   await p.emulateMedia({ colorScheme: 'light' }); await p.waitForFunction(() => document.documentElement.dataset.theme === 'light');
   await dark.click(); assert.equal((await look()).theme, 'dark'); assert.equal(await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--brand')), '#9fb0e6');
   await dark.click(); await p.waitForTimeout(500); assert.equal((await look()).page, 'rgb(255, 255, 255)');
-  assert.equal(await p.locator('footer .sets').count(), 0); const seen = [await yes()], list = p.locator('.set-list'), swatch = l => l.locator('i').first().evaluate(e => getComputedStyle(e).backgroundColor);
-  for (const name of ['Red-green (deuteranopia)', 'Red-green (protanopia)', 'Blue-yellow (tritanopia)', 'No colour (achromatopsia)', 'Standard answer colours']) {
-    // Every set in the list shows its own colours, whichever is in use.
-    await sets.click(); const option = list.getByRole('button', { name }), shown = await swatch(option); await option.click();
-    assert.ok(await list.isHidden()); assert.equal((await sets.innerText()).replace(/\s+/g, ' ').trim(), name); assert.equal(await yes(), shown); seen.push(shown);
-  }
-  assert.equal(new Set(seen).size, 5); assert.equal(seen.at(-1), seen[0]);
-  await sets.click(); await p.keyboard.press('Escape'); assert.ok(await list.isHidden()); await sets.click(); await p.locator('h1').click(); assert.ok(await list.isHidden());
-  await dark.click(); await p.waitForTimeout(400); await sets.click(); assert.equal(await swatch(list.getByRole('button', { name: 'Standard' })), 'rgb(31, 107, 58)');
-  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await shot(p, '9a-list-open'); await list.getByRole('button', { name: /deuteranopia/ }).click();
+  assert.equal(await p.locator('footer .sets').count(), 0); const seen = [await yes()]; for (const name of ['Red-green (deuteranopia)', 'Red-green (protanopia)', 'Blue-yellow (tritanopia)', 'No colour (achromatopsia)']) { await sets.click(); assert.equal((await sets.innerText()).replace(/\s+/g, ' ').trim(), name); seen.push(await yes()); }
+  assert.equal(new Set(seen).size, 5); await sets.click(); assert.equal(await yes(), seen[0]); await sets.click(); await dark.click();
   // Both are remembered, against the setting of the device.
   await p.reload(); await dark.waitFor(); const l = await look(); assert.equal(l.theme, 'dark'); assert.equal(l.answers, 'deutan');
-  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await shot(p, '9-dark-phone'); await p.context().close();
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); // In every set the swatches have the same colours as the answers.
+  const fill = l => l.evaluate(e => getComputedStyle(e).backgroundColor);
+  await p.mouse.move(0, 0); await shot(p, '9-dark-phone');
+  for (let set = 0; set < 5; set++) { for (const [i, k] of ['y', 'm', 'n'].entries()) assert.equal(await fill(p.locator('.trio i').nth(i)), await fill(p.locator(`.slot[data-a=${k}] .time`).first())); await sets.click(); } await p.context().close();
 });

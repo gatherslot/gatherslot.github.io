@@ -3,16 +3,14 @@
 :root {
   color-scheme: light; --page: #fff; --raise: #fff; --hours: #dfe3e8; --danger: #a3201b; --brand: #2340a8; --on-brand: #fff; --ink: #1c2430; --soft: #55606f; --line: #c9ced6; --faint: #f1f3f5;
   --stripe: #e9ebee;
-  --edge: #7b8694;
+  --edge: #7b8694; --yes: #a9dcb1; --yes-ink: #0f4524; --maybe: #fbdc85; --maybe-ink: #523900; --no: #f6bfb6; --no-ink: #6d1a10;
 }
-[data-theme=dark] { color-scheme: dark; --page: #18191b; --raise: #222427; --ink: #ececee; --soft: #adb0b6; --line: #35373b; --faint: #292b2f; --stripe: #2f3135; --edge: #70747c; --hours: #303236; --danger: #ff9c8f; }
-/* The standard answer colours, then a set for each type of colour blindness, measured to be easy to tell apart with that type.
-   They work on the whole page and on a single element, such as the swatches in the list. */
-[data-answers=standard] { --yes: #a9dcb1; --yes-ink: #0f4524; --maybe: #fbdc85; --maybe-ink: #523900; --no: #f6bfb6; --no-ink: #6d1a10; } :is([data-theme=dark], [data-theme=dark] *)[data-answers=standard] { --yes: #1f6b3a; --yes-ink: #dcf7e2; --maybe: #7a5a00; --maybe-ink: #fff0c2; --no: #8a2f24; --no-ink: #ffe0db; }
-[data-answers=deutan] { --yes: #8dbdf0; --yes-ink: #0a2f55; --maybe: #fdf0b8; --maybe-ink: #4d3a00; --no: #b4500f; --no-ink: #ffffff; } :is([data-theme=dark], [data-theme=dark] *)[data-answers=deutan] { --yes: #2f6fb8; --yes-ink: #ffffff; --maybe: #f1dc8c; --maybe-ink: #3a2c00; --no: #8a3a06; --no-ink: #ffe6d5; }
-[data-answers=protan] { --yes: #7cc7f2; --yes-ink: #06334d; --maybe: #ffe680; --maybe-ink: #463700; --no: #7d4a00; --no-ink: #ffffff; } :is([data-theme=dark], [data-theme=dark] *)[data-answers=protan] { --yes: #2478b5; --yes-ink: #ffffff; --maybe: #ffe07a; --maybe-ink: #352a00; --no: #6b4310; --no-ink: #ffecd2; }
-[data-answers=tritan] { --yes: #6fcfbd; --yes-ink: #063b32; --maybe: #f7ccd9; --maybe-ink: #5a1f33; --no: #b0184a; --no-ink: #ffffff; } :is([data-theme=dark], [data-theme=dark] *)[data-answers=tritan] { --yes: #0f7a6b; --yes-ink: #ffffff; --maybe: #f3c9d6; --maybe-ink: #47142a; --no: #9c1642; --no-ink: #ffe3ea; }
-[data-answers=grey] { --yes: #33383f; --yes-ink: #ffffff; --maybe: #969ca5; --maybe-ink: #101215; --no: #dde0e4; --no-ink: #22262c; } :is([data-theme=dark], [data-theme=dark] *)[data-answers=grey] { --yes: #f0f1f3; --yes-ink: #18191b; --maybe: #94979d; --maybe-ink: #101113; --no: #4a4d53; --no-ink: #ffffff; }
+[data-theme=dark] { color-scheme: dark; --page: #18191b; --raise: #222427; --ink: #ececee; --soft: #adb0b6; --line: #35373b; --faint: #292b2f; --stripe: #2f3135; --edge: #70747c; --hours: #303236; --danger: #ff9c8f; --yes: #1f6b3a; --yes-ink: #dcf7e2; --maybe: #7a5a00; --maybe-ink: #fff0c2; --no: #8a2f24; --no-ink: #ffe0db; }
+/* Answer colours for each type of colour blindness, measured to be easy to tell apart with that type. */
+[data-answers=deutan] { --yes: #8dbdf0; --yes-ink: #0a2f55; --maybe: #fdf0b8; --maybe-ink: #4d3a00; --no: #b4500f; --no-ink: #ffffff; } [data-theme=dark][data-answers=deutan] { --yes: #2f6fb8; --yes-ink: #ffffff; --maybe: #f1dc8c; --maybe-ink: #3a2c00; --no: #8a3a06; --no-ink: #ffe6d5; }
+[data-answers=protan] { --yes: #7cc7f2; --yes-ink: #06334d; --maybe: #ffe680; --maybe-ink: #463700; --no: #7d4a00; --no-ink: #ffffff; } [data-theme=dark][data-answers=protan] { --yes: #2478b5; --yes-ink: #ffffff; --maybe: #ffe07a; --maybe-ink: #352a00; --no: #6b4310; --no-ink: #ffecd2; }
+[data-answers=tritan] { --yes: #6fcfbd; --yes-ink: #063b32; --maybe: #f7ccd9; --maybe-ink: #5a1f33; --no: #b0184a; --no-ink: #ffffff; } [data-theme=dark][data-answers=tritan] { --yes: #0f7a6b; --yes-ink: #ffffff; --maybe: #f3c9d6; --maybe-ink: #47142a; --no: #9c1642; --no-ink: #ffe3ea; }
+[data-answers=grey] { --yes: #33383f; --yes-ink: #ffffff; --maybe: #969ca5; --maybe-ink: #101215; --no: #dde0e4; --no-ink: #22262c; } [data-theme=dark][data-answers=grey] { --yes: #f0f1f3; --yes-ink: #18191b; --maybe: #94979d; --maybe-ink: #101113; --no: #4a4d53; --no-ink: #ffffff; }
 * { box-sizing: border-box; }
 body { margin: 0 auto; max-width: 1120px; padding: 0 20px; background: var(--page); color: var(--ink); font: 17px/1.5 Atkinson, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 h1, h2, h3 { line-height: 1.2; margin: 0; text-wrap: balance; }
@@ -123,14 +121,13 @@ dialog { background: var(--page); border: 2px solid var(--ink); border-radius: 3
 @keyframes lock { 0%, 61.9% { opacity: 0; transform: scale(1); } 62% { opacity: 1; transform: scale(1.1); } 64% { opacity: 1; transform: scale(1.45); } 69%, 92% { opacity: 1; transform: scale(1); } 92.1%, to { opacity: 0; transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .loader .swirl, .loader rect, .loader path { animation: none; } }
 
-/* Swatches next to the answers that open a list of answer colours, and a block in the footer that knocks between sun and moon. */
+/* Swatches next to the answers that flip to the next set of answer colours, and a block in the footer that knocks between sun and moon. */
 .links { display: flex; flex-wrap: wrap; gap: 8px 24px; } .theme { margin-left: auto; }
-.lead-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 22px 0 6px; } .lead-row .lead { margin: 0; line-height: 1.3; } .palette-menu { position: relative; flex: none; margin-left: auto; } .lead-row + div > .day:first-child { margin-top: 14px; } .palette { display: flex; margin: 12px 0; } .palette .palette-menu { margin: 0; }
+.lead-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 22px 0 6px; } .lead-row .lead { margin: 0; line-height: 1.3; } .sets { flex: none; margin-left: auto; } .lead-row + div > .day:first-child { margin-top: 14px; } .palette { display: flex; margin: 12px 0; } .palette .sets { margin: 0; }
 .sets { min-height: 46px; min-width: 176px; padding: 4px 12px 4px 9px; gap: 10px; border-color: var(--edge); font-size: 15px; line-height: 1.15; justify-content: flex-start; text-align: left; }
-.sets::after { content: ''; width: 8px; height: 8px; margin: -4px 2px 0 auto; border: solid var(--soft); border-width: 0 2px 2px 0; transform: rotate(45deg); } .sets[aria-expanded=true]::after { margin-top: 5px; transform: rotate(225deg); }
-.set-list { position: absolute; top: calc(100% + 6px); right: 0; z-index: 5; width: 236px; display: grid; gap: 6px; padding: 10px; background: var(--page); border: 1px solid var(--ink); border-radius: 3px; } .set-list[hidden] { display: none; } .palette .set-list { right: auto; left: 0; }
-.set-list button { min-height: 46px; padding: 4px 9px; gap: 10px; border-color: var(--edge); font-size: 15px; line-height: 1.15; justify-content: flex-start; text-align: left; } .set-list [aria-pressed=true] { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand); }
-.trio { display: flex; gap: 3px; } .trio i { width: 13px; height: 24px; border: 1px solid var(--edge); border-radius: 2px; background: var(--yes); } .trio i:nth-child(2) { background: var(--maybe); } .trio i:nth-child(3) { background: var(--no); }
+.trio { display: flex; gap: 3px; } .trio i { width: 15px; height: 26px; border: 1px solid var(--edge); border-radius: 2px; background: var(--yes); } .trio i:nth-child(2) { background: var(--maybe); } .trio i:nth-child(3) { background: var(--no); }
+/* A light grey line around small dark blocks makes their colour look different from the answers. */
+[data-theme=dark] .trio i { border: 0; }
 .flip i { animation: flip .28s ease-out both; } .flip i:nth-child(2) { animation-delay: .09s; } .flip i:nth-child(3) { animation-delay: .18s; } @keyframes flip { from { transform: scaleX(0); } }
 .theme { position: relative; display: grid; grid-template-columns: 40px 40px; width: 82px; height: 44px; padding: 0; border-color: var(--edge); color: var(--soft); } .pic { display: grid; place-items: center; position: relative; } .pic svg { width: 20px; height: 20px; }
 .brick { position: absolute; left: 3px; top: 4px; width: 34px; height: 34px; border-radius: 2px; background: #9fb0e6; } .theme[aria-checked=true] .brick { transform: translateX(40px); } .theme[aria-checked=false] .brick + .pic, .theme[aria-checked=true] .pic:last-child { color: #14224f; }

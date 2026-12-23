@@ -65,7 +65,7 @@ The mail script also keeps a private spreadsheet, **GatherSlot usage**, in the G
 
 ## Display
 
-The footer has a switch for light and dark. A button above the answers opens a list of answer colours: the standard set, and one for each type of colour blindness. Without a choice, the page follows the device's light or dark setting. Both choices stay in the browser. The colours are at the top of `css/style.css`. Emails and downloads always use the standard colours.
+The footer has a switch for light and dark. A button above the answers steps through the answer colours: the standard set, and one for each type of colour blindness. Without a choice, the page follows the device's light or dark setting. Both choices stay in the browser. The colours are at the top of `css/style.css`. Emails and downloads always use the standard colours.
 
 ## Limits
 
