@@ -497,11 +497,13 @@ async function actionPage() {
     }) }, 'Confirm my address'));
 }
 
+const loader = main.querySelector('.loader').cloneNode(true);
 async function route() {
   if (leaveCheck && location.hash !== current && !leaveCheck()) { history.replaceState(null, '', current || '#/'); return; }
   leaveCheck = null; current = location.hash;
   const [, page = '', id, token] = location.hash.split('/');
-  main.replaceChildren(h('p.quiet', 'Loading…'));
+  // Left alone if it is already there, so that the animation does not start again.
+  if (!main.querySelector('.loader')) main.replaceChildren(loader.cloneNode(true));
   try {
     if (page !== 'p') { await db.authReady(); chrome(); }
     if (action && page) endAction();
