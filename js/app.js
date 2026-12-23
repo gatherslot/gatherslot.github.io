@@ -459,7 +459,7 @@ function confirmPage() {
       h('button', { onclick: act(async () => { await db.sendConfirmation(true); toast('Sent again, this time by Google Firebase. It looks plainer.'); }) }, 'Send it again'), out));
 }
 const privacy = () => show('Privacy', h('div.prose', h('h1', 'Privacy'),
-  h('p', 'GatherSlot is a personal, non-commercial project. It has no adverts, analytics or tracking.'),
+  h('p', 'GatherSlot is a personal, non-commercial project. It has no adverts or tracking. The person who runs the site sees daily totals, such as how many people organise or answer polls.'),
   h('h2', 'If you answer a poll'),
   h('p', 'The site stores your name, answers and optional comment. The organiser can see them. Other respondents can see them only if the organiser allows it, and the page says so before you send. A random identifier in your browser lets you change your answer later.'),
   h('h2', 'If you organise a poll'),

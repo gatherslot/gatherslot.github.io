@@ -1,6 +1,7 @@
 /**
  * GatherSlot mail script. It runs in the site owner's Google account. Every minute it
  * sends what is waiting. Every five minutes it also sends reminders and deletes polls that have expired.
+ * Once a day it adds a line to a private "GatherSlot usage" spreadsheet in that same account.
  * It has no web address, so nobody can call it from outside. Run setup() once by hand.
  */
 var PROJECT = 'gatherslot';
@@ -10,6 +11,9 @@ var BASE = 'https://firestore.googleapis.com/v1/projects/' + PROJECT + '/databas
 var ACCOUNTS = 'https://identitytoolkit.googleapis.com/v1/projects/' + PROJECT + '/accounts';
 // Account emails stop below this many emails left today, so new accounts cannot use up the invitations.
 var KEEP = 40;
+var MONITORING = 'https://monitoring.googleapis.com/v3/projects/' + PROJECT + '/timeSeries';
+// The free allowance per day, and the total for storage. The owner gets an email once a day reaches WARN of any of them.
+var FREE = { reads: 50000, writes: 20000, emails: 100, storage: 1024 }, WARN = 0.5;
 
 function setup() {
   // Stop here with a readable error if the database cannot be reached.
@@ -18,12 +22,16 @@ function setup() {
   // Google allows a personal account 90 minutes of runtime a day, so only the short job runs every minute.
   ScriptApp.newTrigger('sendWaiting').timeBased().everyMinutes(1).create();
   ScriptApp.newTrigger('tick').timeBased().everyMinutes(5).create();
+  // Shortly after midnight in California, when Firebase starts a new day.
+  ScriptApp.newTrigger('daily').timeBased().everyDays(1).atHour(9).create();
   tick();
+  daily();
   console.log('Ready. Emails left today: ' + MailApp.getRemainingDailyQuota());
 }
 
 function sendWaiting() { runJobs([sendQueue], 1000); }
 function tick() { runJobs([sendQueue, sendReminders, sendDeadlineNotices, deleteExpired], 30000); }
+function daily() { runJobs([trackUsage], 30000); }
 
 /** One run at a time, so nobody gets the same email twice. */
 function runJobs(jobs, wait) {
@@ -175,6 +183,84 @@ function deleteExpired() {
   });
 }
 
+// ---- Usage tracker
+
+/** Firebase counts its free allowance per day in California. */
+function quotaDay(ms) { return Utilities.formatDate(new Date(ms), 'America/Los_Angeles', 'yyyy-MM-dd'); }
+
+/** Adds yesterday to the spreadsheet: totals only, no names or addresses. */
+function trackUsage() {
+  var props = PropertiesService.getScriptProperties(), now = Date.now(), offset = Utilities.formatDate(new Date(now), 'America/Los_Angeles', 'Z');
+  var end = Date.parse(quotaDay(now) + 'T00:00:00' + offset.slice(0, 3) + ':' + offset.slice(3)), start = end - 86400000, day = quotaDay(end - 43200000);
+  var people = countPeople(start, end);
+  var used = {
+    reads: metric('document/read_ops_count', 'ALIGN_DELTA', start, end), writes: metric('document/write_ops_count', 'ALIGN_DELTA', start, end),
+    emails: Number(props.getProperty('sent ' + day) || 0), storage: metric('storage/data_and_index_storage_bytes', 'ALIGN_MAX', start, end),
+  };
+  if (used.storage !== null) used.storage = Math.round(used.storage / 104857.6) / 10;
+  var top = Object.keys(FREE).reduce(function (best, k) { return used[k] / FREE[k] > used[best] / FREE[best] ? k : best; }, 'emails');
+  var share = used[top] / FREE[top], cell = function (v) { return v === null ? 'not available' : v; };
+  var sheet = usageSheet(props), page = sheet.getSheets()[0];
+  // Running setup() again on the same day replaces the line instead of adding a second one.
+  var row = props.getProperty('lastDay') === day && page.getLastRow() > 1 ? page.getLastRow() : page.getLastRow() + 1;
+  var values = [day, people.organisers, people.respondents, people.fresh, people.active, cell(used.reads), cell(used.writes), used.emails, cell(used.storage), share];
+  page.getRange(row, 1, 1, values.length).setValues([values]);
+  page.getRange(row, values.length).setNumberFormat('0%').setBackground(share >= 0.8 ? '#f4b6ae' : share >= WARN ? '#f9dc8c' : '#ffffff');
+  props.setProperty('lastDay', day);
+  props.deleteProperty('sent ' + quotaDay(start - 43200000));
+  console.log('Usage tracker: ' + sheet.getUrl());
+  // At most one warning a week, so a busy period does not fill the inbox.
+  if (share < WARN || now - Number(props.getProperty('warned') || 0) < 6.5 * 86400000 || MailApp.getRemainingDailyQuota() < 1) return;
+  var names = { reads: 'database reads', writes: 'database writes', emails: 'emails', storage: 'MB of storage' };
+  send(Session.getEffectiveUser().getEmail(), 'GatherSlot used ' + Math.round(share * 100) + '% of a free limit', {
+    text: 'On ' + day + ', GatherSlot used ' + used[top] + ' of ' + FREE[top] + ' free ' + names[top] + '.',
+    more: 'This is the time to decide how to handle more use. ' + (people.organisers + people.respondents) + ' people have used the site so far.',
+    button: 'See the usage tracker', link: sheet.getUrl(), why: 'You get this email because you run GatherSlot. It comes at most once a week.',
+  });
+  props.setProperty('warned', String(now));
+}
+
+/** Everyone with an account. Respondents have one without a name or address, tied to their browser. */
+function countPeople(start, end) {
+  var n = { organisers: 0, respondents: 0, fresh: 0, active: 0 }, token = '';
+  do {
+    var r = call('get', ':batchGet?maxResults=1000' + (token ? '&nextPageToken=' + encodeURIComponent(token) : ''), null, ACCOUNTS) || {};
+    (r.users || []).forEach(function (u) {
+      var made = Number(u.createdAt), seen = Math.max(made, Number(u.lastLoginAt) || 0, Date.parse(u.lastRefreshAt) || 0);
+      if (u.email || (u.providerUserInfo || []).length) n.organisers++; else n.respondents++;
+      if (made >= start && made < end) n.fresh++;
+      if (seen >= end - 30 * 86400000) n.active++;
+    });
+    token = (r.users || []).length ? r.nextPageToken : '';
+  } while (token);
+  return n;
+}
+
+/** One number for the day from Google Cloud Monitoring, or null if it cannot be read. */
+function metric(name, aligner, start, end) {
+  var sum = aligner === 'ALIGN_DELTA', query = {
+    filter: 'metric.type = "firestore.googleapis.com/' + name + '"', 'interval.startTime': new Date(start).toISOString(), 'interval.endTime': new Date(end).toISOString(),
+    'aggregation.alignmentPeriod': '86400s', 'aggregation.perSeriesAligner': aligner, 'aggregation.crossSeriesReducer': 'REDUCE_SUM', view: 'FULL',
+  };
+  try {
+    var r = call('get', '?' + Object.keys(query).map(function (k) { return k + '=' + encodeURIComponent(query[k]); }).join('&'), null, MONITORING) || {};
+    var points = [];
+    (r.timeSeries || []).forEach(function (t) { t.points.forEach(function (p) { points.push(Number(p.value.int64Value || p.value.doubleValue || 0)); }); });
+    return points.reduce(function (a, b) { return sum ? a + b : Math.max(a, b); }, 0);
+  } catch (e) { console.error(name + ': ' + e); return null; }
+}
+
+function usageSheet(props) {
+  var id = props.getProperty('sheet');
+  if (id) { try { return SpreadsheetApp.openById(id); } catch (e) { console.error('A new spreadsheet is made, because the old one does not open: ' + e); } }
+  var sheet = SpreadsheetApp.create('GatherSlot usage'), page = sheet.getSheets()[0];
+  var head = ['Day (California)', 'Organisers so far', 'Respondents so far', 'New people that day', 'People active in 30 days', 'Database reads', 'Database writes', 'Emails', 'Storage (MB)', 'Closest to a free limit'];
+  page.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold').setWrap(true);
+  page.setFrozenRows(1);
+  props.setProperty('sheet', sheet.getId()); props.deleteProperty('lastDay');
+  return sheet;
+}
+
 // ---- Email text
 
 function site(poll) { return SITES.indexOf(poll.site) >= 0 ? poll.site : SITES[0]; }
@@ -189,6 +275,11 @@ function send(to, subject, mail, replyTo) {
   if (replyTo) options.replyTo = replyTo;
   var plain = [mail.text, (mail.list || []).join('\n'), mail.more, mail.button + ': ' + mail.link, '--\nGatherSlot\n' + mail.why];
   MailApp.sendEmail(to, subject.slice(0, 200), plain.filter(Boolean).join('\n\n'), options);
+  // Counting is for the usage tracker only. If it fails, the email has still gone out and must not go twice.
+  try {
+    var props = PropertiesService.getScriptProperties(), key = 'sent ' + quotaDay(Date.now());
+    props.setProperty(key, String(Number(props.getProperty(key) || 0) + 1));
+  } catch (e) { console.error('Email count: ' + e); }
 }
 /**
  * One table row per part, spaced with cell padding, and the font on every cell. Outlook for Windows
@@ -236,7 +327,7 @@ function call(method, path, body, base) {
   });
   var code = res.getResponseCode();
   if (code === 404) return null;
-  if (code >= 300) throw new Error((base ? 'Accounts ' : 'Firestore ') + code + ': ' + res.getContentText().slice(0, 300));
+  if (code >= 300) throw new Error((!base ? 'Firestore ' : base === MONITORING ? 'Monitoring ' : 'Accounts ') + code + ': ' + res.getContentText().slice(0, 300));
   return JSON.parse(res.getContentText() || '{}');
 }
 function wrap(d) { return { path: d.name.split('/documents/')[1], data: decode({ mapValue: d }), updateTime: d.updateTime }; }
