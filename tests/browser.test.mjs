@@ -221,7 +221,10 @@ test('another organiser cannot open the results, and delete removes the poll', a
   await eve.goto(link.replace('emulator=ann', 'emulator=eve').replace('#/p/', '#/m/')); await eve.getByRole('heading', { name: /Nothing here|did not load/ }).waitFor(); await eve.close();
   errors = errors.filter(e => !/permission|403|400|evaluation error/i.test(e));
   await org.getByRole('link', { name: 'My polls' }).first().click(); await org.locator('tbody tr').nth(2).waitFor(); await org.waitForTimeout(500); await shot(org, '7-list');
-  await org.getByRole('link', { name: 'Reading group', exact: true }).click(); await org.getByRole('button', { name: 'Delete this poll' }).click(); await org.getByText('Deleted.').waitFor();
+  await org.getByRole('link', { name: 'Reading group', exact: true }).click(); await org.getByLabel('Link to share').waitFor(); await org.getByRole('button', { name: 'Delete Reading group', exact: true }).click(); await org.getByText('Deleted.').waitFor();
+  // The list has the same button, and leaves the other polls alone.
+  const rows = org.locator('.list tbody tr'); await rows.first().waitFor(); const before = await rows.count(); await shot(org, '9-list-delete'); await org.setViewportSize({ width: 390, height: 700 }); assert.equal(await org.locator('.polls').evaluate(t => t.getBoundingClientRect().right <= innerWidth && [...t.querySelectorAll('.danger')].every(b => b.getBoundingClientRect().right <= innerWidth)), true); await shot(org, '9b-list-phone'); await org.setViewportSize({ width: 1200, height: 900 }); assert.ok(before > 1);
+  await rows.first().getByRole('button', { name: /^Delete / }).click(); await org.waitForFunction(n => document.querySelectorAll('.list tbody tr').length === n - 1, before);
   const p = await page(); await p.goto(link); await p.getByText('does not lead to a poll').waitFor();
 });
 test('no unexpected errors in the browser console', () => assert.deepEqual(errors, []));

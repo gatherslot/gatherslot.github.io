@@ -31,7 +31,7 @@ function chrome(poll) {
   const u = db.user();
   brand(poll?.colour);
   top.replaceChildren(
-    poll?.logo ? h('img.logo', { src: poll.logo, alt: poll.organiser || 'Logo' }) : h('a.home', { href: '#/' }, 'GatherSlot'),
+    poll?.logo ? h('img.logo', { src: poll.logo, alt: poll.organiser || 'Logo' }) : h('a.home', { href: '#/' }, h('img', { src: 'icon.svg?v=4', alt: '', width: 30, height: 30 }), 'GatherSlot'),
     poll ? '' : u ? h('nav', h('a', { href: '#/' }, 'My polls'), h('button.link', { onclick: act(async () => { await db.signOut(); go('#/'); }) }, 'Sign out'))
       : h('nav', h('a', { href: '#/signin' }, 'Sign in')));
   foot.replaceChildren(h('a', { href: '#/privacy' }, 'Privacy'), poll ? h('a', { href: '#/' }, 'Set up your own poll') : '');
@@ -81,6 +81,11 @@ function landing() {
     h('div', board(demo, { a: 'y', b: 'm', d: 'n' }, { tz: S.localZone() }).el)));
 }
 
+const deleteButton = poll => h('button.danger', { 'aria-label': `Delete ${poll.title}`, onclick: act(async () => {
+  if (!confirm(`Delete “${poll.title}” and all its responses? This cannot be undone.`)) return;
+  await db.deletePoll(poll.id); toast('Deleted.'); go('#/');
+}) }, 'Delete');
+
 async function home() {
   if (!db.user()) return landing();
   const polls = await db.listPolls();
@@ -92,10 +97,10 @@ async function home() {
       h('td', h('a', { href: `#/m/${p.id}` }, p.title), h('small', TYPES[p.type][0])),
       h('td', `${S.fmtDay(s[0], tz)}${s.length > 1 ? ` to ${S.fmtDay(s.at(-1), tz)}` : ''}`),
       h('td.num', count), h('td', S.isOpen(p) ? 'Open' : 'Closed', p.finalIds.length > 0 && h('small', 'Time chosen')),
-      h('td.acts', h('button', { onclick: copy(linkFor(p.id)) }, 'Copy link'), h('a.btn', { href: `#/edit/${p.id}` }, 'Edit'), h('a.btn', { href: `#/copy/${p.id}` }, 'Duplicate')));
+      h('td.acts', h('button', { onclick: copy(linkFor(p.id)) }, 'Copy link'), h('a.btn', { href: `#/edit/${p.id}` }, 'Edit'), h('a.btn', { href: `#/copy/${p.id}` }, 'Duplicate'), deleteButton(p)));
   };
   show('My polls', h('div.head', h('h1', 'My polls'), h('a.btn.primary', { href: '#/new' }, 'New poll')),
-    polls.length ? h('div.scroll', h('table.list', h('thead', h('tr', ['Title', 'Dates', 'Responses', 'Status', ''].map(t => h('th', t)))), h('tbody', polls.map(row))))
+    polls.length ? h('div.scroll', h('table.list.polls', h('thead', h('tr', ['Title', 'Dates', 'Responses', 'Status', ''].map(t => h('th', t)))), h('tbody', polls.map(row))))
       : h('p', 'Nothing here yet. A new poll takes a title and at least one time.'));
 }
 
@@ -323,7 +328,7 @@ async function manage(id) {
 
   show(poll.title,
     h('p.crumb', h('a', { href: '#/' }, 'My polls')),
-    h('div.head', h('h1', poll.title), h('div.acts', h('a.btn', { href: `#/edit/${id}` }, 'Edit times and details'), h('a.btn', { href: `#/copy/${id}` }, 'Duplicate'))),
+    h('div.head', h('h1', poll.title), h('div.acts', h('a.btn', { href: `#/edit/${id}` }, 'Edit times and details'), h('a.btn', { href: `#/copy/${id}` }, 'Duplicate'), deleteButton(poll))),
     h('p', `${TYPES[poll.type][0]}. ${poll.showResponses ? 'Respondents can see each other’s answers.' : 'Only you can see the answers.'} Times are in ${nice(tz)}.`),
     h('div.share', h('input', { value: url, readonly: true, 'aria-label': 'Link to share', onfocus: e => e.target.select() }), h('button.primary', { onclick: copy(url) }, 'Copy link'), h('a.btn', { href: url, target: '_blank' }, 'Open')),
     h('div.acts',
@@ -345,8 +350,7 @@ async function manage(id) {
       h('button', { disabled: !waiting.length, onclick: mail('reminder', 'Reminders will go out within a minute or two.') }, 'Remind those waiting'))),
       settings.invitees.some(i => !sent[i.token]) && h('p.quiet', 'Invitations go out by themselves after saving. Use the button only if an address still says “Not sent yet” after a few minutes.'),
       h('ul.slots', settings.invitees.map(i => h('li', h('span', i.email), h('small', answered.has(i.token) ? 'Answered' : sent[i.token] ? `Invited ${S.fmtMoment(sent[i.token], tz)}` : 'Not sent yet'), h('button.link', { onclick: copy(linkFor(id, i.token), 'Personal link copied.') }, 'Copy personal link'))))],
-    h('p.danger', h('button.link', { onclick: act(async () => { if (confirm(`Delete “${poll.title}” and all its responses? This cannot be undone.`)) { await db.deletePoll(id); toast('Deleted.'); go('#/'); } }) }, 'Delete this poll'),
-      ` Otherwise it is deleted ${RETENTION_DAYS} days after its last date.`));
+    h('p.quiet.expiry', `This poll is deleted automatically ${RETENTION_DAYS} days after its last date.`));
 }
 
 // ---------------------------------------------------------------- Respond

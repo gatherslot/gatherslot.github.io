@@ -12,7 +12,7 @@ h1 { font-size: 30px; overflow-wrap: anywhere; } h2 { font-size: 21px; margin: 4
 p { margin: 10px 0; max-width: 68ch; } small, .quiet { color: var(--soft); font-size: 15px; } a { color: var(--brand); }
 :focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; } main:focus { outline: none; }
 header { display: flex; justify-content: space-between; align-items: center; min-height: 64px; border-bottom: 2px solid var(--ink); margin-bottom: 32px; gap: 16px; }
-header .home { color: var(--ink); font-weight: 750; font-size: 20px; text-decoration: none; }
+header .home { color: var(--ink); font-weight: 750; font-size: 20px; text-decoration: none; display: flex; align-items: center; gap: 9px; }
 header nav { display: flex; gap: 20px; align-items: center; } .logo { max-height: 48px; max-width: 220px; display: block; margin: 8px 0; }
 footer { display: flex; gap: 24px; margin: 72px 0 32px; font-size: 15px; } footer a { color: var(--soft); }
 
@@ -26,7 +26,7 @@ input[type=checkbox], input[type=radio] { min-height: 0; width: 18px; height: 18
 .field > input:not([type=color], [type=datetime-local]), .field > textarea { width: 100%; }
 .check { display: flex; gap: 10px; margin: 12px 0; max-width: 68ch; } .inline { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; } .head { display: flex; justify-content: space-between; align-items: center; gap: 8px 20px; flex-wrap: wrap; }
-.head h2 { margin: 0; } .head:has(> h2) { margin-top: 40px; } .note { border-left: 4px solid var(--brand); padding-left: 12px; } .crumb { margin: -12px 0 8px; font-size: 15px; } .danger { margin-top: 56px; font-size: 15px; color: var(--soft); } .danger .link { color: #a3201b; }
+.head h2 { margin: 0; } .head:has(> h2) { margin-top: 40px; } .note { border-left: 4px solid var(--brand); padding-left: 12px; } .crumb { margin: -12px 0 8px; font-size: 15px; } .expiry { margin-top: 56px; } button.danger { color: #a3201b; border-color: #a3201b; }
 .save { position: sticky; bottom: 0; background: #fff; border-top: 1px solid var(--line); padding: 14px 0; margin-top: 32px; display: flex; gap: 10px; z-index: 5; }
 fieldset { border: 0; padding: 0; margin: 20px 0; } legend { font-weight: 600; padding: 0; margin-bottom: 6px; }
 .types { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 4px 24px; } .types label { display: flex; gap: 10px; } .types small { display: block; } details { margin: 28px 0; } summary { cursor: pointer; font-weight: 600; }
@@ -85,3 +85,9 @@ dialog { border: 2px solid var(--ink); border-radius: 3px; width: min(820px, 94v
 @media (max-width: 520px) { .slot { grid-template-columns: 104px repeat(3, 1fr); } .slot .pick { font-size: 14px; } }
 @media (min-width: 761px) { .tall .slot { grid-template-rows: calc(8px + 22px * var(--wide-lines)) 64px; } }
 @media (max-width: 365px) { .weeks { --show: var(--tiny); } }
+/* On a phone every poll is a block of its own, so that no button is out of sight. */
+@media (max-width: 760px) {
+  .polls { min-width: 0; } .polls thead { display: none; } .polls tr { display: grid; grid-template-columns: 1fr auto; gap: 2px 14px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+  .polls td { padding: 0; border: 0; } .polls td:first-child, .polls td:nth-child(2) { grid-column: 1 / -1; } .polls td.num::before { content: 'Responses: '; } .polls td:nth-child(4) { text-align: right; }
+  .polls td.acts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; white-space: normal; } .polls .acts > * + * { margin-left: 0; }
+}
