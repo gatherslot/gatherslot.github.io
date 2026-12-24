@@ -63,6 +63,10 @@ The mail script also keeps a private spreadsheet, **GatherSlot usage**, in the G
 - The exact reads and writes are free to see under [Firestore > Usage](https://console.firebase.google.com/project/gatherslot/firestore/usage).
 - The spreadsheet holds totals only, with no names or addresses.
 
+## Answering a poll
+
+People can switch between a list, a week calendar and a day grid. All three show the same answers. The day grid has a column for each day and a row for each time of day. It is offered only when times come back on several days of a week and at least half of the grid is filled.
+
 ## Preference rankings
 
 In a preference ranking, people put the times in order, best first. They can add a reason to each time they rank or cannot attend. The organiser chooses how people do this, and can try each way in the editor with example times:
