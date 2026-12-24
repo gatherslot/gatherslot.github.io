@@ -245,7 +245,8 @@ test('the home page has an example of each type of poll', async () => {
       await p.locator('.kind[aria-pressed=true]', { hasText: name }).waitFor(); assert.equal(await p.locator('.kind[aria-pressed=true]').count(), 1); assert.equal(await p.getByRole('heading', { level: 1 }).count(), 1);
       assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} at ${width}`);
       // On a phone the whole chosen card comes into view, with a part of another one beside it.
-      if (phone) { await p.waitForTimeout(700); assert.ok(await tab(name).evaluate(b => { const r = b.getBoundingClientRect(), all = [...b.parentElement.children].map(x => x.getBoundingClientRect()); return r.left >= 13 && r.right <= innerWidth - 13 && all.some(o => (o.left < 0 && o.right > 0) || (o.left < innerWidth && o.right > innerWidth)); }), `${name} in view at ${width}`); }
+      if (phone) { await p.waitForTimeout(700); assert.ok(await tab(name).evaluate(b => { const r = b.getBoundingClientRect(), all = [...b.parentElement.children].map(x => x.getBoundingClientRect()); return r.left >= 13 && r.right <= innerWidth - 13 && all.some(o => (o.left < 0 && o.right > 0) || (o.left < innerWidth && o.right > innerWidth)); }), `${name} in view at ${width}`);
+        assert.ok(await tab(name).evaluate(b => { const r = b.getBoundingClientRect(), o = b.parentElement.getBoundingClientRect(); return r.top - o.top >= 3 && o.bottom - r.bottom >= 3; }), 'room around the card'); }
       assert.ok(await tab(name).evaluate(b => b.scrollWidth <= b.clientWidth && b.querySelector('b').getBoundingClientRect().right <= b.getBoundingClientRect().right - 10), `too wide at ${width}`);
       await shot(p, `h-${width}-${name.replaceAll(' ', '-')}`);
     };
