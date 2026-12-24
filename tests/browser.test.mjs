@@ -41,7 +41,7 @@ const takeInvite = async id => {
 };
 test('organiser paints times and gets a link', async () => {
   org = await page(); await org.goto(`${base}?emulator=ann`); await org.locator('.landing').waitFor(); await shot(org, '1-landing');
-  await org.getByRole('button', { name: /Sign in with Google/ }).click(); await org.getByRole('link', { name: 'New poll' }).click();
+  await org.getByRole('link', { name: 'Sign in to set up a poll' }).click(); await org.getByRole('button', { name: /Sign in with Google/ }).click(); await org.getByRole('link', { name: 'New poll' }).click();
   await org.getByLabel('Title').fill('Reading group'); await org.getByRole('button', { name: 'Next week' }).click();
   await paint(org, 0, 9, 10); await paint(org, 0, 14, 16); await paint(org, 2, 11, 12);
   assert.equal(await org.locator('.block').count(), 3);
@@ -115,7 +115,7 @@ test('editing times keeps the link and the unaffected answers', async () => {
   const row = await org.locator('tbody tr', { hasText: 'Bo' }).innerText(); assert.match(row, /Yes[\s\S]*If need be[\s\S]*–/);
 });
 test('a poll set in another time zone keeps its clock times', async () => {
-  const p = await page(); await p.goto(`${base}?emulator=zed`); await p.getByRole('button', { name: /Sign in with Google/ }).click(); await p.getByRole('link', { name: 'New poll' }).click();
+  const p = await page(); await p.goto(`${base}?emulator=zed#/signin`); await p.getByRole('button', { name: /Sign in with Google/ }).click(); await p.getByRole('link', { name: 'New poll' }).click();
   await p.getByLabel('Title').fill('Tokyo call'); await p.locator('select[name=timezone]').selectOption('Asia/Tokyo');
   await p.getByLabel('Date', { exact: true }).fill('2027-07-05'); await p.getByRole('button', { name: 'Add time' }).click(); await p.locator('input[name=deadline]').fill('2027-07-01T12:00');
   await p.getByRole('button', { name: 'Save and get link' }).click(); await p.getByText('Closes Thu, 1 Jul 2027, 12:00').waitFor(); await p.getByText(/Times are in Asia\/Tokyo \(GMT\+9\)/).waitFor();
@@ -202,7 +202,7 @@ test('email and Microsoft accounts work after the address is confirmed', async (
   await p.getByRole('link', { name: 'New poll' }).click(); await p.getByLabel('Title').fill('By email'); await p.getByLabel('Date', { exact: true }).fill('2027-07-05'); await p.getByRole('button', { name: 'Add time' }).click();
   await p.getByRole('button', { name: 'Save and get link' }).click(); await p.getByLabel('Link to share').waitFor();
   // Wrong password, then a new one by email.
-  await p.getByRole('button', { name: 'Sign out' }).click(); await p.getByRole('button', { name: 'Sign in with email' }).click(); await p.getByLabel('Email address').fill('lee@example.com');
+  await p.getByRole('button', { name: 'Sign out' }).click(); await p.getByRole('link', { name: 'Sign in to set up a poll' }).click(); await p.getByRole('button', { name: 'Sign in with email' }).click(); await p.getByLabel('Email address').fill('lee@example.com');
   await p.getByLabel('Password').fill('wrong'); await p.getByRole('button', { name: 'Sign in', exact: true }).click(); await p.getByText('do not match an account').waitFor();
   await p.getByRole('button', { name: 'Forgot password' }).click(); await p.getByText('a link arrives within a minute or two').waitFor();
   const { documents: asked = [] } = await (await fetch('http://127.0.0.1:8080/v1/projects/gatherslot/databases/(default)/documents/queue?pageSize=300', { headers })).json(), wanted = asked.find(d => d.name.includes('/reset_'));
@@ -210,19 +210,19 @@ test('email and Microsoft accounts work after the address is confirmed', async (
   await p.getByRole('button', { name: 'Forgot password' }).click(); await p.getByText('Sent again, this time by Google Firebase').waitFor(); const reset = `${base}?emulator=may&mode=resetPassword&oobCode=${await linkCode('lee@example.com', 'PASSWORD_RESET', true)}`;
   const q = await p.context().newPage(); await q.setViewportSize({ width: 390, height: 844 }); await q.goto(reset); await q.getByText('lee@example.com').waitFor(); await shot(q, '8d-new-password');
   await q.getByLabel('New password').fill('four other plain words'); await q.getByRole('button', { name: 'Save password' }).click(); await q.getByRole('link', { name: 'By email' }).waitFor(); assert.doesNotMatch(q.url(), /oobCode/);
-  await q.goto(reset); await q.getByText('expired or was already used').waitFor(); await q.goto(base + '?emulator=may'); await q.getByRole('button', { name: 'Sign out' }).click(); await q.getByRole('heading', { name: 'Sign in to set up a poll' }).waitFor(); await q.close(); await p.reload(); await p.getByRole('button', { name: 'Sign in with email' }).click(); await p.getByLabel('Email address').fill('lee@example.com');
+  await q.goto(reset); await q.getByText('expired or was already used').waitFor(); await q.goto(base + '?emulator=may'); await q.getByRole('button', { name: 'Sign out' }).click(); await q.getByRole('link', { name: 'Sign in to set up a poll' }).waitFor(); await q.close(); await p.reload(); await p.getByRole('button', { name: 'Sign in with email' }).click(); await p.getByLabel('Email address').fill('lee@example.com');
   await p.getByLabel('Password').fill('four other plain words'); await p.getByRole('button', { name: 'Sign in', exact: true }).click(); await p.getByRole('link', { name: 'By email' }).waitFor();
-  await p.getByRole('button', { name: 'Sign out' }).click(); await p.getByRole('button', { name: 'Sign in with Microsoft' }).click(); await p.getByRole('heading', { name: 'Confirm your email address' }).waitFor();
+  await p.getByRole('button', { name: 'Sign out' }).click(); await p.getByRole('link', { name: 'Sign in to set up a poll' }).click(); await p.getByRole('button', { name: 'Sign in with Microsoft' }).click(); await p.getByRole('heading', { name: 'Confirm your email address' }).waitFor();
   await openLink('may@example.com'); await p.getByRole('button', { name: 'I have opened the link' }).click(); await p.getByText('Nothing here yet').waitFor();
   // It stays confirmed the next time.
-  await p.getByRole('button', { name: 'Sign out' }).click(); await p.getByRole('button', { name: 'Sign in with Microsoft' }).click(); await p.getByText('Nothing here yet').waitFor();
-  await p.getByRole('button', { name: 'Sign out' }).click(); await p.getByRole('heading', { name: 'Sign in to set up a poll' }).waitFor();
-  await p.goto(`${base}?emulator=gil`); await p.getByRole('button', { name: 'Sign in with GitHub' }).click(); await p.getByRole('heading', { name: 'Confirm your email address' }).waitFor();
+  await p.getByRole('button', { name: 'Sign out' }).click(); await p.getByRole('link', { name: 'Sign in to set up a poll' }).click(); await p.getByRole('button', { name: 'Sign in with Microsoft' }).click(); await p.getByText('Nothing here yet').waitFor();
+  await p.getByRole('button', { name: 'Sign out' }).click(); await p.getByRole('link', { name: 'Sign in to set up a poll' }).waitFor();
+  await p.goto(`${base}?emulator=gil#/signin`); await p.getByRole('button', { name: 'Sign in with GitHub' }).click(); await p.getByRole('heading', { name: 'Confirm your email address' }).waitFor();
   await openLink('gil@example.com'); await p.getByRole('button', { name: 'I have opened the link' }).click(); await p.getByText('Nothing here yet').waitFor();
   errors = errors.filter(e => !/400|invalid-credential|wrong-password/.test(e)); await p.close();
 });
 test('another organiser cannot open the results, and delete removes the poll', async () => {
-  const eve = await page(); await eve.goto(`${base}?emulator=eve`); await eve.getByRole('button', { name: /Sign in with Google/ }).click(); await eve.getByText('Nothing here yet').waitFor();
+  const eve = await page(); await eve.goto(`${base}?emulator=eve#/signin`); await eve.getByRole('button', { name: /Sign in with Google/ }).click(); await eve.getByText('Nothing here yet').waitFor();
   await eve.goto(link.replace('emulator=ann', 'emulator=eve').replace('#/p/', '#/m/')); await eve.getByRole('heading', { name: /Nothing here|did not load/ }).waitFor(); await eve.close();
   errors = errors.filter(e => !/permission|403|400|evaluation error/i.test(e));
   await org.getByRole('link', { name: 'My polls' }).first().click(); await org.locator('tbody tr').nth(2).waitFor(); await org.waitForTimeout(500); await shot(org, '7-list');
@@ -238,31 +238,31 @@ test('the home page has an example of each type of poll', async () => {
   for (const [width, height] of [[1200, 900], [390, 800], [320, 700]]) {
     const c = await browser.newContext({ viewport: { width, height }, hasTouch: width < 760, timezoneId: 'Europe/London', locale: 'en-GB' }), p = await c.newPage(); p.setDefaultTimeout(10000); p.on('pageerror', e => errors.push(e.message));
     await p.goto(base); await p.locator('.landing .slot').first().waitFor();
-    const phone = width < 760, tab = name => p.locator('.strip').getByRole('button', { name, exact: true }), at = () => p.getByRole('button', { name: 'Sign in with Google' }).evaluate(e => Math.round(e.getBoundingClientRect().top + scrollY));
-    const chosen = name => p.locator('.strip [aria-pressed=true]', { hasText: name }).waitFor(), next = p.getByRole('button', { name: 'Next type of poll' });
-    const sizes = () => p.locator('.strip button').evaluateAll(l => l.map(b => Math.round(b.getBoundingClientRect().width * 10) / 10));
-    const go = async name => { if (phone) await next.tap(); else await tab(name).click(); await check(name); };
+    const phone = width < 760, tab = name => p.locator('.kind', { hasText: name }), at = () => p.getByRole('link', { name: 'Sign in to set up a poll' }).evaluate(e => Math.round(e.getBoundingClientRect().top + scrollY));
+    const sizes = () => p.locator('.kind').evaluateAll(l => l.map(b => { const r = b.getBoundingClientRect(); return `${r.width.toFixed(1)} ${r.height.toFixed(1)}`; }));
+    const go = async name => { if (phone) await tab(name).tap(); else await tab(name).click(); await check(name); };
     const check = async name => {
-      await chosen(name); assert.equal(await p.getByRole('heading', { level: 1 }).count(), 1);
+      await p.locator('.kind[aria-pressed=true]', { hasText: name }).waitFor(); assert.equal(await p.locator('.kind[aria-pressed=true]').count(), 1); assert.equal(await p.getByRole('heading', { level: 1 }).count(), 1);
       assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} at ${width}`);
-      // On a phone the chosen name fills the strip once it stops moving.
-      if (phone) await p.waitForFunction(name => { const s = document.querySelector('.strip'), b = [...s.children].find(x => x.dataset.name === name); return Math.abs(b.getBoundingClientRect().left - s.getBoundingClientRect().left) < 1; }, name);
-      assert.ok(await tab(name).evaluate(b => { const r = document.createRange(); r.selectNodeContents(b); return r.getClientRects().length === 1 && b.scrollWidth <= b.clientWidth; }), `wrapped at ${width}`);
+      // On a phone the whole chosen card comes into view, with a part of another one beside it.
+      if (phone) { await p.waitForTimeout(700); assert.ok(await tab(name).evaluate(b => { const r = b.getBoundingClientRect(), all = [...b.parentElement.children].map(x => x.getBoundingClientRect()); return r.left >= 13 && r.right <= innerWidth - 13 && all.some(o => (o.left < 0 && o.right > 0) || (o.left < innerWidth && o.right > innerWidth)); }), `${name} in view at ${width}`); }
+      assert.ok(await tab(name).evaluate(b => b.scrollWidth <= b.clientWidth && b.querySelector('b').getBoundingClientRect().right <= b.getBoundingClientRect().right - 10), `too wide at ${width}`);
       await shot(p, `h-${width}-${name.replaceAll(' ', '-')}`);
     };
-    await check(NAMES[0]); const top = await at(), wide = await sizes(); assert.equal(new Set(wide).size, 1); if (!phone) assert.ok((await p.locator('.kinds').boundingBox()).width < 800); else assert.equal(await p.locator('.pages i').count(), 4);
+    await check(NAMES[0]); const top = await at(), wide = await sizes(); assert.equal(new Set(wide).size, 1); assert.equal(await p.getByRole('button', { name: 'Sign in with Google' }).count(), 0);
     await p.locator('.example').getByRole('button', { name: 'Grid', exact: true }).click(); assert.equal(await p.locator('.example .cell').count(), 5);
     await go(NAMES[1]); assert.equal(await p.locator('.example .rank-row').count(), 4); assert.deepEqual(await sizes(), wide); if (!phone) assert.equal(await at(), top);
     await go(NAMES[2]); if (!phone) assert.equal(await at(), top);
     assert.deepEqual((await p.locator('.example .pick').allInnerTexts()).map(t => t.trim().replace(/\s+/g, ' ')), ['Selected 4 of 8 left', 'Full', '2 of 10 left', '11 of 40 left']); await p.locator('.example .pick').nth(2).click(); assert.match(await p.locator('.example .pick').nth(2).innerText(), /1 of 10 left/);
     await go(NAMES[3]); await p.locator('.example .pick').nth(2).click(); assert.deepEqual((await p.locator('.example .pick').allInnerTexts()).map(t => t.trim()), ['Full', 'Free', 'Selected', 'Full', 'Free']);
     if (phone) {
-      // Swiping the strip or the headline does the same as the chevrons, and after the last type comes the first.
+      // Swiping to a card does the same as pressing it.
       const cdp = await c.newCDPSession(p), swipe = async (place, dx) => { await p.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(250); const b = await p.locator(place).boundingBox(), y = b.y + b.height / 2; let x = b.x + b.width / 2 - dx / 2; const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points }); await touch('touchStart', [{ x, y }]); for (let i = 0; i < 8; i++) { x += dx / 8; await touch('touchMove', [{ x, y }]); await p.waitForTimeout(16); } await touch('touchEnd', []); };
-      await swipe('.strip', 150); await check(NAMES[2]); await swipe('.intro', -120); await check(NAMES[3]); await next.tap(); await check(NAMES[0]);
+      await swipe('.kinds', 150); await check(NAMES[2]); await swipe('.kinds', 150); await check(NAMES[1]); await swipe('.kinds', -150); await check(NAMES[2]); await swipe('.kinds', -150); await check(NAMES[3]);
       await p.setViewportSize({ width: 1000, height: 800 }); await tab(NAMES[2]).click(); await p.setViewportSize({ width, height }); await check(NAMES[2]);
     } else await go(NAMES[2]);
-    assert.match(await p.locator('.example .pick').nth(2).innerText(), /Selected/); await c.close();
+    assert.match(await p.locator('.example .pick').nth(2).innerText(), /Selected/);
+    await p.getByRole('link', { name: 'Sign in to set up a poll' }).click(); await p.getByRole('button', { name: 'Sign in with Google' }).waitFor(); assert.equal(await p.locator('.landing').count(), 0); await shot(p, `h-${width}-sign-in`); await p.getByRole('link', { name: 'GatherSlot' }).click(); await p.locator('.landing').waitFor(); await c.close();
   }
 });
 test('no unexpected errors in the browser console', () => assert.deepEqual(errors, []));
@@ -309,7 +309,7 @@ test('dark mode follows the device until someone chooses, and the answer colours
 });
 
 test('grid for times that come back', async () => {
-  const o = await page(); await o.goto(`${base}?emulator=gia`); await o.getByRole('button', { name: /Sign in with Google/ }).click(); await o.getByRole('link', { name: 'New poll' }).click(); await o.getByLabel('Title').fill('Weekly slot');
+  const o = await page(); await o.goto(`${base}?emulator=gia#/signin`); await o.getByRole('button', { name: /Sign in with Google/ }).click(); await o.getByRole('link', { name: 'New poll' }).click(); await o.getByLabel('Title').fill('Weekly slot');
   const add = async (d, a, b) => { await o.getByLabel('Date', { exact: true }).fill(`2027-07-${d}`); await o.getByLabel('Start', { exact: true }).fill(a); await o.getByLabel('End', { exact: true }).fill(b); await o.getByRole('button', { name: 'Add time' }).click(); };
   for (const d of ['05', '06', '07', '08', '09', '10', '11']) for (const [a, b] of [['09:00', '10:00'], ['14:00', '15:30']]) if (d !== '07' || a === '09:00') await add(d, a, b);
   await o.getByRole('button', { name: 'Save and get link' }).click(); const url = await o.getByLabel('Link to share').inputValue();

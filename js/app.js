@@ -4,7 +4,7 @@ import * as S from './slots.js';
 import { calendar } from './calendar.js';
 import { emailTable } from './emails.js';
 import { answerCalendar, board, icon } from './board.js';
-import { forDark, isDark, shade, swatches, themeSwitch } from './display.js';
+import { forDark, isDark, shade, swatches, themeSwitch, tone } from './display.js';
 import { LAYOUTS, rankBoard, rankCell, rankDemo, rankResults, rankSummary } from './rank.js';
 import { RETENTION_DAYS, SIGN_IN } from './config.js';
 
@@ -82,6 +82,14 @@ function signInBox() {
 
 // ---------------------------------------------------------------- Home
 
+/** A small picture of each type of poll, in the answer colours that are in use. */
+function kindPicture(k) {
+  const r = (x, y, w, h, c, more = '') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="1.5" class="${c}"${more}/>`;
+  const step = (rank, x, y) => { const t = tone(rank, 3); return r(x, y, 19, 39 - y, 'rank', ` data-rank="${t['data-rank']}" style="--rank: ${t.style['--rank']}"`); };
+  const rows = { poll: () => ['y', 'y', 'm', 'n', 'y', 'y', 'm', 'y', 'n'].map((a, i) => r(1 + i % 3 * 21, 1 + Math.floor(i / 3) * 13.5, 18, 11, a)), rank: () => [step(2, 1, 16), step(1, 21.5, 3), step(3, 42, 24)],
+    signup: () => Array.from({ length: 8 }, (_, i) => r(1 + i % 4 * 15.5, i < 4 ? 4 : 21, 13, 14, i < 5 ? 'taken' : 'free')), booking: () => ['n', 'taken', 'free'].map((c, i) => r(1, 1 + i * 13.5, 60, 11, c)) };
+  const el = h('span.picture', { 'aria-hidden': 'true' }); el.innerHTML = `<svg viewBox="0 0 62 40">${rows[k]().join('')}</svg>`; return el;
+}
 function landing() {
   const day = n => { const d = new Date(); d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7) + n); return d; };
   const slot = (n, from, to, id) => ({ id, start: day(n).setHours(from, 0, 0, 0), end: day(n).setHours(to, 0, 0, 0) });
@@ -89,54 +97,44 @@ function landing() {
   // One example of each type of poll, to try out. Nothing is saved.
   const free = { Beginners: 5, Improvers: 0, 'Open practice': 2, 'Show evening': 11 };
   const examples = {
-    poll: ['Find a time that suits the whole group', 'Paint the possible times onto a calendar and send one link. People answer with a name, and no account.',
+    poll: ['Find a time that suits the whole group.',
       { slots: [slot(0, 9, 10, 'a'), slot(0, 14, 16, 'b'), slot(1, 11, 12, 'c'), slot(3, 9, 10, 'd'), slot(3, 14, 16, 'e')] }, { a: 'y', b: 'm', d: 'n' }],
-    rank: ['See which time your group likes best', 'People put the times in order, best first, and can say why. You choose from five ways to rank.',
+    rank: ['See which time your group likes best.',
       { rankBy: 'sort', slots: [slot(0, 9, 10, 'a'), slot(0, 14, 16, 'b'), slot(1, 11, 12, 'c'), slot(3, 9, 10, 'd')] }, { b: 1, d: 2, a: 3, c: 'n' }],
-    signup: ['Let people sign up for your sessions', 'Set how many places each session has. Everyone sees how many are left, and a full session takes no one else.',
+    signup: ['Let people sign up for your sessions.',
       { slots: [session(0, 18, 19, 'Beginners', 8), session(0, 19, 20, 'Improvers', 6), session(2, 18, 20, 'Open practice', 10), session(4, 19, 21, 'Show evening', 40)] }, { Beginners: 'y' }],
-    booking: ['Let everyone book a time of their own', 'Each time can be booked once. It shows as full as soon as someone takes it.',
+    booking: ['Let everyone book a time of their own.',
       { slots: [slot(0, 9, 10, 'a'), slot(0, 10, 11, 'b'), slot(0, 11, 12, 'c'), slot(1, 14, 15, 'd'), slot(1, 15, 16, 'e')].map(s => ({ ...s, places: 1 })) }, { b: 'y' }],
   };
   const left = { signup: s => free[s.id], booking: s => (['a', 'd'].includes(s.id) ? 0 : 1) }, box = h('div.example');
-  // All introductions share one place, so that the sign-in buttons stay where they are.
-  const intros = Object.entries(examples).map(([k, [title, text]]) => h('div', { 'data-type': k }, h('h1', title), h('p', text)));
-  const kinds = Object.keys(examples), tabs = kinds.map(k => h('button', { type: 'button', 'data-type': k, 'data-name': TYPES[k][0], onclick: () => turn(k) }, TYPES[k][0]));
-  // On a phone one type shows at a time: swipe the strip or the introduction, or press a chevron.
-  const strip = h('div.strip', tabs), dots = h('div.pages', { 'aria-hidden': 'true' }, kinds.map(() => h('i'))), intro = h('div.intro', intros);
-  const now = () => tabs.findIndex(t => t.getAttribute('aria-pressed') === 'true'), narrow = () => strip.scrollWidth > strip.clientWidth + 1;
-  const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  const reach = behavior => narrow() && strip.scrollTo({ left: now() * strip.clientWidth, behavior });
-  const step = by => { pressed = true; settle(); turn(kinds[(now() + by + kinds.length) % kinds.length]); reach(calm.matches ? 'instant' : 'smooth'); };
-  const chevron = (by, name, d) => { const b = h('button.chevron', { type: 'button', 'aria-label': name, onclick: () => step(by) }); b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`; return b; };
-  // Once the strip stands still, it and the example agree: after a swipe the example follows, after a chevron the strip does.
-  let settled, pressed = false, from = null;
+  const kinds = Object.keys(examples), tabs = kinds.map(k => h('button.kind', { type: 'button', 'data-type': k, onclick: () => { turn(k); pressed = true; settle(); reach(calm.matches ? 'instant' : 'smooth'); } }, kindPicture(k), h('b', TYPES[k][0]), h('span', examples[k][0])));
+  // On a phone the cards lie in one row: swipe to the next one or press it.
+  const row = h('div.kinds', { role: 'group', 'aria-label': 'Types of poll' }, tabs), calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const now = () => tabs.findIndex(t => t.getAttribute('aria-pressed') === 'true'), narrow = () => row.scrollWidth > row.clientWidth + 1;
+  const spot = i => Math.min(tabs[i].offsetLeft - tabs[0].offsetLeft, row.scrollWidth - row.clientWidth);
+  const reach = behavior => narrow() && row.scrollTo({ left: spot(now()), behavior });
+  // Once the row stands still, it and the example agree: after a swipe the example follows, after a press the row does.
+  let settled, pressed = false;
   const settle = () => { clearTimeout(settled); settled = setTimeout(() => {
-    const i = Math.round(strip.scrollLeft / strip.clientWidth);
+    const off = tabs.map((_, i) => Math.abs(spot(i) - row.scrollLeft)), i = off.indexOf(Math.min(...off));
     if (narrow() && i !== now()) { if (pressed) reach('instant'); else turn(kinds[i]); }
     pressed = false;
   }, 120); };
-  strip.addEventListener('scroll', settle, { passive: true }); strip.addEventListener('touchstart', () => { pressed = false; }, { passive: true });
-  new ResizeObserver(() => reach('instant')).observe(strip);
-  intro.addEventListener('touchstart', e => { from = e.touches.length === 1 ? e.touches[0] : null; }, { passive: true });
-  intro.addEventListener('touchend', e => {
-    const to = e.changedTouches[0], x = from && to.clientX - from.clientX;
-    if (from && narrow() && Math.abs(x) > 40 && Math.abs(x) > 1.5 * Math.abs(to.clientY - from.clientY)) step(x < 0 ? 1 : -1);
-  }, { passive: true });
-  let ranking = null, given = { answers: examples.rank[3], reasons: {} };
+  row.addEventListener('scroll', settle, { passive: true }); row.addEventListener('touchstart', () => { pressed = false; }, { passive: true });
+  new ResizeObserver(() => reach('instant')).observe(row);
+  let ranking = null, given = { answers: examples.rank[2], reasons: {} };
   function turn(k) {
     if (ranking) { given = ranking.read(); ranking = null; }
     tabs.forEach(t => t.setAttribute('aria-pressed', String(t.dataset.type === k)));
-    intros.forEach(e => e.classList.toggle('on', e.dataset.type === k)); [...dots.children].forEach((d, i) => d.classList.toggle('here', kinds[i] === k));
-    const [, , rest, answers] = examples[k], poll = { type: k, ...rest };
+    const [, rest, answers] = examples[k], poll = { type: k, ...rest };
     if (k === 'rank') ranking = rankBoard(poll, given.answers, given.reasons, { tz, colours: swatches });
     box.replaceChildren(...[CHOOSE[k] && h('p.lead', CHOOSE[k]),
       (ranking ?? board(poll, answers, { tz, left: left[k], views: k === 'poll', colours: k === 'poll' && swatches })).el].filter(Boolean));
   }
   turn('poll');
-  show('', h('div.kinds', { role: 'group', 'aria-label': 'Examples of each type of poll' }, chevron(-1, 'Previous type of poll', 'M15 5l-7 7 7 7'), strip, chevron(1, 'Next type of poll', 'M9 5l7 7-7 7')), dots, h('div.landing',
-    intro, box,
-    h('div', h('h2', 'Sign in to set up a poll'), signInBox(),
+  show('', h('div.landing',
+    h('div.intro', h('h1', 'Plan a time with any group'), h('p', 'Choose what you need and try the example. People answer with a name, and no account.'), row), box,
+    h('div.start', h('a.btn.primary.big', { href: '#/signin' }, 'Sign in to set up a poll'),
       h('p.quiet', 'No set limit on respondents, no adverts and no paid tier. Only organisers sign in.'))));
 }
 
