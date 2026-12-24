@@ -31,7 +31,7 @@ const limit = (i, n) => org.locator('.places').nth(i).fill(String(n));
 before(async () => {
   server = createServer((q, r) => { try { const d = readFileSync('.' + q.url.split('?')[0].replace(/\/$/, '/index.html')); r.writeHead(200, { 'content-type': types[extname(q.url.split('?')[0]) || '.html'] ?? 'text/plain' }); r.end(d); } catch { r.writeHead(404); r.end(); } });
   await new Promise(r => server.listen(0, '127.0.0.1', r)); base = `http://127.0.0.1:${server.address().port}/`; browser = await chromium.launch();
-  org = await page(); await org.goto(`${base}?emulator=dee`); await org.getByRole('button', { name: /Sign in with Google/ }).click(); await org.getByRole('link', { name: 'New poll' }).waitFor();
+  org = await page(); await org.goto(`${base}?emulator=dee#/signin`); await org.getByRole('button', { name: /Sign in with Google/ }).click(); await org.getByRole('link', { name: 'New poll' }).waitFor();
 });
 after(async () => { await browser?.close(); server?.close(); });
 

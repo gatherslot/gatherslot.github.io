@@ -38,7 +38,7 @@ before(async () => {
 after(async () => { await browser?.close(); server?.close(); });
 
 test('organiser tries the demo and sets up a ranking', async () => {
-  org = await page(); await org.goto(`${base}?emulator=rae`); await org.getByRole('button', { name: /Sign in with Google/ }).click(); await org.getByRole('link', { name: 'New poll' }).click();
+  org = await page(); await org.goto(`${base}?emulator=rae#/signin`); await org.getByRole('button', { name: /Sign in with Google/ }).click(); await org.getByRole('link', { name: 'New poll' }).click();
   assert.equal(await org.locator('.rankings').isVisible(), false); await org.getByRole('radio', { name: /^Preference ranking/ }).check(); assert.equal(await org.locator('.ranking-choice').count(), 5); await shot(org, 'r0-editor');
   for (const name of ['Numbered list', 'Sortable list', 'Ranking board', 'Numbered calendar', 'Top three']) {
     await org.getByRole('button', { name: `Try ${name}` }).click(); const d = org.locator('dialog'); await d.getByRole('heading', { name: `Demo: ${name}` }).waitFor(); await shot(org, `r1-demo-${name}`, false);
