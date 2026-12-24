@@ -82,4 +82,11 @@ test('a lowered limit counts everyone who is still in', async () => {
   await a.getByRole('button', { name: 'Change my answer' }).click(); await pick(a, 0).click(); await pick(a, 1).click(); await send(a, 'Ann'); // Bo now holds the second of two places.
   await org.getByText('1 of 2 taken').waitFor(); await edit(() => limit(0, 1)); const c = await open(url); await says(c, 0, 'Full'); await org.getByText('1 of 1 taken').waitFor();
 });
+test('the organiser’s page notices a place that was given up while it was loading', async () => {
+  const url = await poll('Late change', /^Sign-up sheet/, () => limit(0, 2)), a = await open(url); await pick(a, 0).click(); await send(a, 'Ann'); await org.getByText('1 of 2 taken').waitFor();
+  // The live part is held back until Ann has left, so that the answers on the page are the old ones.
+  let release; const held = new Promise(r => { release = r; }); await org.route('**/js/live.js', async r => { await held; await r.continue(); });
+  await org.reload(); await org.getByText('1 of 2 taken').waitFor(); await a.getByRole('button', { name: 'Change my answer' }).click(); await pick(a, 0).click(); await pick(a, 1).click(); await send(a, 'Ann');
+  assert.equal(await org.getByText('1 of 2 taken').count(), 1); release(); await org.getByText('0 of 2 taken').waitFor(); await org.unroute('**/js/live.js');
+});
 test('no page errors', () => assert.deepEqual(errors, []));

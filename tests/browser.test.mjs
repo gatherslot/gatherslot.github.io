@@ -234,21 +234,35 @@ test('another organiser cannot open the results, and delete removes the poll', a
   const p = await page(); await p.goto(link); await p.getByText('does not lead to a poll').waitFor();
 });
 test('the home page has an example of each type of poll', async () => {
+  const NAMES = ['Group poll', 'Preference ranking', 'Sign-up sheet', 'Booking page'];
   for (const [width, height] of [[1200, 900], [390, 800], [320, 700]]) {
-    const p = await page({ width, height }); await p.goto(base); await p.locator('.landing .slot').first().waitFor();
-    const kind = name => p.locator('.kinds').getByRole('button', { name }), at = () => p.getByRole('button', { name: 'Sign in with Google' }).evaluate(e => Math.round(e.getBoundingClientRect().top + scrollY));
+    const c = await browser.newContext({ viewport: { width, height }, hasTouch: width < 760, timezoneId: 'Europe/London', locale: 'en-GB' }), p = await c.newPage(); p.setDefaultTimeout(10000); p.on('pageerror', e => errors.push(e.message));
+    await p.goto(base); await p.locator('.landing .slot').first().waitFor();
+    const phone = width < 760, tab = name => p.locator('.strip').getByRole('button', { name, exact: true }), at = () => p.getByRole('button', { name: 'Sign in with Google' }).evaluate(e => Math.round(e.getBoundingClientRect().top + scrollY));
+    const chosen = name => p.locator('.strip [aria-pressed=true]', { hasText: name }).waitFor(), next = p.getByRole('button', { name: 'Next type of poll' });
+    const sizes = () => p.locator('.strip button').evaluateAll(l => l.map(b => Math.round(b.getBoundingClientRect().width * 10) / 10));
+    const go = async name => { if (phone) await next.tap(); else await tab(name).click(); await check(name); };
     const check = async name => {
-      assert.equal(await p.getByRole('heading', { level: 1 }).count(), 1); assert.equal(await p.locator('.kinds [aria-pressed=true]').innerText(), name);
+      await chosen(name); assert.equal(await p.getByRole('heading', { level: 1 }).count(), 1);
       assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} at ${width}`);
-      assert.ok(await p.locator('.kinds button').evaluateAll(l => l.every(b => { const r = document.createRange(); r.selectNodeContents(b); return r.getClientRects().length === 1 && b.scrollWidth <= b.clientWidth; })), `wrapped at ${width}`);
+      // On a phone the chosen name fills the strip once it stops moving.
+      if (phone) await p.waitForFunction(name => { const s = document.querySelector('.strip'), b = [...s.children].find(x => x.dataset.name === name); return Math.abs(b.getBoundingClientRect().left - s.getBoundingClientRect().left) < 1; }, name);
+      assert.ok(await tab(name).evaluate(b => { const r = document.createRange(); r.selectNodeContents(b); return r.getClientRects().length === 1 && b.scrollWidth <= b.clientWidth; }), `wrapped at ${width}`);
       await shot(p, `h-${width}-${name.replaceAll(' ', '-')}`);
     };
-    await check('Group poll'); const top = await at(); await p.locator('.example').getByRole('button', { name: 'Grid', exact: true }).click(); assert.equal(await p.locator('.example .cell').count(), 5);
-    await kind('Preference ranking').click(); await p.getByRole('heading', { name: 'See which time your group likes best' }).waitFor(); assert.equal(await p.locator('.example .rank-row').count(), 4); await check('Preference ranking'); if (width > 760) assert.equal(await at(), top);
-    await kind('Sign-up sheet').click(); await check('Sign-up sheet'); if (width > 760) assert.equal(await at(), top);
+    await check(NAMES[0]); const top = await at(), wide = await sizes(); assert.equal(new Set(wide).size, 1); if (!phone) assert.ok((await p.locator('.kinds').boundingBox()).width < 800); else assert.equal(await p.locator('.pages i').count(), 4);
+    await p.locator('.example').getByRole('button', { name: 'Grid', exact: true }).click(); assert.equal(await p.locator('.example .cell').count(), 5);
+    await go(NAMES[1]); assert.equal(await p.locator('.example .rank-row').count(), 4); assert.deepEqual(await sizes(), wide); if (!phone) assert.equal(await at(), top);
+    await go(NAMES[2]); if (!phone) assert.equal(await at(), top);
     assert.deepEqual((await p.locator('.example .pick').allInnerTexts()).map(t => t.trim().replace(/\s+/g, ' ')), ['Selected 4 of 8 left', 'Full', '2 of 10 left', '11 of 40 left']); await p.locator('.example .pick').nth(2).click(); assert.match(await p.locator('.example .pick').nth(2).innerText(), /1 of 10 left/);
-    await kind('Booking page').click(); await check('Booking page'); await p.locator('.example .pick').nth(2).click(); assert.deepEqual((await p.locator('.example .pick').allInnerTexts()).map(t => t.trim()), ['Full', 'Free', 'Selected', 'Full', 'Free']);
-    await kind('Sign-up sheet').click(); assert.match(await p.locator('.example .pick').nth(2).innerText(), /Selected/); await p.context().close();
+    await go(NAMES[3]); await p.locator('.example .pick').nth(2).click(); assert.deepEqual((await p.locator('.example .pick').allInnerTexts()).map(t => t.trim()), ['Full', 'Free', 'Selected', 'Full', 'Free']);
+    if (phone) {
+      // Swiping the strip or the headline does the same as the chevrons, and after the last type comes the first.
+      const cdp = await c.newCDPSession(p), swipe = async (place, dx) => { await p.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(250); const b = await p.locator(place).boundingBox(), y = b.y + b.height / 2; let x = b.x + b.width / 2 - dx / 2; const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points }); await touch('touchStart', [{ x, y }]); for (let i = 0; i < 8; i++) { x += dx / 8; await touch('touchMove', [{ x, y }]); await p.waitForTimeout(16); } await touch('touchEnd', []); };
+      await swipe('.strip', 150); await check(NAMES[2]); await swipe('.intro', -120); await check(NAMES[3]); await next.tap(); await check(NAMES[0]);
+      await p.setViewportSize({ width: 1000, height: 800 }); await tab(NAMES[2]).click(); await p.setViewportSize({ width, height }); await check(NAMES[2]);
+    } else await go(NAMES[2]);
+    assert.match(await p.locator('.example .pick').nth(2).innerText(), /Selected/); await c.close();
   }
 });
 test('no unexpected errors in the browser console', () => assert.deepEqual(errors, []));

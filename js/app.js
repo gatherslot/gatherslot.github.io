@@ -101,20 +101,41 @@ function landing() {
   const left = { signup: s => free[s.id], booking: s => (['a', 'd'].includes(s.id) ? 0 : 1) }, box = h('div.example');
   // All introductions share one place, so that the sign-in buttons stay where they are.
   const intros = Object.entries(examples).map(([k, [title, text]]) => h('div', { 'data-type': k }, h('h1', title), h('p', text)));
-  const tabs = Object.keys(examples).map(k => h('button', { type: 'button', 'data-type': k, onclick: () => turn(k) }, TYPES[k][0]));
+  const kinds = Object.keys(examples), tabs = kinds.map(k => h('button', { type: 'button', 'data-type': k, 'data-name': TYPES[k][0], onclick: () => turn(k) }, TYPES[k][0]));
+  // On a phone one type shows at a time: swipe the strip or the introduction, or press a chevron.
+  const strip = h('div.strip', tabs), dots = h('div.pages', { 'aria-hidden': 'true' }, kinds.map(() => h('i'))), intro = h('div.intro', intros);
+  const now = () => tabs.findIndex(t => t.getAttribute('aria-pressed') === 'true'), narrow = () => strip.scrollWidth > strip.clientWidth + 1;
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const reach = behavior => narrow() && strip.scrollTo({ left: now() * strip.clientWidth, behavior });
+  const step = by => { pressed = true; settle(); turn(kinds[(now() + by + kinds.length) % kinds.length]); reach(calm.matches ? 'instant' : 'smooth'); };
+  const chevron = (by, name, d) => { const b = h('button.chevron', { type: 'button', 'aria-label': name, onclick: () => step(by) }); b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`; return b; };
+  // Once the strip stands still, it and the example agree: after a swipe the example follows, after a chevron the strip does.
+  let settled, pressed = false, from = null;
+  const settle = () => { clearTimeout(settled); settled = setTimeout(() => {
+    const i = Math.round(strip.scrollLeft / strip.clientWidth);
+    if (narrow() && i !== now()) { if (pressed) reach('instant'); else turn(kinds[i]); }
+    pressed = false;
+  }, 120); };
+  strip.addEventListener('scroll', settle, { passive: true }); strip.addEventListener('touchstart', () => { pressed = false; }, { passive: true });
+  new ResizeObserver(() => reach('instant')).observe(strip);
+  intro.addEventListener('touchstart', e => { from = e.touches.length === 1 ? e.touches[0] : null; }, { passive: true });
+  intro.addEventListener('touchend', e => {
+    const to = e.changedTouches[0], x = from && to.clientX - from.clientX;
+    if (from && narrow() && Math.abs(x) > 40 && Math.abs(x) > 1.5 * Math.abs(to.clientY - from.clientY)) step(x < 0 ? 1 : -1);
+  }, { passive: true });
   let ranking = null, given = { answers: examples.rank[3], reasons: {} };
   function turn(k) {
     if (ranking) { given = ranking.read(); ranking = null; }
     tabs.forEach(t => t.setAttribute('aria-pressed', String(t.dataset.type === k)));
-    intros.forEach(e => e.classList.toggle('on', e.dataset.type === k));
+    intros.forEach(e => e.classList.toggle('on', e.dataset.type === k)); [...dots.children].forEach((d, i) => d.classList.toggle('here', kinds[i] === k));
     const [, , rest, answers] = examples[k], poll = { type: k, ...rest };
     if (k === 'rank') ranking = rankBoard(poll, given.answers, given.reasons, { tz, colours: swatches });
     box.replaceChildren(...[CHOOSE[k] && h('p.lead', CHOOSE[k]),
       (ranking ?? board(poll, answers, { tz, left: left[k], views: k === 'poll', colours: k === 'poll' && swatches })).el].filter(Boolean));
   }
   turn('poll');
-  show('', h('div.kinds', { role: 'group', 'aria-label': 'Examples of each type of poll' }, tabs), h('div.landing',
-    h('div.intro', intros), box,
+  show('', h('div.kinds', { role: 'group', 'aria-label': 'Examples of each type of poll' }, chevron(-1, 'Previous type of poll', 'M15 5l-7 7 7 7'), strip, chevron(1, 'Next type of poll', 'M9 5l7 7-7 7')), dots, h('div.landing',
+    intro, box,
     h('div', h('h2', 'Sign in to set up a poll'), signInBox(),
       h('p.quiet', 'No set limit on respondents, no adverts and no paid tier. Only organisers sign in.'))));
 }
@@ -313,7 +334,7 @@ async function shrink(file) {
 
 // ---------------------------------------------------------------- Results
 
-async function manage(id, again = false) {
+async function manage(id, seen = null) {
   if (!db.user()) return needSignIn();
   const [poll, settings, responses, sent] = await Promise.all([db.getOwnPoll(id), db.getSettings(id), db.getResponses(id), db.getMailLog(id)]);
   if (!poll || poll.ownerUid !== db.user().uid) return missing();
@@ -324,11 +345,13 @@ async function manage(id, again = false) {
   function live() {
     const held = l => l.map(c => `${c.slot} ${c.rid}`).sort().join();
     let known = null, wait = 0;
-    const renew = atLoad => { clearTimeout(wait); if (location.hash !== `#/m/${id}`) return; if (document.querySelector('dialog') || document.activeElement?.name === 'closes') wait = setTimeout(renew, 1000, atLoad); else manage(id, atLoad).catch(e => console.warn(e)); };
+    // The places that the loaded answers should hold.
+    const due = held(responses.flatMap(r => Object.keys(poll.caps).filter(s => r.answers[s] === 'y').map(slot => ({ slot, rid: r.id }))));
+    const renew = () => { clearTimeout(wait); if (location.hash !== `#/m/${id}`) return; if (document.querySelector('dialog') || document.activeElement?.name === 'closes') wait = setTimeout(renew, 1000); else manage(id, known).catch(e => console.warn(e)); };
     follow(id, list => {
-      // The first list shows whether something changed while the page was loading.
-      const atLoad = known === null, news = atLoad ? !again && list.some(c => responses.find(r => r.id === c.rid)?.answers[c.slot] !== 'y') : held(list) !== known;
-      known = held(list); if (news) renew(atLoad);
+      // The first list shows whether someone took or left a place while the page was loading. `seen` is the list that made it load, so that it never keeps loading for the same one.
+      const first = known === null, last = known; known = held(list);
+      if (first ? known !== due && known !== seen : known !== last) renew();
     });
   }
   const patch = (changes, text) => act(async () => { await db.patchPoll(id, changes); toast(text); await redo(); });
