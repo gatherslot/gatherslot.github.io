@@ -1,0 +1,84 @@
+// Limited places in Chromium: pages that are open follow each other, and edits by the organiser never free a place that is taken.
+import test, { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { extname } from 'node:path';
+import { execFileSync } from 'node:child_process';
+const require = createRequire(import.meta.url);
+let chromium; try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim() + '/playwright')); }
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const shots = process.env.SHOTS; if (shots) mkdirSync(shots, { recursive: true });
+let server, browser, base, org, link, errors = [];
+const page = async context => {
+  const c = context ?? await browser.newContext({ timezoneId: 'Europe/London', locale: 'en-GB' }), p = await c.newPage(); p.setDefaultTimeout(10000);
+  p.on('pageerror', e => errors.push(e.message)); p.on('dialog', d => d.accept()); return p;
+};
+const shot = (p, n) => shots && p.screenshot({ path: `${shots}/${n}.png`, fullPage: true });
+const open = async (url, context) => { const p = await page(context); await p.goto(url); await p.locator('.slot').first().waitFor(); return p; };
+const pick = (p, i) => p.locator('.slot .pick').nth(i), says = (p, i, text) => pick(p, i).filter({ hasText: text }).waitFor();
+const review = async (p, name) => { await p.getByLabel('Your name').fill(name); await p.getByRole('button', { name: 'Check my answer' }).click(); await p.getByRole('heading', { name: /^Is this right/ }).waitFor(); };
+const send = async (p, name) => { await review(p, name); await p.getByRole('button', { name: 'Yes, send my answer' }).click(); await p.getByText('has been saved').waitFor(); };
+const poll = async (title, type, prepare = () => {}) => {
+  await org.goto(`${base}?emulator=dee#/new`); await org.reload(); await org.getByLabel('Title').fill(title); await org.getByRole('radio', { name: type }).check();
+  for (const t of ['09:00', '11:00', '14:00']) { await org.getByLabel('Date', { exact: true }).fill('2027-07-05'); await org.getByLabel('Start', { exact: true }).fill(t); await org.getByLabel('End', { exact: true }).fill(`${+t.slice(0, 2) + 1}:00`); await org.getByRole('button', { name: 'Add time' }).click(); }
+  await prepare(); await org.getByRole('button', { name: 'Save and get link' }).click(); return org.getByLabel('Link to share').inputValue();
+};
+const edit = async change => { await org.getByRole('link', { name: 'Edit times and details' }).click(); await org.getByRole('button', { name: 'Save changes' }).waitFor(); await change(); await org.getByRole('button', { name: 'Save changes' }).click(); await org.getByLabel('Link to share').waitFor(); };
+const limit = (i, n) => org.locator('.places').nth(i).fill(String(n));
+
+before(async () => {
+  server = createServer((q, r) => { try { const d = readFileSync('.' + q.url.split('?')[0].replace(/\/$/, '/index.html')); r.writeHead(200, { 'content-type': types[extname(q.url.split('?')[0]) || '.html'] ?? 'text/plain' }); r.end(d); } catch { r.writeHead(404); r.end(); } });
+  await new Promise(r => server.listen(0, '127.0.0.1', r)); base = `http://127.0.0.1:${server.address().port}/`; browser = await chromium.launch();
+  org = await page(); await org.goto(`${base}?emulator=dee`); await org.getByRole('button', { name: /Sign in with Google/ }).click(); await org.getByRole('link', { name: 'New poll' }).waitFor();
+});
+after(async () => { await browser?.close(); server?.close(); });
+
+test('open booking pages show at once that a time is taken or free again', async () => {
+  link = await poll('Office hours', /^Booking page/); const [a, b, c] = await Promise.all([open(link), open(link), open(link)]);
+  await pick(b, 0).click(); await pick(c, 0).click(); await review(c, 'Cy'); // Bo has picked the same time, and Cy is about to send it.
+  await pick(a, 0).click(); await send(a, 'Ann');
+  await says(b, 0, 'Full'); assert.ok(await pick(b, 0).isDisabled()); await b.getByText(/Someone has just taken Mon, 5 Jul 2027, 09:00/).waitFor(); await shot(b, 'b1-taken');
+  const colour = i => b.locator('.slot .time').nth(i).evaluate(e => getComputedStyle(e).backgroundColor); assert.equal(await colour(0), 'rgb(246, 191, 182)'); assert.notEqual(await colour(1), await colour(0));
+  await b.getByRole('button', { name: 'Calendar', exact: true }).click(); await b.locator('.ev[data-a=full]').waitFor(); await shot(b, 'b1-calendar'); await b.getByRole('button', { name: 'List', exact: true }).click();
+  await says(c, 0, 'Full'); assert.equal(await c.getByLabel('Your name').inputValue(), 'Cy');
+  await org.getByText('1 response', { exact: true }).waitFor(); await org.locator('tbody tr', { hasText: 'Ann' }).waitFor();
+  // Ann moves to another time, which frees the first one.
+  await a.getByRole('button', { name: 'Change my answer' }).click(); await a.getByText('This browser already answered as Ann.', { exact: false }).waitFor(); await shot(a, 'b1-again'); await pick(a, 1).click(); await send(a, 'Ann');
+  await says(b, 0, 'Free'); await says(b, 1, 'Full'); assert.ok(await pick(b, 0).isEnabled());
+  await pick(b, 0).click(); await send(b, 'Bo'); await org.getByText('2 responses', { exact: true }).waitFor();
+});
+test('a second window of the same browser is the same person', async () => {
+  const one = await open(link), two = await open(link, one.context()); await pick(one, 2).click(); await send(one, 'Di');
+  await two.getByText('This browser already answered as Di.', { exact: false }).waitFor(); await says(two, 2, 'Yours'); await org.getByText('3 responses', { exact: true }).waitFor();
+});
+test('the organiser’s page waits with new answers while a dialog is open', async () => {
+  await org.getByRole('button', { name: 'Remove Di' }).click(); await org.getByText('2 responses', { exact: true }).waitFor(); await org.getByRole('button', { name: 'Add a person' }).click(); await org.locator('dialog input').fill('Half typed');
+  const p = await open(link); await says(p, 2, 'Free'); await pick(p, 2).click(); await send(p, 'Eli'); await org.waitForTimeout(700); assert.equal(await org.locator('dialog input').inputValue(), 'Half typed');
+  await org.locator('dialog').getByRole('button', { name: 'Cancel' }).click(); await org.getByText('3 responses', { exact: true }).waitFor();
+});
+test('people who answered before there was a limit keep their place', async () => {
+  const url = await poll('Workshop', /^Sign-up sheet/), a = await open(url), late = await open(url); await pick(a, 0).click(); await send(a, 'Ann'); await pick(late, 0).click(); await review(late, 'Late');
+  await edit(() => limit(0, 1)); const b = await open(url); await says(b, 0, 'Full');
+  // A page from before the limit cannot get past it either.
+  await late.getByRole('button', { name: 'Yes, send my answer' }).click(); await late.getByText('Someone has just taken that time').waitFor();
+  await org.reload(); await org.getByText('1 of 1 taken').waitFor();
+});
+test('a sign-up sheet says how many places are left', async () => {
+  const url = await poll('Rota', /^Sign-up sheet/, async () => { await limit(0, 3); await limit(1, 1); }), a = await open(url), b = await open(url);
+  assert.deepEqual((await a.locator('.slot .pick').allInnerTexts()).map(t => t.trim()), ['3 of 3 left', '1 of 1 left', 'Free']);
+  await pick(a, 0).click(); assert.match(await pick(a, 0).innerText(), /Yours\s+2 of 3 left/); await send(a, 'Ann'); await says(b, 0, '2 of 3 left');
+  await b.setViewportSize({ width: 320, height: 700 }); await pick(b, 1).click(); await shot(b, 'b2-places'); await b.getByRole('button', { name: 'Calendar', exact: true }).click(); await b.locator('.ev', { hasText: '2 left' }).waitFor(); await shot(b, 'b2-places-calendar');
+  await org.getByText('1 of 3 taken').waitFor();
+});
+test('a page that is open says when the poll is deleted', async () => {
+  const url = await org.getByLabel('Link to share').inputValue(); await org.getByRole('button', { name: 'Show answers to respondents' }).click(); await org.getByRole('button', { name: 'Hide answers' }).waitFor(); const p = await open(url);
+  await p.getByText('1 response so far').waitFor(); await p.waitForTimeout(500); await org.getByRole('button', { name: 'Delete Rota' }).click(); await p.getByText('does not lead to a poll').waitFor();
+});
+test('a lowered limit counts everyone who is still in', async () => {
+  const url = await poll('Course', /^Sign-up sheet/, () => limit(0, 2)), a = await open(url), b = await open(url); await pick(a, 0).click(); await send(a, 'Ann'); await pick(b, 0).click(); await send(b, 'Bo');
+  await a.getByRole('button', { name: 'Change my answer' }).click(); await pick(a, 0).click(); await pick(a, 1).click(); await send(a, 'Ann'); // Bo now holds the second of two places.
+  await org.getByText('1 of 2 taken').waitFor(); await edit(() => limit(0, 1)); const c = await open(url); await says(c, 0, 'Full'); await org.getByText('1 of 1 taken').waitFor();
+});
+test('no page errors', () => assert.deepEqual(errors, []));

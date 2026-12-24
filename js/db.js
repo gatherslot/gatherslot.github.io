@@ -107,13 +107,31 @@ export async function savePoll(id, poll, settings) {
   batch.set(pollRef(db, id), data);
   batch.set(settingsRef(id), { ...settings, email: auth.currentUser.email });
   await batch.commit();
-  if (!isNew) {
-    // Places held on removed slots are released.
-    const claims = await fb.getDocs(sub(db, id, 'claims'));
-    const live = new Set(poll.slots.map(s => s.id));
-    await deleteAll(claims.docs.filter(c => !live.has(c.id.split('__')[0])).map(c => c.ref));
-  }
+  if (!isNew) await matchClaims(id, data.caps);
   return id;
+}
+/**
+ * After an edit, makes the held places match the answers. People who answered before a time had a limit get
+ * their place, places above a lowered limit move down, and places on times without a limit are released.
+ */
+async function matchClaims(id, caps) {
+  for (let attempt = 0; ; attempt++) {
+    const claims = await getClaims(id, db), drop = claims.filter(c => !(c.slot in caps) || c.n >= caps[c.slot]), add = [];
+    const responses = Object.keys(caps).length ? await getResponses(id) : [];
+    for (const [slot, cap] of Object.entries(caps)) {
+      const held = claims.filter(c => c.slot === slot), taken = new Set(held.map(c => c.n));
+      const waiting = [...held.filter(c => c.n >= cap).map(c => c.rid), ...responses.filter(r => r.answers[slot] === 'y' && !held.some(c => c.rid === r.id)).map(r => r.id)];
+      for (let n = 0; n < cap && waiting.length; n++) if (!taken.has(n)) add.push([`${slot}__${n}`, waiting.shift()]);
+    }
+    try {
+      for (let i = 0; i < add.length; i += 200) {
+        const batch = fb.writeBatch(db);
+        add.slice(i, i + 200).forEach(([name, rid]) => batch.set(fb.doc(db, 'polls', id, 'claims', name), { uid: auth.currentUser.uid, rid }));
+        await batch.commit();
+      }
+      return await deleteAll(drop.map(c => c.ref));
+    } catch (e) { if (attempt >= 4 || e.code !== 'permission-denied') throw e; } // Someone took a place meanwhile: look again.
+  }
 }
 export const patchPoll = (id, changes) => fb.updateDoc(pollRef(db, id), { ...changes, updatedAt: Date.now() });
 
@@ -133,8 +151,8 @@ async function deleteAll(refs) {
 }
 export async function deletePoll(id) {
   const lists = await Promise.all(['responses', 'claims', 'private'].map(n => fb.getDocs(sub(db, id, n))));
-  await deleteAll(lists.flatMap(l => l.docs.map(d => d.ref)));
-  await fb.deleteDoc(pollRef(db, id));
+  // The poll goes with the last of its answers, so that open pages never find a poll that is half gone.
+  await deleteAll([...lists.flatMap(l => l.docs.map(d => d.ref)), pollRef(db, id)]);
 }
 export async function deleteResponse(id, rid) {
   const claims = await fb.getDocs(fb.query(sub(db, id, 'claims'), fb.where('rid', '==', rid)));
@@ -151,6 +169,8 @@ export function requestMail(id, kind) {
 
 // ---- Respondent
 
+/** The id of this browser, if it has answered a poll before. */
+export const guestId = () => guestAuth.currentUser?.uid;
 export const getPoll = async id => readPoll(await fb.getDoc(pollRef(guestDb, id)));
 export async function getMyResponse(id) {
   await guestAuth.authStateReady();
@@ -166,6 +186,8 @@ export async function submitResponse(poll, response) {
   await guestAuth.authStateReady();
   // The guest id is only made on submitting, so simply opening a link leaves no trace.
   const u = guestAuth.currentUser ?? (await fb.signInAnonymously(guestAuth)).user;
+  // The limits may have changed since the page was opened.
+  poll = await getPoll(poll.id) ?? poll;
   return writeResponse(guestDb, poll, u.uid, u.uid, response, true);
 }
 
@@ -183,7 +205,7 @@ async function writeResponse(d, poll, rid, uid, response, notify) {
         if (response.answers[slot] !== 'y' || claims.some(c => c.slot === slot && c.rid === rid)) continue;
         const taken = new Set(claims.filter(c => c.slot === slot).map(c => c.n));
         const n = Array.from({ length: cap }, (_, i) => i).find(i => !taken.has(i));
-        if (n === undefined) throw new SlotFull(slot);
+        if (n === undefined || taken.size >= cap) throw new SlotFull(slot);
         batch.set(fb.doc(d, 'polls', poll.id, 'claims', `${slot}__${n}`), { uid, rid });
         claiming = true;
       }

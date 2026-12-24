@@ -67,6 +67,8 @@ The mail script also keeps a private spreadsheet, **GatherSlot usage**, in the G
 
 People can switch between a list, a week calendar and a day grid. All three show the same answers. The day grid has a column for each day and a row for each time of day. It is offered only when times come back on several days of a week and at least half of the grid is filled.
 
+Booking pages and sign-up sheets with limited places update while they are open: a time turns to “Full” as soon as someone takes the last place. The database also refuses a place that is already taken. When an organiser sets or lowers a limit later, the people who answered before keep their places. One browser counts as one person.
+
 ## Preference rankings
 
 In a preference ranking, people put the times in order, best first. They can add a reason to each time they rank or cannot attend. The organiser chooses how people do this, and can try each way in the editor with example times:

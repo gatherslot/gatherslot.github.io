@@ -22,6 +22,13 @@ const show = (title, ...nodes) => { document.title = title ? `${title} – Gathe
 const field = (label, control, hint) => h('label.field', h('span', label), hint && h('small', hint), control);
 const check = (label, checked, name) => h('label.check', h('input', { type: 'checkbox', name, checked }), h('span', label));
 const copy = (text, what = 'Link copied.') => act(async () => { await navigator.clipboard.writeText(text); toast(what); });
+let stopLive = () => {}; // Ends the live updates of the page that is open.
+/** Follows the taken places of a poll for as long as this page is open. */
+function follow(id, changed) {
+  let on = true, end = () => {};
+  stopLive(); stopLive = () => { on = false; end(); };
+  import('./live.js').then(m => { if (on) end = m.watchClaims(id, list => { if (on) changed(list); }); }).catch(e => console.warn('No live updates:', e));
+}
 let leaveCheck = null; // Set by the editor while there are unsaved changes.
 
 let painted = COLOUR;
@@ -88,7 +95,7 @@ function landing() {
 
 const deleteButton = poll => h('button.danger', { 'aria-label': `Delete ${poll.title}`, onclick: act(async () => {
   if (!confirm(`Delete “${poll.title}” and all its responses? This cannot be undone.`)) return;
-  await db.deletePoll(poll.id); toast('Deleted.'); go('#/');
+  stopLive(); await db.deletePoll(poll.id); toast('Deleted.'); go('#/');
 }) }, 'Delete');
 
 async function home() {
@@ -280,13 +287,24 @@ async function shrink(file) {
 
 // ---------------------------------------------------------------- Results
 
-async function manage(id) {
+async function manage(id, again = false) {
   if (!db.user()) return needSignIn();
   const [poll, settings, responses, sent] = await Promise.all([db.getOwnPoll(id), db.getSettings(id), db.getResponses(id), db.getMailLog(id)]);
   if (!poll || poll.ownerUid !== db.user().uid) return missing();
   const tz = poll.timezone, url = linkFor(id), slots = S.sortSlots(poll.slots), isPoll = poll.type === 'poll', isRank = poll.type === 'rank', scores = isRank ? S.rankScores(poll, responses) : [];
   const totals = S.tally(slots, responses), best = S.ranked(slots, responses), topScore = responses.length ? best[0].y + best[0].m : 0;
   const redo = () => manage(id);
+  /** Loads the page anew when someone books or cancels, but not while the organiser is busy in a field or a dialog. */
+  function live() {
+    const held = l => l.map(c => `${c.slot} ${c.rid}`).sort().join();
+    let known = null, wait = 0;
+    const renew = atLoad => { clearTimeout(wait); if (location.hash !== `#/m/${id}`) return; if (document.querySelector('dialog') || document.activeElement?.name === 'closes') wait = setTimeout(renew, 1000, atLoad); else manage(id, atLoad).catch(e => console.warn(e)); };
+    follow(id, list => {
+      // The first list shows whether something changed while the page was loading.
+      const atLoad = known === null, news = atLoad ? !again && list.some(c => responses.find(r => r.id === c.rid)?.answers[c.slot] !== 'y') : held(list) !== known;
+      known = held(list); if (news) renew(atLoad);
+    });
+  }
   const patch = (changes, text) => act(async () => { await db.patchPoll(id, changes); toast(text); await redo(); });
   const file = poll.title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'poll';
   const answered = new Set(responses.map(r => r.invite).filter(Boolean));
@@ -380,6 +398,7 @@ async function manage(id) {
       settings.invitees.some(i => !sent[i.token]) && h('p.quiet', 'Invitations go out by themselves after saving. Use the button only if an address still says “Not sent yet” after a few minutes.'),
       h('ul.slots', settings.invitees.map(i => h('li', h('span', i.email), h('small', answered.has(i.token) ? 'Answered' : sent[i.token] ? `Invited ${S.fmtMoment(sent[i.token], tz)}` : 'Not sent yet'), h('button.link', { onclick: copy(linkFor(id, i.token), 'Personal link copied.') }, 'Copy personal link'))))],
     h('p.quiet.expiry', `This poll is deleted automatically ${RETENTION_DAYS} days after its last date.`));
+  if (Object.keys(poll.caps ?? {}).length) live(); else stopLive();
 }
 
 // ---------------------------------------------------------------- Respond
@@ -394,7 +413,8 @@ async function respond(id, token = '') {
   let [mine, claims, others] = await Promise.all([db.getMyResponse(id), limited ? db.getClaims(id) : [], poll.showResponses ? db.getVisibleResponses(id) : []]);
   let tz = poll.timezone;
   const open = S.isOpen(poll), answers = { ...(mine?.answers ?? {}) }, own = S.localZone();
-  const left = s => (s.places ? Math.max(0, s.places - claims.filter(c => c.slot === s.id && c.rid !== mine?.id).length) : null);
+  const isMine = c => c.rid === db.guestId(), left = s => (s.places ? Math.max(0, s.places - claims.filter(c => c.slot === s.id && !isMine(c)).length) : null);
+  let reviewing = false, sending = false;
   const name = h('input', { value: mine?.name ?? '', maxlength: 80, autocomplete: 'name', required: true });
   const comment = h('textarea', { rows: 2, maxlength: 1000, value: mine?.comment ?? '' });
   const zone = h('div.zone'), finals = h('div'), seen = h('div');
@@ -425,7 +445,7 @@ async function respond(id, token = '') {
     if (!n && !(mine && booking)) { b.el.scrollIntoView({ block: 'start' }); return toast(isRank ? 'Rank at least one time first.' : 'Mark at least one time first.'); }
     if (!name.value.trim()) { name.focus(); return toast('Add your name.'); }
     const missed = isRank ? b.missing() : poll.type === 'poll' && poll.slots.length > n ? `${poll.slots.length - n === 1 ? '1 time has' : `${poll.slots.length - n} times have`} no answer yet.` : '';
-    history.pushState(null, '');
+    history.pushState(null, ''); reviewing = true;
     addEventListener('popstate', form, { once: true });
     show(poll.title, h('h1', `Is this right, ${name.value.trim()}?`), h('p.quiet', `${poll.title}. Times are in ${S.zoneName(tz, poll.slots)}.`),
       missed && h('p.missed', `${missed} You can still send it as it is.`),
@@ -435,15 +455,17 @@ async function respond(id, token = '') {
     main.focus({ preventScroll: true }); scrollTo(0, 0);
   };
   const submit = async a => {
+    sending = true;
     try {
       await db.submitResponse(poll, { name: name.value.trim(), ...a, comment: comment.value.trim(), invite: mine?.invite || token });
     } catch (e) {
+      sending = false;
       if (!(e instanceof db.SlotFull)) throw e;
       claims = await db.getClaims(id); delete answers[e.message]; b.draw();
       removeEventListener('popstate', form); form();
       return toast('Someone has just taken that time. Please choose another.');
     }
-    removeEventListener('popstate', form);
+    stopLive(); removeEventListener('popstate', form);
     const booked = !booking ? [] : S.sortSlots(poll.slots.filter(s => a.answers[s.id]));
     show(poll.title, h('h1', mine ? 'Your answer is updated' : `Thank you, ${name.value.trim()}`),
       h('p.lead', `Your answer to “${poll.title}” has been saved.`),
@@ -461,13 +483,25 @@ async function respond(id, token = '') {
     finals, !open && h('p.note', 'This poll is closed and no longer takes answers.'),
     zone,
     open && booking && h('p.lead', poll.type === 'signup' ? 'Choose every session you want to join.' : 'Choose the time you want to book.'),
+    open && booking && mine && h('p.note', `This browser already answered as ${mine.name}. Sending again changes that answer. Someone else needs their own browser or device.`),
     b.el,
     open && h('form.answer', { onsubmit: e => { e.preventDefault(); } }, field('Your name', name), poll.comments && field('Comment (optional)', comment),
       h('button.primary.big', { type: 'button', onclick: review }, 'Check my answer'),
       h('p.quiet', `${poll.showResponses ? 'Everyone with this link' : 'Only the organiser'} can see your name, ${isRank ? 'ranking, reasons' : 'answers'} and comment.`)),
     seen];
-  function form() { show(poll.title, ...nodes); scrollTo(0, 0); }
+  function form() { reviewing = false; show(poll.title, ...nodes); scrollTo(0, 0); }
   form();
+  if (!open || !limited) return stopLive();
+  const ownSlots = list => list.filter(isMine).map(c => c.slot).sort().join();
+  follow(id, async list => {
+    const before = ownSlots(claims); claims = list;
+    if (sending) return;
+    if (ownSlots(list) !== before) { removeEventListener('popstate', form); toast('Your answer was changed in another window.'); return respond(id, token).catch(e => console.warn(e)); }
+    const lost = poll.slots.filter(s => answers[s.id] && left(s) === 0 && !list.some(c => c.slot === s.id && isMine(c)));
+    lost.forEach(s => delete answers[s.id]); b.refresh();
+    if (lost.length) { if (reviewing) { removeEventListener('popstate', form); form(); } toast(`Someone has just taken ${S.fmtSlot(lost[0], tz)}. Please choose another time.`); }
+    if (poll.showResponses) try { others = await db.getVisibleResponses(id); draw(); } catch { respond(id, token).catch(e => console.warn(e)); } // Hidden again, or the poll is gone.
+  });
 }
 
 // ---------------------------------------------------------------- Other pages and routing
@@ -526,7 +560,7 @@ async function actionPage() {
 const loader = main.querySelector('.loader').cloneNode(true);
 async function route() {
   if (leaveCheck && location.hash !== current && !leaveCheck()) { history.replaceState(null, '', current || '#/'); return; }
-  leaveCheck = null; current = location.hash;
+  stopLive(); leaveCheck = null; current = location.hash;
   const [, page = '', id, token] = location.hash.split('/');
   // Left alone if it is already there, so that the animation does not start again.
   if (!main.querySelector('.loader')) main.replaceChildren(loader.cloneNode(true));

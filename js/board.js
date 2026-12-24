@@ -27,20 +27,22 @@ export function board(poll, answers, { tz, left = () => null, readonly = false, 
   const word = s => {
     const a = answers[s.id], free = left(s);
     if (isPoll) return ANSWERS[a] ?? 'No answer';
-    return a === 'y' ? 'Yours' : full(s) ? 'Full' : readonly ? '' : s.places > 1 ? `${free} left` : 'Free';
+    return a === 'y' ? 'Yours' : full(s) ? 'Full' : readonly ? '' : places(s) || 'Free';
   };
+  /** How many places are left on a sign-up sheet, counting the one just chosen. On a booking page there is only ever one. */
+  const places = s => (poll.type === 'signup' && s.places ? `${Math.max(0, left(s) - (answers[s.id] === 'y' ? 1 : 0))} of ${s.places} left` : '');
   function refresh(s) {
     cal?.refresh(s); refreshCell(s);
     if (!rows.has(s.id)) return;
     const { el, picks } = rows.get(s.id), a = answers[s.id];
-    el.dataset.a = a ?? '';
+    el.dataset.a = a ?? (full(s) ? 'full' : '');
     for (const [k, b] of picks) {
       const on = choices ? k === a : !!a;
       b.classList.toggle('on', on);
       if (!readonly) b.setAttribute('aria-pressed', String(on));
       if (choices) continue;
-      b.replaceChildren(icon(a), word(s));
-      if (!readonly) { b.disabled = full(s); b.setAttribute('aria-label', `${fmtTime(s, tz)}${s.label ? `, ${s.label}` : ''}: ${word(s)}`); }
+      b.replaceChildren(icon(full(s) ? 'n' : a), word(s), a === 'y' && !readonly && places(s) ? h('small', places(s)) : '');
+      if (!readonly) { b.disabled = full(s); b.setAttribute('aria-label', `${fmtTime(s, tz)}${s.label ? `, ${s.label}` : ''}: ${word(s)}${a === 'y' && places(s) ? `, ${places(s)}` : ''}`); }
     }
   }
   const set = (s, a) => { if (a) answers[s.id] = a; else delete answers[s.id]; refresh(s); countRest(); };
@@ -84,7 +86,7 @@ export function board(poll, answers, { tz, left = () => null, readonly = false, 
       picked = s; rows.clear(); cal.select(s);
       panel.replaceChildren(h('div.day-head', h('h3', longDate(s))), row(s));
     };
-    cal = week(poll.slots, { tz, onpick: pick, state: s => ({ a: answers[s.id] ?? (full(s) ? 'full' : ''), text: isPoll ? ANSWERS[answers[s.id]] ?? 'Not answered' : word(s), mark: icon(answers[s.id]) }) });
+    cal = week(poll.slots, { tz, onpick: pick, state: s => ({ a: answers[s.id] ?? (full(s) ? 'full' : ''), text: isPoll ? ANSWERS[answers[s.id]] ?? 'Not answered' : word(s), mark: !answers[s.id] && !full(s) && places(s) ? h('small', `${left(s)} left`) : icon(full(s) ? 'n' : answers[s.id]) }) });
     pick(poll.slots.find(s => s.id === picked?.id) ?? sortSlots(poll.slots).find(s => !answers[s.id] && !full(s)) ?? sortSlots(poll.slots)[0]);
     days.replaceChildren(cal.el, key(poll, true), panel);
   }
@@ -126,12 +128,12 @@ export function board(poll, answers, { tz, left = () => null, readonly = false, 
   const lines = per => String(Math.max(1, Math.ceil(long / per)));
   const el = h(labelled ? 'div.board.tall' : 'div.board', { style: { '--lines': lines(30), '--wide-lines': lines(75) } }, views && !readonly && h('div.views', { role: 'group', 'aria-label': 'Show the times as' }, tabs), (choices || colours) && h('div.lead-row', choices && lead, colours), days,
     rest);
-  return { el, draw, setZone(zone) { tz = zone; draw(); } };
+  return { el, draw, refresh: () => poll.slots.forEach(refresh), setZone(zone) { tz = zone; draw(); } };
 }
 
 /** What the colours on a calendar mean. */
 export const key = (poll, choosing = false) => h('div.key', (poll.type === 'poll' ? [...Object.entries(ANSWERS), ['', 'Not answered']] : [['y', 'Yours'], ['', 'Not chosen'], ...(choosing ? [['full', 'Full']] : [])])
-  .map(([a, t]) => h('span', h('i.swatch', { 'data-a': a }, icon(a)), t)));
+  .map(([a, t]) => h('span', h('i.swatch', { 'data-a': a }, icon(a === 'full' ? 'n' : a)), t)));
 
 /** The answers on a calendar, for reading only. */
 export const answerCalendar = (poll, answers, tz) => [week(poll.slots, { tz, state: s => ({ a: answers[s.id] ?? '', text: poll.type === 'poll' ? ANSWERS[answers[s.id]] ?? 'Not answered' : answers[s.id] ? 'Yours' : 'Not chosen', mark: icon(answers[s.id]) }) }).el, key(poll)];

@@ -163,7 +163,7 @@ test('booking page: two people cannot book the same time', async () => {
   await Promise.all([a, b].map(p => p.getByRole('button', { name: 'Yes, send my answer' }).click()));
   const won = await Promise.all([a, b].map(p => Promise.race([p.getByText('has been saved').waitFor().then(() => 1), p.getByText('Someone has just taken').waitFor().then(() => 0)])));
   assert.equal(won[0] + won[1], 1); errors = errors.filter(e => !/40[039]/.test(e)); // The refused write is expected.
-  const loser = won[0] ? b : a; assert.match(await loser.locator('.slot').first().innerText(), /Full/); assert.equal(await loser.locator('.sets').count(), 0); await shot(loser, '6-booking');
+  const loser = won[0] ? b : a; assert.match(await loser.locator('.slot').first().innerText(), /Full/); assert.equal(await loser.locator('.sets').count(), 0); await shot(loser, '6-booking'); await a.close(); await b.close();
 });
 test('calendar days are equally wide, and a phone shows three at a time', async () => {
   const p = await page({ width: 390, height: 844 }); await p.goto(base); await p.locator('.slot').first().waitFor();
@@ -229,6 +229,7 @@ test('another organiser cannot open the results, and delete removes the poll', a
   await org.getByRole('link', { name: 'Reading group', exact: true }).click(); await org.getByLabel('Link to share').waitFor(); await org.getByRole('button', { name: 'Delete Reading group', exact: true }).click(); await org.getByText('Deleted.').waitFor();
   // The list has the same button, and leaves the other polls alone.
   const rows = org.locator('.list tbody tr'); await rows.first().waitFor(); const before = await rows.count(); await shot(org, '9-list-delete'); await org.setViewportSize({ width: 390, height: 700 }); assert.equal(await org.locator('.polls').evaluate(t => t.getBoundingClientRect().right <= innerWidth && [...t.querySelectorAll('.danger')].every(b => b.getBoundingClientRect().right <= innerWidth)), true); await shot(org, '9b-list-phone'); await org.setViewportSize({ width: 1200, height: 900 }); assert.ok(before > 1);
+  await org.waitForFunction(() => [...document.querySelectorAll('.list tbody .num')].every(e => e.textContent !== '…')); // The counts have come in.
   await rows.first().getByRole('button', { name: /^Delete / }).click(); await org.waitForFunction(n => document.querySelectorAll('.list tbody tr').length === n - 1, before);
   const p = await page(); await p.goto(link); await p.getByText('does not lead to a poll').waitFor();
 });
