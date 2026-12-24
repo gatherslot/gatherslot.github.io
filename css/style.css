@@ -18,6 +18,8 @@ h1 { font-size: 30px; overflow-wrap: anywhere; } h2 { font-size: 21px; margin: 4
 p { margin: 10px 0; max-width: 68ch; } small, .quiet { color: var(--soft); font-size: 15px; } a { color: var(--brand); }
 :focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; } main:focus { outline: none; }
 header { display: flex; justify-content: space-between; align-items: center; min-height: 64px; border-bottom: 2px solid var(--ink); margin-bottom: 32px; gap: 16px; }
+/* No line until there is something above it, so that only the logo shows while the site loads. */
+header:empty { border-color: transparent; }
 header .home { color: var(--ink); font-weight: 750; font-size: 20px; text-decoration: none; display: flex; align-items: center; gap: 9px; }
 header nav { display: flex; gap: 20px; align-items: center; } .logo { max-height: 48px; max-width: 220px; display: block; margin: 8px 0; }
 footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px 24px; margin: 72px 0 32px; font-size: 15px; } footer a { color: var(--soft); }

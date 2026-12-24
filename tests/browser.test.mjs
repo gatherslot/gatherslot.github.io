@@ -271,10 +271,10 @@ test('the logo animation shows only when loading takes a moment, and stands stil
   await p.route('**/vendor/firebase.js', async r => { await held; await r.continue(); });
   await p.goto(base, { waitUntil: 'commit' }); const box = p.locator('.loader'), seen = () => box.evaluate(e => +getComputedStyle(e).opacity);
   await box.waitFor({ state: 'attached' }); assert.ok(await box.evaluate(e => { const a = e.getAnimations()[0]; a.pause(); a.currentTime = 300; const early = getComputedStyle(e).opacity === '0'; a.play(); return early; }));
-  await p.waitForTimeout(700); assert.equal(await seen(), 1);
+  await p.waitForTimeout(700); assert.equal(await seen(), 1); const line = () => p.locator('header').evaluate(e => getComputedStyle(e).borderBottomColor); assert.equal(await line(), 'rgba(0, 0, 0, 0)');
   const r = await box.locator('svg').boundingBox(); assert.ok(Math.abs(r.x + r.width / 2 - 195) <= 1);
   await p.emulateMedia({ reducedMotion: 'reduce' }); assert.equal(await box.locator('.swirl').evaluate(e => getComputedStyle(e).animationName), 'none');
-  release(); await p.locator('.landing').waitFor(); assert.equal(await box.count(), 0); await p.context().close();
+  release(); await p.locator('.landing').waitFor(); assert.equal(await box.count(), 0); assert.equal(await line(), 'rgb(28, 36, 48)'); await p.context().close();
 });
 test('dark mode follows the device until someone chooses, and the answer colours step through every set', async () => {
   const p = await page({ width: 390, height: 800 }), look = () => p.evaluate(() => ({ ...document.documentElement.dataset, page: getComputedStyle(document.body).backgroundColor }));
