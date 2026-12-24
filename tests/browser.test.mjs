@@ -270,3 +270,12 @@ test('dark mode follows the device until someone chooses, and the answer colours
   const box = JSON.stringify(await sets.boundingBox());
   for (let set = 0; set < 5; set++) { assert.equal(JSON.stringify(await sets.boundingBox()), box); assert.ok(await sets.evaluate(e => e.scrollWidth <= e.clientWidth)); for (const [i, k] of ['y', 'm', 'n'].entries()) assert.equal(await fill(p.locator('.trio i').nth(i)), await fill(p.locator(`.slot[data-a=${k}] .time`).first())); await sets.click(); } await p.context().close();
 });
+
+test('a phone gets a square picture for its home screen', async () => {
+  const p = await page(); await p.goto(base);
+  for (const [rel, size] of [['apple-touch-icon', 180], ['icon', 192]]) {
+    const src = await p.locator(`link[rel="${rel}"][href$=".png"]`).evaluate(e => e.href);
+    assert.deepEqual(await p.evaluate(async u => { const i = new Image(); i.src = u; await i.decode(); return [i.naturalWidth, i.naturalHeight]; }, src), [size, size]);
+  }
+  await p.context().close();
+});
