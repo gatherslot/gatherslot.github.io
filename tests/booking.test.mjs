@@ -69,7 +69,7 @@ test('a sign-up sheet says how many places are left', async () => {
   const url = await poll('Rota', /^Sign-up sheet/, async () => { await limit(0, 3); await limit(1, 1); }), a = await open(url), b = await open(url);
   assert.deepEqual((await a.locator('.slot .pick').allInnerTexts()).map(t => t.trim()), ['3 of 3 left', '1 of 1 left', 'Free']);
   await pick(a, 0).click(); assert.match(await pick(a, 0).innerText(), /Selected\s+2 of 3 left/); await send(a, 'Ann'); await says(b, 0, '2 of 3 left');
-  await b.setViewportSize({ width: 320, height: 700 }); await pick(b, 1).click(); await shot(b, 'b2-places'); assert.equal(await b.locator('.slot .time').nth(1).evaluate(e => getComputedStyle(e).backgroundColor), 'rgb(35, 64, 168)'); await b.getByRole('button', { name: 'Calendar', exact: true }).click(); await b.locator('.ev', { hasText: '2 left' }).waitFor(); await shot(b, 'b2-places-calendar');
+  await b.setViewportSize({ width: 320, height: 700 }); await pick(b, 1).click(); await shot(b, 'b2-places'); assert.equal(await b.locator('.slot .time').nth(1).evaluate(e => getComputedStyle(e).backgroundColor), 'rgb(159, 176, 230)'); await b.getByRole('button', { name: 'Calendar', exact: true }).click(); await b.locator('.ev', { hasText: '2 left' }).waitFor(); await shot(b, 'b2-places-calendar');
   await b.locator('.ev[data-a=mine]').click(); await shot(b, 'b2-mine-open'); await b.getByRole('switch', { name: 'Dark mode' }).click(); await b.waitForTimeout(400); await shot(b, 'b2-dark');
   await org.getByText('1 of 3 taken').waitFor();
 });
