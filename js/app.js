@@ -16,6 +16,7 @@ const TYPES = {
   signup: ['Sign-up sheet', 'People put their name to one or more sessions. Places can be limited.'],
   booking: ['Booking page', 'Each time can be booked once. Works for one-to-one meetings.'],
 };
+const CHOOSE = { signup: 'Choose every session you want to join.', booking: 'Choose the time you want to book.' };
 const linkFor = (id, token) => `${location.origin}${location.pathname}${location.search}#/p/${id}${token ? `/${token}` : ''}`;
 const go = hash => { if (location.hash === hash) route(); else location.hash = hash; };
 const show = (title, ...nodes) => { document.title = title ? `${title} – GatherSlot` : 'GatherSlot'; main.replaceChildren(...nodes.flat(Infinity).filter(Boolean)); };
@@ -84,13 +85,38 @@ function signInBox() {
 function landing() {
   const day = n => { const d = new Date(); d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7) + n); return d; };
   const slot = (n, from, to, id) => ({ id, start: day(n).setHours(from, 0, 0, 0), end: day(n).setHours(to, 0, 0, 0) });
-  const demo = { type: 'poll', slots: [slot(0, 9, 10, 'a'), slot(0, 14, 16, 'b'), slot(1, 11, 12, 'c'), slot(3, 9, 10, 'd'), slot(3, 13, 14, 'e')] };
-  show('', h('div.landing',
-    h('div', h('h1', 'Find a time that suits the whole group'),
-      h('p', 'Paint the possible times onto a calendar and send one link. People answer with a name, and no account.'),
-      h('h2', 'Sign in to set up a poll'), signInBox(),
-      h('p.quiet', 'No set limit on respondents, no adverts and no paid tier. Only organisers sign in.')),
-    h('div', board(demo, { a: 'y', b: 'm', d: 'n' }, { tz: S.localZone(), colours: swatches }).el)));
+  const session = (n, from, to, label, places) => ({ ...slot(n, from, to, label), label, places }), tz = S.localZone();
+  // One example of each type of poll, to try out. Nothing is saved.
+  const free = { Beginners: 5, Improvers: 0, 'Open practice': 2, 'Show evening': 11 };
+  const examples = {
+    poll: ['Find a time that suits the whole group', 'Paint the possible times onto a calendar and send one link. People answer with a name, and no account.',
+      { slots: [slot(0, 9, 10, 'a'), slot(0, 14, 16, 'b'), slot(1, 11, 12, 'c'), slot(3, 9, 10, 'd'), slot(3, 14, 16, 'e')] }, { a: 'y', b: 'm', d: 'n' }],
+    rank: ['See which time your group likes best', 'People put the times in order, best first, and can say why. You choose from five ways to rank.',
+      { rankBy: 'sort', slots: [slot(0, 9, 10, 'a'), slot(0, 14, 16, 'b'), slot(1, 11, 12, 'c'), slot(3, 9, 10, 'd')] }, { b: 1, d: 2, a: 3, c: 'n' }],
+    signup: ['Let people sign up for your sessions', 'Set how many places each session has. Everyone sees how many are left, and a full session takes no one else.',
+      { slots: [session(0, 18, 19, 'Beginners', 8), session(0, 19, 20, 'Improvers', 6), session(2, 18, 20, 'Open practice', 10), session(4, 19, 21, 'Show evening', 40)] }, { Beginners: 'y' }],
+    booking: ['Let everyone book a time of their own', 'Each time can be booked once. It shows as full as soon as someone takes it.',
+      { slots: [slot(0, 9, 10, 'a'), slot(0, 10, 11, 'b'), slot(0, 11, 12, 'c'), slot(1, 14, 15, 'd'), slot(1, 15, 16, 'e')].map(s => ({ ...s, places: 1 })) }, { b: 'y' }],
+  };
+  const left = { signup: s => free[s.id], booking: s => (['a', 'd'].includes(s.id) ? 0 : 1) }, box = h('div.example');
+  // All introductions share one place, so that the sign-in buttons stay where they are.
+  const intros = Object.entries(examples).map(([k, [title, text]]) => h('div', { 'data-type': k }, h('h1', title), h('p', text)));
+  const tabs = Object.keys(examples).map(k => h('button', { type: 'button', 'data-type': k, onclick: () => turn(k) }, TYPES[k][0]));
+  let ranking = null, given = { answers: examples.rank[3], reasons: {} };
+  function turn(k) {
+    if (ranking) { given = ranking.read(); ranking = null; }
+    tabs.forEach(t => t.setAttribute('aria-pressed', String(t.dataset.type === k)));
+    intros.forEach(e => e.classList.toggle('on', e.dataset.type === k));
+    const [, , rest, answers] = examples[k], poll = { type: k, ...rest };
+    if (k === 'rank') ranking = rankBoard(poll, given.answers, given.reasons, { tz, colours: swatches });
+    box.replaceChildren(...[CHOOSE[k] && h('p.lead', CHOOSE[k]),
+      (ranking ?? board(poll, answers, { tz, left: left[k], views: k === 'poll', colours: k === 'poll' && swatches })).el].filter(Boolean));
+  }
+  turn('poll');
+  show('', h('div.kinds', { role: 'group', 'aria-label': 'Examples of each type of poll' }, tabs), h('div.landing',
+    h('div.intro', intros), box,
+    h('div', h('h2', 'Sign in to set up a poll'), signInBox(),
+      h('p.quiet', 'No set limit on respondents, no adverts and no paid tier. Only organisers sign in.'))));
 }
 
 const deleteButton = poll => h('button.danger', { 'aria-label': `Delete ${poll.title}`, onclick: act(async () => {
@@ -482,7 +508,7 @@ async function respond(id, token = '') {
     poll.location && h('p', 'Place: ', /^https?:\/\/\S+$/.test(poll.location) ? h('a', { href: poll.location, target: '_blank', rel: 'noopener noreferrer' }, poll.location) : poll.location),
     finals, !open && h('p.note', 'This poll is closed and no longer takes answers.'),
     zone,
-    open && booking && h('p.lead', poll.type === 'signup' ? 'Choose every session you want to join.' : 'Choose the time you want to book.'),
+    open && booking && h('p.lead', CHOOSE[poll.type]),
     open && booking && mine && h('p.note', `This browser already answered as ${mine.name}. Sending again changes that answer. Someone else needs their own browser or device.`),
     b.el,
     open && h('form.answer', { onsubmit: e => { e.preventDefault(); } }, field('Your name', name), poll.comments && field('Comment (optional)', comment),

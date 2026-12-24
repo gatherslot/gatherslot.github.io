@@ -233,6 +233,24 @@ test('another organiser cannot open the results, and delete removes the poll', a
   await rows.first().getByRole('button', { name: /^Delete / }).click(); await org.waitForFunction(n => document.querySelectorAll('.list tbody tr').length === n - 1, before);
   const p = await page(); await p.goto(link); await p.getByText('does not lead to a poll').waitFor();
 });
+test('the home page has an example of each type of poll', async () => {
+  for (const [width, height] of [[1200, 900], [390, 800], [320, 700]]) {
+    const p = await page({ width, height }); await p.goto(base); await p.locator('.landing .slot').first().waitFor();
+    const kind = name => p.locator('.kinds').getByRole('button', { name }), at = () => p.getByRole('button', { name: 'Sign in with Google' }).evaluate(e => Math.round(e.getBoundingClientRect().top + scrollY));
+    const check = async name => {
+      assert.equal(await p.getByRole('heading', { level: 1 }).count(), 1); assert.equal(await p.locator('.kinds [aria-pressed=true]').innerText(), name);
+      assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} at ${width}`);
+      assert.ok(await p.locator('.kinds button').evaluateAll(l => l.every(b => { const r = document.createRange(); r.selectNodeContents(b); return r.getClientRects().length === 1 && b.scrollWidth <= b.clientWidth; })), `wrapped at ${width}`);
+      await shot(p, `h-${width}-${name.replaceAll(' ', '-')}`);
+    };
+    await check('Group poll'); const top = await at(); await p.locator('.example').getByRole('button', { name: 'Grid', exact: true }).click(); assert.equal(await p.locator('.example .cell').count(), 5);
+    await kind('Preference ranking').click(); await p.getByRole('heading', { name: 'See which time your group likes best' }).waitFor(); assert.equal(await p.locator('.example .rank-row').count(), 4); await check('Preference ranking'); if (width > 760) assert.equal(await at(), top);
+    await kind('Sign-up sheet').click(); await check('Sign-up sheet'); if (width > 760) assert.equal(await at(), top);
+    assert.deepEqual((await p.locator('.example .pick').allInnerTexts()).map(t => t.trim().replace(/\s+/g, ' ')), ['Selected 4 of 8 left', 'Full', '2 of 10 left', '11 of 40 left']); await p.locator('.example .pick').nth(2).click(); assert.match(await p.locator('.example .pick').nth(2).innerText(), /1 of 10 left/);
+    await kind('Booking page').click(); await check('Booking page'); await p.locator('.example .pick').nth(2).click(); assert.deepEqual((await p.locator('.example .pick').allInnerTexts()).map(t => t.trim()), ['Full', 'Free', 'Selected', 'Full', 'Free']);
+    await kind('Sign-up sheet').click(); assert.match(await p.locator('.example .pick').nth(2).innerText(), /Selected/); await p.context().close();
+  }
+});
 test('no unexpected errors in the browser console', () => assert.deepEqual(errors, []));
 test('the logo animation shows only when loading takes a moment, and stands still if motion is unwanted', async () => {
   const p = await page({ width: 390, height: 800 }); let release; const held = new Promise(r => { release = r; });
