@@ -29,7 +29,8 @@ svg(`<circle cx="12" cy="12" r="4.6" fill="currentColor"/><g stroke="currentColo
 export const swatches = h('button.sets', { type: 'button', onclick: () => {
   const next = ids[(ids.indexOf(root.dataset.answers) + 1) % ids.length];
   save('answers', next); setAnswers(next, true);
-} });
+  // Once the last panel has turned it is over. Otherwise it would play again whenever the page is drawn anew.
+}, onanimationend: e => { if (!e.target.nextSibling) e.target.parentNode.classList.remove('flip'); } });
 
 function setTheme(theme) {
   root.dataset.theme = theme; block.setAttribute('aria-checked', String(isDark()));

@@ -259,6 +259,9 @@ test('dark mode follows the device until someone chooses, and the answer colours
   assert.equal(new Set(seen).size, 5); await sets.click(); assert.equal(await yes(), seen[0]); await sets.click(); await dark.click();
   // On a phone the switch stays clear of the strip at the bottom where Safari shows its toolbar.
   assert.ok(await p.evaluate(() => { scrollTo(0, document.documentElement.scrollHeight); return innerHeight - document.querySelector('.theme').getBoundingClientRect().bottom; }) >= 90);
+  // The panels turn once, and not again when the page is drawn anew.
+  await sets.click(); assert.equal(await p.locator('.sets .flip').count(), 1); await p.waitForFunction(() => !document.querySelector('.sets .flip'));
+  for (let i = 0; i < 4; i++) await sets.click();
   // Quick presses do not zoom in on a phone.
   assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll('button')].filter(e => getComputedStyle(e).touchAction !== 'manipulation').map(e => e.className)), []);
   // Both are remembered, against the setting of the device.
