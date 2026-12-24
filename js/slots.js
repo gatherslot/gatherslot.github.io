@@ -1,6 +1,7 @@
 // Pure functions for slots, results and exports. No DOM and no database, so they can be unit tested.
 export const HOUR = 3600e3, DAY = 24 * HOUR;
 export const ANSWERS = { y: 'Yes', m: 'If need be', n: 'No' };
+export const CANT = 'Can’t attend';
 export const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 export function newId(length = 8) {
@@ -99,6 +100,29 @@ export function groupByDay(slots, tz) {
 }
 
 /**
+ * The times as one table per week, with a column for each day and a row for each time of day (and label).
+ * Gives null when a table is no help: no time comes back on another day of its week, or over half of it would be empty.
+ */
+export function dayGrid(slots, tz) {
+  const weeks = new Map(), row = s => `${s.allDay ? '' : fmtTime(s, tz)}|${s.label ?? ''}`;
+  for (const d of groupByDay(slots, tz)) {
+    const date = Date.parse(d.key), monday = date - ((new Date(date).getUTCDay() + 6) % 7) * DAY;
+    weeks.set(monday, [...(weeks.get(monday) ?? []), d]);
+  }
+  let cells = 0, comesBack = false;
+  const out = [...weeks.values()].map(days => {
+    const rows = new Map();
+    days.forEach((d, i) => d.slots.forEach(s => { const k = row(s); if (!rows.has(k)) rows.set(k, days.map(() => [])); rows.get(k)[i].push(s); }));
+    const list = [...rows].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, c]) => c);
+    cells += list.length * days.length; comesBack ||= list.some(c => c.filter(x => x.length).length > 1);
+    return { days, rows: list };
+  });
+  // Two times on one day that look the same cannot share a cell.
+  if (!comesBack || slots.length * 2 < cells || out.some(w => w.rows.some(r => r.some(c => c.length > 1)))) return null;
+  return out.map(({ days, rows }) => ({ days, rows: rows.map(r => r.map(c => c[0] ?? null)) }));
+}
+
+/**
  * Where each time goes on a week calendar in the given zone: weeks of days that have times, with
  * hours as numbers. A time that runs past midnight continues on the next day, and times that
  * overlap get lanes side by side. Dates are midnights stored as if UTC.
@@ -147,9 +171,28 @@ export function ranked(slots, responses) {
     .sort((a, b) => (b.y + b.m) - (a.y + a.m) || b.y - a.y || a.slot.start - b.slot.start);
 }
 
+// ---- Rankings. An answer is a number, with 1 for the best time, or n for a time someone cannot attend.
+
+/** How many times a person can give a number. */
+export const placesIn = poll => (poll.rankBy === 'podium' ? Math.min(3, poll.slots.length) : poll.slots.length);
+/** The times someone ranked, best first. Gaps left by times that the organiser removed close up. */
+export const orderOf = (poll, answers = {}) => sortSlots(poll.slots).filter(s => answers[s.id] > 0).sort((a, b) => answers[a.id] - answers[b.id]).map(s => s.id).slice(0, placesIn(poll));
+export const nth = n => `${n}${{ one: 'st', two: 'nd', few: 'rd', other: 'th' }[new Intl.PluralRules('en-GB', { type: 'ordinal' }).select(n)]}`;
+
+/** Best first. With five places a first choice gives 5 points, a second choice 4, and so on. Ties go to the time most people can attend, then to the earliest. */
+export function rankScores(poll, responses) {
+  const places = placesIn(poll), scores = new Map(sortSlots(poll.slots).map(slot => [slot.id, { slot, points: 0, firsts: 0, no: 0 }]));
+  for (const r of responses) {
+    orderOf(poll, r.answers).forEach((id, i) => { const s = scores.get(id); s.points += places - i; if (!i) s.firsts++; });
+    for (const s of poll.slots) if (r.answers?.[s.id] === 'n') scores.get(s.id).no++;
+  }
+  return [...scores.values()].sort((a, b) => b.points - a.points || a.no - b.no || a.slot.start - b.slot.start);
+}
+
 export const isOpen = (poll, now = Date.now()) => !poll.closed && (!poll.deadline || now < poll.deadline);
 
 export function resultRows(poll, responses, tz) {
+  if (poll.type === 'rank') return rankRows(poll, responses, tz);
   const slots = sortSlots(poll.slots), t = tally(slots, responses);
   const word = poll.type === 'poll' ? ANSWERS : { y: 'Booked' };
   const rows = [
@@ -159,6 +202,19 @@ export function resultRows(poll, responses, tz) {
   const total = (label, k) => rows.push([label, ...slots.map(s => t.get(s.id)[k]), '', '']);
   if (poll.type === 'poll') { total('Total yes', 'y'); total('Total if need be', 'm'); total('Total no', 'n'); } else total('Total booked', 'y');
   return rows;
+}
+
+function rankRows(poll, responses, tz) {
+  const slots = sortSlots(poll.slots), scores = new Map(rankScores(poll, responses).map(x => [x.slot.id, x]));
+  const why = slots.filter(s => responses.some(r => r.reasons?.[s.id])), blank = why.map(() => '');
+  const total = (label, k) => [label, ...slots.map(s => scores.get(s.id)[k]), ...blank, '', ''];
+  return [
+    ['Name', ...slots.map(s => fmtSlot(s, tz)), ...why.map(s => `Reason: ${fmtSlot(s, tz)}`), 'Comment', 'Last updated'],
+    ...responses.map(r => {
+      const order = orderOf(poll, r.answers);
+      return [r.name, ...slots.map(s => (order.includes(s.id) ? order.indexOf(s.id) + 1 : r.answers?.[s.id] === 'n' ? CANT : '')), ...why.map(s => r.reasons?.[s.id] ?? ''), r.comment ?? '', r.updatedAt ? fmtMoment(r.updatedAt, tz) : ''];
+    }),
+    total('Points', 'points'), total('First choices', 'firsts'), total(CANT, 'no')];
 }
 
 /** Names and comments come from strangers, so cells that a spreadsheet would run as formulas are defused. */

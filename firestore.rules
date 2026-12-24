@@ -22,7 +22,8 @@ service cloud.firestore {
 
       function validPoll(d) {
         return d.ownerUid == request.auth.uid
-          && d.type in ['poll', 'signup', 'booking']
+          && d.type in ['poll', 'signup', 'booking', 'rank']
+          && (d.type != 'rank' || d.rankBy in ['list', 'sort', 'board', 'calendar', 'podium'])
           && d.title is string && d.title.size() > 0 && d.title.size() <= 150
           && d.description is string && d.description.size() <= 3000
           && d.location is string && d.location.size() <= 500
@@ -57,10 +58,11 @@ service cloud.firestore {
         allow delete: if owns(id);
 
         function validResponse(d) {
-          return d.keys().hasOnly(['uid', 'name', 'answers', 'comment', 'invite', 'updatedAt'])
+          return d.keys().hasOnly(['uid', 'name', 'answers', 'reasons', 'comment', 'invite', 'updatedAt'])
             && d.uid == request.auth.uid
             && d.name is string && d.name.size() > 0 && d.name.size() <= 80
             && d.answers is map && d.answers.size() <= 1000
+            && (!('reasons' in d) || (d.reasons is map && d.reasons.size() <= 1000))
             && d.comment is string && d.comment.size() <= 1000
             && d.invite is string && d.invite.size() <= 40
             && d.updatedAt == request.time;

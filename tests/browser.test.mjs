@@ -73,6 +73,7 @@ test('respondents answer without signing in, in their own time zone, and answers
   const rows = await bo.locator('.day').evaluateAll(r => r.map(x => { const t = x.querySelector('.slot').getBoundingClientRect(), b = x.getBoundingClientRect(); return [t.left, Math.round(t.top - b.top)].join(); }));
   assert.equal(new Set(rows).size, 1, rows.join(' | ')); assert.equal(await bo.locator('.day-head button').count(), 2);
   // The calendar shows the same answers, and answering there changes the list too.
+  assert.equal(await bo.getByRole('button', { name: 'Day grid' }).count(), 0); // No time comes back on another day.
   await bo.getByRole('button', { name: 'Calendar', exact: true }).click(); assert.equal(await bo.locator('.slot').count(), 1);
   await bo.getByRole('button', { name: /^Wed, .* 11:00 to 12:00: No$/ }).click(); await mark(bo, 'No', 0); assert.equal(await bo.locator('.ev[data-a=""]').count(), 1); assert.ok(await bo.locator('.lead-row .sets').isVisible()); await shot(bo, '3a-calendar-phone');
   await bo.getByRole('button', { name: 'List', exact: true }).click(); assert.equal(await bo.locator('.slot').nth(2).getAttribute('data-a'), '');
@@ -162,7 +163,7 @@ test('booking page: two people cannot book the same time', async () => {
   await Promise.all([a, b].map(p => p.getByRole('button', { name: 'Yes, send my answer' }).click()));
   const won = await Promise.all([a, b].map(p => Promise.race([p.getByText('has been saved').waitFor().then(() => 1), p.getByText('Someone has just taken').waitFor().then(() => 0)])));
   assert.equal(won[0] + won[1], 1); errors = errors.filter(e => !/40[039]/.test(e)); // The refused write is expected.
-  const loser = won[0] ? b : a; assert.match(await loser.locator('.slot').first().innerText(), /Full/); assert.equal(await loser.locator('.sets').count(), 0); await shot(loser, '6-booking');
+  const loser = won[0] ? b : a; assert.match(await loser.locator('.slot').first().innerText(), /Full/); assert.equal(await loser.locator('.sets').count(), 0); await shot(loser, '6-booking'); await a.close(); await b.close();
 });
 test('calendar days are equally wide, and a phone shows three at a time', async () => {
   const p = await page({ width: 390, height: 844 }); await p.goto(base); await p.locator('.slot').first().waitFor();
@@ -228,6 +229,7 @@ test('another organiser cannot open the results, and delete removes the poll', a
   await org.getByRole('link', { name: 'Reading group', exact: true }).click(); await org.getByLabel('Link to share').waitFor(); await org.getByRole('button', { name: 'Delete Reading group', exact: true }).click(); await org.getByText('Deleted.').waitFor();
   // The list has the same button, and leaves the other polls alone.
   const rows = org.locator('.list tbody tr'); await rows.first().waitFor(); const before = await rows.count(); await shot(org, '9-list-delete'); await org.setViewportSize({ width: 390, height: 700 }); assert.equal(await org.locator('.polls').evaluate(t => t.getBoundingClientRect().right <= innerWidth && [...t.querySelectorAll('.danger')].every(b => b.getBoundingClientRect().right <= innerWidth)), true); await shot(org, '9b-list-phone'); await org.setViewportSize({ width: 1200, height: 900 }); assert.ok(before > 1);
+  await org.waitForFunction(() => [...document.querySelectorAll('.list tbody .num')].every(e => e.textContent !== '…')); // The counts have come in.
   await rows.first().getByRole('button', { name: /^Delete / }).click(); await org.waitForFunction(n => document.querySelectorAll('.list tbody tr').length === n - 1, before);
   const p = await page(); await p.goto(link); await p.getByText('does not lead to a poll').waitFor();
 });
@@ -259,6 +261,9 @@ test('dark mode follows the device until someone chooses, and the answer colours
   assert.equal(new Set(seen).size, 5); await sets.click(); assert.equal(await yes(), seen[0]); await sets.click(); await dark.click();
   // On a phone the switch stays clear of the strip at the bottom where Safari shows its toolbar.
   assert.ok(await p.evaluate(() => { scrollTo(0, document.documentElement.scrollHeight); return innerHeight - document.querySelector('.theme').getBoundingClientRect().bottom; }) >= 90);
+  // The panels turn once, and not again when the page is drawn anew.
+  await sets.click(); assert.equal(await p.locator('.sets .flip').count(), 1); await p.waitForFunction(() => !document.querySelector('.sets .flip'));
+  for (let i = 0; i < 4; i++) await sets.click();
   // Quick presses do not zoom in on a phone.
   assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll('button')].filter(e => getComputedStyle(e).touchAction !== 'manipulation').map(e => e.className)), []);
   // Both are remembered, against the setting of the device.
@@ -269,4 +274,32 @@ test('dark mode follows the device until someone chooses, and the answer colours
   // The button keeps its size and place, however long the name of the set is.
   const box = JSON.stringify(await sets.boundingBox());
   for (let set = 0; set < 5; set++) { assert.equal(JSON.stringify(await sets.boundingBox()), box); assert.ok(await sets.evaluate(e => e.scrollWidth <= e.clientWidth)); for (const [i, k] of ['y', 'm', 'n'].entries()) assert.equal(await fill(p.locator('.trio i').nth(i)), await fill(p.locator(`.slot[data-a=${k}] .time`).first())); await sets.click(); } await p.context().close();
+});
+
+test('day grid for times that come back', async () => {
+  const o = await page(); await o.goto(`${base}?emulator=gia`); await o.getByRole('button', { name: /Sign in with Google/ }).click(); await o.getByRole('link', { name: 'New poll' }).click(); await o.getByLabel('Title').fill('Weekly slot');
+  const add = async (d, a, b) => { await o.getByLabel('Date', { exact: true }).fill(`2027-07-${d}`); await o.getByLabel('Start', { exact: true }).fill(a); await o.getByLabel('End', { exact: true }).fill(b); await o.getByRole('button', { name: 'Add time' }).click(); };
+  for (const d of ['05', '06', '07', '08', '09', '10', '11']) for (const [a, b] of [['09:00', '10:00'], ['14:00', '15:30']]) if (d !== '07' || a === '09:00') await add(d, a, b);
+  await o.getByRole('button', { name: 'Save and get link' }).click(); const url = await o.getByLabel('Link to share').inputValue();
+  // Seven days have to fit on the smallest phone.
+  const p = await page({ width: 320, height: 700 }); await p.goto(url); await p.getByRole('button', { name: 'Day grid' }).click(); const cell = i => p.locator('.cell').nth(i), given = async () => (await p.locator('.cell').evaluateAll(l => l.map(e => e.dataset.a || '-'))).join('');
+  assert.equal(await p.locator('.cell').count(), 13); assert.equal(await p.locator('.gap').count(), 1); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  for (const [i, n] of [[0, 1], [1, 2], [2, 3], [3, 4]]) for (let k = 0; k < n; k++) await cell(i).click(); assert.equal(await given(), 'ymn----------');
+  assert.match(await cell(1).getAttribute('aria-label'), /^Tuesday,? 6 July 2027, 09:00 to 10:00: If need be$/); await p.getByRole('button', { name: /^Yes to all of Sun/ }).click(); assert.equal(await given(), 'ymn---y-----y');
+  assert.equal(new Set(await p.locator('.cell').evaluateAll(l => l.map(e => `${Math.round(e.offsetWidth)}x${e.offsetHeight}`))).size, 1); await shot(p, '10-grid-phone');
+  // The other views have the same answers, and the zone switch keeps the grid.
+  await p.getByRole('button', { name: 'List', exact: true }).click(); assert.equal(await p.locator('.slot[data-a=y]').count(), 3); await mark(p, 'No', 1); await p.getByRole('button', { name: 'Day grid' }).click(); assert.equal(await given(), 'ymn---yn----y');
+  await p.locator('.rest').click(); assert.equal(await given(), 'ymnnnnynnnnny'); await send(p, 'Gus'); await p.goto(base); await p.goto(url); await p.getByRole('button', { name: 'Day grid' }).click(); assert.equal(await given(), 'ymnnnnynnnnny');
+  // A time added later is marked as new, also here.
+  await o.getByRole('link', { name: 'Edit times and details' }).click(); await add('07', '14:00', '15:30'); await o.getByRole('button', { name: 'Save changes' }).click(); await o.getByLabel('Link to share').waitFor();
+  const w = await page({ width: 1100, height: 900 }, 'Europe/Amsterdam'); await w.goto(url); await w.getByRole('button', { name: 'Day grid' }).click(); await w.getByRole('button', { name: /Convert to my time/ }).click(); assert.match(await w.locator('.row-head').first().innerText(), /10:00\s+to 11:00/); assert.equal(await w.locator('.cell').count(), 14); await w.locator('.cell').nth(1).dblclick(); await shot(w, '10-grid-wide');
+  await p.goto(base); await p.goto(url); await p.getByRole('button', { name: 'Day grid' }).click(); assert.equal(await p.locator('.cell .new').count(), 1); await shot(p, '10-grid-new');
+});
+test('a phone gets a square picture for its home screen', async () => {
+  const p = await page(); await p.goto(base);
+  for (const [rel, size] of [['apple-touch-icon', 180], ['icon', 192]]) {
+    const src = await p.locator(`link[rel="${rel}"][href$=".png"]`).evaluate(e => e.href);
+    assert.deepEqual(await p.evaluate(async u => { const i = new Image(); i.src = u; await i.decode(); return [i.naturalWidth, i.naturalHeight]; }, src), [size, size]);
+  }
+  await p.context().close();
 });

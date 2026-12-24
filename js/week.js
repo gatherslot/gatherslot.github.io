@@ -1,3 +1,4 @@
+import { setTone } from './display.js';
 import { h } from './dom.js';
 import { fmtSlot, weekLayout } from './slots.js';
 
@@ -7,29 +8,38 @@ const day = (ms, o) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', ...o 
  * The poll's times as week calendars, one per week, showing only the days that have times.
  * `state(slot)` gives { a, text, mark }: the answer, its wording and its icon. With `onpick` each
  * time is a button; without it the calendar is only for reading.
+ * `corner(slot)` gives a second button for the corner of each time, which then also gets more room.
+ * `tone` in the state is a colour of its own, as [rank, places].
  * Every day is equally wide. Days that do not fit are reached by swiping or with the buttons.
  */
-export function week(slots, { tz, state, onpick }) {
+export function week(slots, { tz, state, onpick, corner }) {
   const { from, to, weeks } = weekLayout(slots, tz), parts = new Map(slots.map(s => [s.id, []]));
   const timed = slots.filter(s => !s.allDay), lanes = Math.max(...weeks.flat().map(d => d.lanes)), most = Math.max(...weeks.map(w => w.length));
-  // The most days that leave each time about 50 px, on a small phone, a phone (up to three) and a wider screen.
-  const fit = (width, limit) => Math.min(most, limit, Math.max(1, Math.floor(width / (50 * lanes))));
+  const room = corner ? 84 : 50;
+  // The most days that leave each time about that many pixels, on a small phone, a phone (up to three) and a wider screen.
+  const fit = (width, limit) => Math.min(most, limit, Math.max(1, Math.floor(width / (room * lanes))));
   const tiny = fit(260, 3), few = fit(300, 3), many = fit(716, 7);
   // Short times need a taller hour, so that each one can be read and tapped. Beside another time, the icon goes on a second line.
-  const shortest = Math.min(1, ...timed.map(s => (s.end - s.start) / 3600e3)), px = Math.min(152, Math.max(40, Math.ceil((lanes > 1 ? 41 : 28) / shortest)));
+  const shortest = Math.min(1, ...timed.map(s => (s.end - s.start) / 3600e3)), px = corner ? Math.min(176, Math.max(58, Math.ceil(44 / shortest))) : Math.min(152, Math.max(40, Math.ceil((lanes > 1 ? 41 : 28) / shortest)));
 
   function refresh(s) {
-    const { a, text, mark } = state(s);
-    for (const { el, clock } of parts.get(s.id)) {
-      el.dataset.a = a;
+    const { a, text, mark, tone, pressed } = state(s);
+    for (const { el: outer, main: el, clock } of parts.get(s.id)) {
+      outer.dataset.a = a;
+      if (corner) { if (tone) setTone(outer, ...tone); else delete outer.dataset.rank; el.setAttribute('aria-pressed', String(!!pressed)); outer.lastChild.setAttribute('aria-pressed', String(a === 'n')); }
       el.replaceChildren(h('b', clock), mark, s.label ? h('span.what', s.label) : '');
       el.setAttribute(onpick ? 'aria-label' : 'title', `${fmtSlot(s, tz)}${s.label ? `, ${s.label}` : ''}: ${text}`);
       if (!onpick) el.replaceChildren(...el.childNodes, h('span.sr', `${fmtSlot(s, tz)}: ${text}`));
     }
   }
   function event(s, clock, style = {}) {
+    if (corner) {
+      const main = h('button.ev-main', { type: 'button', onclick: () => onpick(s) }), el = h(parseFloat(style.height) < 52 ? 'div.ev.has-corner.flat' : 'div.ev.has-corner', { style, 'data-id': s.id }, main, corner(s));
+      parts.get(s.id).push({ el, main, clock });
+      return el;
+    }
     const el = onpick ? h('button.ev', { type: 'button', style, 'data-id': s.id, onclick: () => onpick(s) }) : h('div.ev', { style, 'data-id': s.id });
-    parts.get(s.id).push({ el, clock });
+    parts.get(s.id).push({ el, main: el, clock });
     return el;
   }
   const pages = weeks.map(days => {

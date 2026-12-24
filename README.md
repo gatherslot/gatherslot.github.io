@@ -1,6 +1,6 @@
 # GatherSlot
 
-Group availability polls, sign-up sheets and booking pages with no set limit on respondents. The site is static and runs on GitHub Pages. Data is stored in Firebase Firestore.
+Group availability polls, preference rankings, sign-up sheets and booking pages with no set limit on respondents. The site is static and runs on GitHub Pages. Data is stored in Firebase Firestore.
 
 Organisers sign in with Google, Microsoft, GitHub or an email address and password. Respondents open a link and give a name, without an account.
 
@@ -12,7 +12,7 @@ In the [Firebase console](https://console.firebase.google.com/project/gatherslot
 
 1. **Authentication > Sign-in method:** enable **Google**, **Email/Password** and **Anonymous**, and **Microsoft** and **GitHub** as described below. Leave **Email link (passwordless sign-in)** off, because the site does not use it. Anonymous sign-in lets a respondent's browser change its own answer. Nobody sees a sign-in step.
 2. **Authentication > Settings > Authorised domains:** add `gatherslot.github.io`.
-3. **Firestore > Rules:** replace everything with the contents of [`firestore.rules`](firestore.rules) and publish. The site cannot read or save anything until this is done.
+3. **Firestore > Rules:** replace everything with the contents of [`firestore.rules`](firestore.rules) and publish. The site cannot read or save anything until this is done. Publish the file again whenever a change to the site also changes it.
 4. **Authentication > Settings:** under **Password policy**, require at least 10 characters. Under **User actions**, keep **Email enumeration protection** on. Under **User account linking**, keep **Link accounts that use the same email**.
 
 #### Account emails
@@ -62,6 +62,26 @@ The mail script also keeps a private spreadsheet, **GatherSlot usage**, in the G
 - Google shares database figures with a script only if billing is on, so the tracker counts answers instead. About 5 000 a day fit in the free limits, at roughly 10 reads each. This is an estimate. Polls that show answers to respondents use more.
 - The exact reads and writes are free to see under [Firestore > Usage](https://console.firebase.google.com/project/gatherslot/firestore/usage).
 - The spreadsheet holds totals only, with no names or addresses.
+
+## Answering a poll
+
+People can switch between a list, a week calendar and a day grid. All three show the same answers. The day grid has a column for each day and a row for each time of day. It is offered only when times come back on several days of a week and at least half of the grid is filled.
+
+Booking pages and sign-up sheets with limited places update while they are open: a time turns to “Full” as soon as someone takes the last place. The database also refuses a place that is already taken. When an organiser sets or lowers a limit later, the people who answered before keep their places. One browser counts as one person.
+
+## Preference rankings
+
+In a preference ranking, people put the times in order, best first. They can add a reason to each time they rank or cannot attend. The organiser chooses how people do this, and can try each way in the editor with example times:
+
+| Layout | How people rank | Suits |
+| --- | --- | --- |
+| Numbered list | Press the times from best to worst | Any number of times |
+| Sortable list | Drag the times into order | Up to about 8 times |
+| Ranking board | Press or drag times to numbered places | Up to about 10 times |
+| Numbered calendar | Press the times on a week calendar | Polls where the days matter most |
+| Top three | Put three times on a podium | Many times |
+
+With five times, a first choice gives 5 points, a second choice 4, and so on. In a top three this is 3, 2 and 1. “Can’t attend” and no preference give no points. Ties go to the time that most people can attend, then to the earliest.
 
 ## Display
 
