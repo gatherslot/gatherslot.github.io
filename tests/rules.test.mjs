@@ -64,6 +64,12 @@ test('people change only their own answer', async () => {
   await yes(setDoc(doc(ann, 'polls', P, 'responses', 'manual-1'), answer('ann')));
   await yes(deleteDoc(doc(ann, 'polls', P, 'responses', 'manual-1')));
 });
+test('a ranking names one of the five layouts, and answers can carry reasons', async () => {
+  const id = 'rank'.padEnd(22, '0'), put = x => setDoc(doc(ann, 'polls', id), poll({ type: 'rank', ...x }));
+  await no(put({})); await no(put({ rankBy: 'other' })); for (const rankBy of ['list', 'sort', 'board', 'calendar', 'podium']) await yes(put({ rankBy }));
+  const say = x => setDoc(doc(g1, 'polls', id, 'responses', 'g1'), answer('g1', { answers: { s1: 1 }, ...x }));
+  await yes(say({})); await yes(say({ reasons: { s1: 'Close by' } })); await no(say({ reasons: 'text' })); await no(setDoc(doc(g2, 'polls', id, 'responses', 'g1'), answer('g2', { reasons: {} })));
+});
 test('closed polls and passed deadlines refuse answers except from the organiser', async () => {
   for (const [id, x] of [['closed'.padEnd(22, '0'), { closed: true }], ['late'.padEnd(22, '0'), { deadline: now - 1000 }]]) {
     await seed(id, poll(x));

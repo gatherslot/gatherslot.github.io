@@ -8,10 +8,24 @@ const load = key => { try { return localStorage.getItem(`gatherslot.${key}`); } 
 const save = (key, value) => { try { localStorage.setItem(`gatherslot.${key}`, value); } catch { /* Then it lasts until the page is closed. */ } };
 export const isDark = () => root.dataset.theme === 'dark';
 
+// The first choice in a ranking has the strongest colour of the set. Every next one is paler.
+const FIRST = { light: { standard: '#17803d', deutan: '#1a66b8', protan: '#0b6fae', tritan: '#087a69', grey: '#15181c' }, dark: { standard: '#35c267', deutan: '#6db3ff', protan: '#4fbcf7', tritan: '#2fd0b5', grey: '#ffffff' } };
+const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+const light = c => c.map(x => (x / 255 <= 0.04045 ? x / 255 / 12.92 : ((x / 255 + 0.055) / 1.055) ** 2.4)).reduce((sum, x, i) => sum + x * [0.2126, 0.7152, 0.0722][i], 0);
+/** The background and text colour of a place, in the colours chosen now or in those given. Eight shades at most, so that a long list still ends in one that shows. */
+export function shade(rank, places, theme = root.dataset.theme, set = root.dataset.answers) {
+  const of = Math.max(5, Math.min(8, places)), n = Math.min(rank, of), part = n === 1 ? 1 : 0.62 - 0.46 * (n - 2) / (of - 2), paper = rgb(theme === 'dark' ? '#18191b' : '#ffffff');
+  const back = rgb(FIRST[theme][set]).map((x, i) => Math.round(x * part + paper[i] * (1 - part))), l = light(back), hex = c => `#${c.map(x => x.toString(16).padStart(2, '0')).join('')}`;
+  return [hex(back), l * 20 + 1 > 21 / (l * 20 + 1) ? '#000000' : '#ffffff'];
+}
+/** For h(): gives an element the colour of a place, which follows when the colours change. */
+export const tone = (rank, places) => { const [a, b] = shade(rank, places); return { 'data-rank': `${rank}/${places}`, style: { '--rank': a, '--rank-ink': b } }; };
+export function setTone(el, rank, places) { for (const [k, v] of Object.entries(tone(rank, places).style)) el.style.setProperty(k, v); el.dataset.rank = `${rank}/${places}`; }
+const retone = () => document.querySelectorAll('[data-rank]').forEach(e => setTone(e, ...e.dataset.rank.split('/').map(Number)));
+
 /** A colour an organiser picked for white paper, made light enough to read on the dark background. */
 export function forDark(hex) {
-  let c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
-  const light = v => v.map(x => (x / 255 <= 0.04045 ? x / 255 / 12.92 : ((x / 255 + 0.055) / 1.055) ** 2.4)).reduce((sum, x, i) => sum + x * [0.2126, 0.7152, 0.0722][i], 0);
+  let c = rgb(hex);
   while ((light(c) + 0.05) / (light([34, 36, 39]) + 0.05) < 5) c = c.map(x => Math.min(255, Math.ceil(x + (255 - x) * 0.08)));
   return `#${c.map(x => x.toString(16).padStart(2, '0')).join('')}`;
 }
@@ -33,12 +47,12 @@ export const swatches = h('button.sets', { type: 'button', onclick: () => {
 }, onanimationend: e => { if (!e.target.nextSibling) e.target.parentNode.classList.remove('flip'); } });
 
 function setTheme(theme) {
-  root.dataset.theme = theme; block.setAttribute('aria-checked', String(isDark()));
+  root.dataset.theme = theme; block.setAttribute('aria-checked', String(isDark())); retone();
   dispatchEvent(new Event('themechange'));
 }
 function setAnswers(wanted, flip = false) {
   const id = SETS[wanted] ? wanted : 'standard';
-  root.dataset.answers = id;
+  root.dataset.answers = id; retone();
   swatches.setAttribute('aria-label', `Change colours. Now: ${SETS[id].join(' ')}`);
   swatches.replaceChildren(h(flip ? 'span.trio.flip' : 'span.trio', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), h('span', SETS[id][0], h('br'), SETS[id][1]),
     h('span.dots', { 'aria-hidden': 'true' }, ids.map(i => h(i === id ? 'i.here' : 'i'))));
