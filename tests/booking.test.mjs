@@ -39,7 +39,7 @@ test('open booking pages show at once that a time is taken or free again', async
   link = await poll('Office hours', /^Booking page/); const [a, b, c] = await Promise.all([open(link), open(link), open(link)]);
   await pick(b, 0).click(); await pick(c, 0).click(); await review(c, 'Cy'); // Bo has picked the same time, and Cy is about to send it.
   await pick(a, 0).click(); await send(a, 'Ann');
-  await says(b, 0, 'Full'); assert.ok(await pick(b, 0).isDisabled()); await b.getByText(/Someone has just taken Mon, 5 Jul 2027, 09:00/).waitFor(); await shot(b, 'b1-taken');
+  await says(b, 0, 'Full'); assert.ok(await pick(b, 0).isDisabled()); assert.equal(await pick(b, 0).locator('svg').count(), 0); await b.getByText(/Someone has just taken Mon, 5 Jul 2027, 09:00/).waitFor(); await shot(b, 'b1-taken');
   const colour = i => b.locator('.slot .time').nth(i).evaluate(e => getComputedStyle(e).backgroundColor); assert.equal(await colour(0), 'rgb(246, 191, 182)'); assert.notEqual(await colour(1), await colour(0));
   await b.getByRole('button', { name: 'Calendar', exact: true }).click(); await b.locator('.ev[data-a=full]').waitFor(); await shot(b, 'b1-calendar'); await b.getByRole('button', { name: 'List', exact: true }).click();
   await says(c, 0, 'Full'); assert.equal(await c.getByLabel('Your name').inputValue(), 'Cy');
@@ -51,7 +51,7 @@ test('open booking pages show at once that a time is taken or free again', async
 });
 test('a second window of the same browser is the same person', async () => {
   const one = await open(link), two = await open(link, one.context()); await pick(one, 2).click(); await send(one, 'Di');
-  await two.getByText('This browser already answered as Di.', { exact: false }).waitFor(); await says(two, 2, 'Yours'); await org.getByText('3 responses', { exact: true }).waitFor();
+  await two.getByText('This browser already answered as Di.', { exact: false }).waitFor(); await says(two, 2, 'Selected'); await org.getByText('3 responses', { exact: true }).waitFor();
 });
 test('the organiser’s page waits with new answers while a dialog is open', async () => {
   await org.getByRole('button', { name: 'Remove Di' }).click(); await org.getByText('2 responses', { exact: true }).waitFor(); await org.getByRole('button', { name: 'Add a person' }).click(); await org.locator('dialog input').fill('Half typed');
@@ -68,8 +68,9 @@ test('people who answered before there was a limit keep their place', async () =
 test('a sign-up sheet says how many places are left', async () => {
   const url = await poll('Rota', /^Sign-up sheet/, async () => { await limit(0, 3); await limit(1, 1); }), a = await open(url), b = await open(url);
   assert.deepEqual((await a.locator('.slot .pick').allInnerTexts()).map(t => t.trim()), ['3 of 3 left', '1 of 1 left', 'Free']);
-  await pick(a, 0).click(); assert.match(await pick(a, 0).innerText(), /Yours\s+2 of 3 left/); await send(a, 'Ann'); await says(b, 0, '2 of 3 left');
-  await b.setViewportSize({ width: 320, height: 700 }); await pick(b, 1).click(); await shot(b, 'b2-places'); await b.getByRole('button', { name: 'Calendar', exact: true }).click(); await b.locator('.ev', { hasText: '2 left' }).waitFor(); await shot(b, 'b2-places-calendar');
+  await pick(a, 0).click(); assert.match(await pick(a, 0).innerText(), /Selected\s+2 of 3 left/); await send(a, 'Ann'); await says(b, 0, '2 of 3 left');
+  await b.setViewportSize({ width: 320, height: 700 }); await pick(b, 1).click(); await shot(b, 'b2-places'); assert.equal(await b.locator('.slot .time').nth(1).evaluate(e => getComputedStyle(e).backgroundColor), 'rgb(35, 64, 168)'); await b.getByRole('button', { name: 'Calendar', exact: true }).click(); await b.locator('.ev', { hasText: '2 left' }).waitFor(); await shot(b, 'b2-places-calendar');
+  await b.locator('.ev[data-a=mine]').click(); await shot(b, 'b2-mine-open'); await b.getByRole('switch', { name: 'Dark mode' }).click(); await b.waitForTimeout(400); await shot(b, 'b2-dark');
   await org.getByText('1 of 3 taken').waitFor();
 });
 test('a page that is open says when the poll is deleted', async () => {
