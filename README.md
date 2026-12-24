@@ -65,7 +65,7 @@ The mail script also keeps a private spreadsheet, **GatherSlot usage**, in the G
 
 ## Answering a poll
 
-People can switch between a list, a week calendar and a day grid. All three show the same answers. The day grid has a column for each day and a row for each time of day. It is offered for group polls with times on more than one day.
+People can switch between a list, a week calendar and a grid. All three show the same answers. The grid has a column for each day and a row for each time of day. It is offered for group polls with times on more than one day.
 
 Booking pages and sign-up sheets with limited places update while they are open: a time turns to “Full” as soon as someone takes the last place. The database also refuses a place that is already taken. When an organiser sets or lowers a limit later, the people who answered before keep their places. One browser counts as one person.
 

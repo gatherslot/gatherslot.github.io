@@ -15,7 +15,7 @@ export function icon(answer) {
  * each answer; for sign-up sheets and bookings there is a single button that takes the place.
  * The row fills with the colour of the answer. With `views` people can switch to a calendar, where
  * they pick a time and answer it in the same kind of row underneath. If there are times on several
- * days, there is also a day grid, where each press on a time moves on to the next answer. `colours` is the button that
+ * days, there is also a grid, where each press on a time moves on to the next answer. `colours` is the button that
  * changes the answer colours.
  */
 export function board(poll, answers, { tz, left = () => null, readonly = false, isNew = () => false, views = false, colours = null }) {
@@ -92,7 +92,7 @@ export function board(poll, answers, { tz, left = () => null, readonly = false, 
     pick(poll.slots.find(s => s.id === picked?.id) ?? sortSlots(poll.slots).find(s => !answers[s.id] && !full(s)) ?? sortSlots(poll.slots)[0]);
     days.replaceChildren(cal.el, key(poll, true), panel);
   }
-  // ---- Day grid
+  // ---- Grid
   const NEXT = { y: 'm', m: 'n' }, blank = () => h('i.blank');
   function refreshCell(s) {
     const cell = cells.get(s.id), a = answers[s.id];
@@ -123,7 +123,7 @@ export function board(poll, answers, { tz, left = () => null, readonly = false, 
     lead.textContent = view === 'grid' ? 'Press a time to answer it.' : view === 'calendar' ? 'Pick a time, then answer below.' : 'Choose an answer for each time.';
     if (view === 'grid') drawGrid(); else if (view === 'calendar') drawCalendar(); else drawList();
   }
-  const tabs = Object.entries({ list: 'List', calendar: 'Calendar', grid: 'Day grid' }).map(([v, name]) => h('button', { type: 'button', 'data-view': v, onclick: () => { view = v; picked = null; draw(); } }, name));
+  const tabs = Object.entries({ list: 'List', calendar: 'Calendar', grid: 'Grid' }).map(([v, name]) => h('button', { type: 'button', 'data-view': v, onclick: () => { view = v; picked = null; draw(); } }, name));
   draw();
   // Room for the longest label, on a phone and on a wider screen.
   const long = Math.max(...poll.slots.map(s => (s.label ?? '').length)) + (poll.slots.some(isNew) ? 10 : 0);

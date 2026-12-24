@@ -92,7 +92,7 @@ test('rankings: order, points and rows', () => {
   const rows = S.resultRows(p, r, 'UTC'); assert.deepEqual(rows[1].slice(0, 5), ['Bo', 1, 2, S.CANT, '=1+1']); assert.deepEqual(rows[3].slice(0, 4), ['Points', 3, 5, 0]); assert.ok(rows.every(x => x.length === rows[0].length)); assert.match(S.toCsv(rows), /,'=1\+1,/);
   assert.equal(S.placesIn({ ...p, rankBy: 'podium', slots: [...p.slots, p.slots[0]] }), 3); assert.equal(S.rankScores({ ...p, rankBy: 'podium' }, [])[0].slot.id, 'a');
 });
-test('day grid: for times on more than one day, one table per week, in any zone', () => {
+test('grid: for times on more than one day, one table per week, in any zone', () => {
   const on = (d, h, x) => slot(`${d}-${h}`, `2027-01-${d}T${h}:00`, `2027-01-${d}T${Number(h) + 1}:00`, x), ids = w => w.rows.map(r => r.map(s => s?.id ?? '-').join(' '));
   const g = S.dayGrid([on('05', 14), on('04', 10), on('04', 14), on('06', 14), on('11', 10), on('12', 10)], 'UTC');
   assert.deepEqual(g.map(ids), [['04-10 - -', '04-14 05-14 06-14'], ['11-10 12-10']]); assert.deepEqual(g[0].days.map(d => d.key), ['2027-01-04', '2027-01-05', '2027-01-06']);
