@@ -14,7 +14,7 @@ export function icon(answer) {
  * The answer board: one equal row per time, grouped by day. In a poll every row has a button for
  * each answer; for sign-up sheets and bookings there is a single button that takes the place.
  * The row fills with the colour of the answer. With `views` people can switch to a calendar, where
- * they pick a time and answer it in the same kind of row underneath. If times come back on several
+ * they pick a time and answer it in the same kind of row underneath. If there are times on several
  * days, there is also a day grid, where each press on a time moves on to the next answer. `colours` is the button that
  * changes the answer colours.
  */

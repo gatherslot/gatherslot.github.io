@@ -101,7 +101,7 @@ export function groupByDay(slots, tz) {
 
 /**
  * The times as one table per week, with a column for each day and a row for each time of day (and label).
- * Gives null when a table is no help: no time comes back on another day of its week, or over half of it would be empty.
+ * Gives null when all times are on one day, because the list then shows the same.
  */
 export function dayGrid(slots, tz) {
   const weeks = new Map(), row = s => `${s.allDay ? '' : fmtTime(s, tz)}|${s.label ?? ''}`;
@@ -109,16 +109,13 @@ export function dayGrid(slots, tz) {
     const date = Date.parse(d.key), monday = date - ((new Date(date).getUTCDay() + 6) % 7) * DAY;
     weeks.set(monday, [...(weeks.get(monday) ?? []), d]);
   }
-  let cells = 0, comesBack = false;
   const out = [...weeks.values()].map(days => {
     const rows = new Map();
     days.forEach((d, i) => d.slots.forEach(s => { const k = row(s); if (!rows.has(k)) rows.set(k, days.map(() => [])); rows.get(k)[i].push(s); }));
-    const list = [...rows].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, c]) => c);
-    cells += list.length * days.length; comesBack ||= list.some(c => c.filter(x => x.length).length > 1);
-    return { days, rows: list };
+    return { days, rows: [...rows].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, c]) => c) };
   });
   // Two times on one day that look the same cannot share a cell.
-  if (!comesBack || slots.length * 2 < cells || out.some(w => w.rows.some(r => r.some(c => c.length > 1)))) return null;
+  if (out.flatMap(w => w.days).length < 2 || out.some(w => w.rows.some(r => r.some(c => c.length > 1)))) return null;
   return out.map(({ days, rows }) => ({ days, rows: rows.map(r => r.map(c => c[0] ?? null)) }));
 }
 

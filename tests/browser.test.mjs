@@ -73,7 +73,7 @@ test('respondents answer without signing in, in their own time zone, and answers
   const rows = await bo.locator('.day').evaluateAll(r => r.map(x => { const t = x.querySelector('.slot').getBoundingClientRect(), b = x.getBoundingClientRect(); return [t.left, Math.round(t.top - b.top)].join(); }));
   assert.equal(new Set(rows).size, 1, rows.join(' | ')); assert.equal(await bo.locator('.day-head button').count(), 2);
   // The calendar shows the same answers, and answering there changes the list too.
-  assert.equal(await bo.getByRole('button', { name: 'Day grid' }).count(), 0); // No time comes back on another day.
+  await bo.getByRole('button', { name: 'Day grid' }).click(); await shot(bo, '2-grid-sparse'); await bo.getByRole('button', { name: 'List', exact: true }).click(); // Offered also when no time comes back on another day.
   await bo.getByRole('button', { name: 'Calendar', exact: true }).click(); assert.equal(await bo.locator('.slot').count(), 1);
   await bo.getByRole('button', { name: /^Wed, .* 11:00 to 12:00: No$/ }).click(); await mark(bo, 'No', 0); assert.equal(await bo.locator('.ev[data-a=""]').count(), 1); assert.ok(await bo.locator('.lead-row .sets').isVisible()); await shot(bo, '3a-calendar-phone');
   await bo.getByRole('button', { name: 'List', exact: true }).click(); assert.equal(await bo.locator('.slot').nth(2).getAttribute('data-a'), '');

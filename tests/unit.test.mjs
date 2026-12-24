@@ -92,13 +92,14 @@ test('rankings: order, points and rows', () => {
   const rows = S.resultRows(p, r, 'UTC'); assert.deepEqual(rows[1].slice(0, 5), ['Bo', 1, 2, S.CANT, '=1+1']); assert.deepEqual(rows[3].slice(0, 4), ['Points', 3, 5, 0]); assert.ok(rows.every(x => x.length === rows[0].length)); assert.match(S.toCsv(rows), /,'=1\+1,/);
   assert.equal(S.placesIn({ ...p, rankBy: 'podium', slots: [...p.slots, p.slots[0]] }), 3); assert.equal(S.rankScores({ ...p, rankBy: 'podium' }, [])[0].slot.id, 'a');
 });
-test('day grid: only for times that come back, one table per week, in any zone', () => {
+test('day grid: for times on more than one day, one table per week, in any zone', () => {
   const on = (d, h, x) => slot(`${d}-${h}`, `2027-01-${d}T${h}:00`, `2027-01-${d}T${Number(h) + 1}:00`, x), ids = w => w.rows.map(r => r.map(s => s?.id ?? '-').join(' '));
   const g = S.dayGrid([on('05', 14), on('04', 10), on('04', 14), on('06', 14), on('11', 10), on('12', 10)], 'UTC');
   assert.deepEqual(g.map(ids), [['04-10 - -', '04-14 05-14 06-14'], ['11-10 12-10']]); assert.deepEqual(g[0].days.map(d => d.key), ['2027-01-04', '2027-01-05', '2027-01-06']);
-  assert.equal(S.dayGrid([on('04', 10), on('04', 14), on('06', 11)], 'UTC'), null); // Nothing comes back.
-  assert.equal(S.dayGrid([on('04', 10), on('11', 10)], 'UTC'), null); // Only in another week.
-  assert.equal(S.dayGrid([on('04', 10), on('05', 10), on('04', 12), on('05', 13), on('06', 14), on('07', 15), on('08', 16)], 'UTC'), null); // Mostly empty.
+  assert.equal(S.dayGrid([on('04', 10), on('04', 14)], 'UTC'), null); // One day.
+  assert.deepEqual(ids(S.dayGrid([on('04', 10), on('04', 14), on('06', 11)], 'UTC')[0]), ['04-10 -', '- 06-11', '04-14 -']); // Nothing comes back.
+  assert.equal(S.dayGrid([on('04', 10), on('11', 10)], 'UTC').length, 2); // Only in another week.
+  assert.equal(S.dayGrid([on('04', 10), on('05', 10), on('04', 12), on('05', 13), on('06', 14), on('07', 15), on('08', 16)], 'UTC')[0].rows.length, 6); // Mostly empty.
   assert.equal(S.dayGrid([on('04', 10), { ...on('04', 10), id: 'twin' }, on('05', 10)], 'UTC'), null);
   assert.deepEqual(ids(S.dayGrid([on('04', 10, { label: 'A' }), { ...on('04', 10, { label: 'B' }), id: 'b' }, on('05', 10, { label: 'A' })], 'UTC')[0]), ['04-10 05-10', 'b -']);
   assert.equal(S.dayGrid([on('04', 22), on('05', 22)], 'Asia/Tokyo')[0].days[0].key, '2027-01-05');
