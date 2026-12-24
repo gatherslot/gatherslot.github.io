@@ -554,7 +554,7 @@ async function respond(id, token = '') {
 // ---------------------------------------------------------------- Other pages and routing
 
 const missing = (text = 'This poll was not found, or it belongs to a different account.') => show('Not found', h('h1', 'Nothing here'), h('p', text));
-const needSignIn = () => show('Sign in', h('h1', 'Sign in to manage polls'), h('p', 'Answering a poll never needs an account.'), signInBox());
+const needSignIn = () => show('Sign in', h('div.sign-in-page', h('h1', 'Sign in to manage polls'), h('p', 'Answering a poll never needs an account.'), signInBox()));
 const signInPage = () => (db.user() ? go('#/') : needSignIn());
 function confirmPage() {
   const address = db.user().email, out = h('button.link', { onclick: act(async () => { await db.signOut(); route(); }) }, 'Use another account');
@@ -600,7 +600,7 @@ async function actionPage() {
     h('button.primary', { onclick: act(async () => {
       await db.applyCode(code); endAction();
       if (db.user() && await db.checkConfirmed()) { toast('Your address is confirmed.'); return go('#/'); }
-      show('Address confirmed', h('h1', 'Your address is confirmed'), h('p', 'Go back to the page where you set up your account, or sign in here.'), signInBox());
+      show('Address confirmed', h('div.sign-in-page', h('h1', 'Your address is confirmed'), h('p', 'Go back to the page where you set up your account, or sign in here.'), signInBox()));
     }) }, 'Confirm my address'));
 }
 

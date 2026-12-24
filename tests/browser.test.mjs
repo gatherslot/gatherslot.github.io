@@ -262,7 +262,9 @@ test('the home page has an example of each type of poll', async () => {
       await p.setViewportSize({ width: 1000, height: 800 }); await tab(NAMES[2]).click(); await p.setViewportSize({ width, height }); await check(NAMES[2]);
     } else await go(NAMES[2]);
     assert.match(await p.locator('.example .pick').nth(2).innerText(), /Selected/);
-    await p.getByRole('link', { name: 'Sign in to set up a poll' }).click(); await p.getByRole('button', { name: 'Sign in with Google' }).waitFor(); assert.equal(await p.locator('.landing').count(), 0); await shot(p, `h-${width}-sign-in`); await p.getByRole('link', { name: 'GatherSlot' }).click(); await p.locator('.landing').waitFor(); await c.close();
+    await p.getByRole('link', { name: 'Sign in to set up a poll' }).click(); await p.getByRole('button', { name: 'Sign in with Google' }).waitFor(); assert.equal(await p.locator('.landing').count(), 0); await shot(p, `h-${width}-sign-in`);
+    // The sign-in options are in the middle of the page at every width.
+    const mid = await p.locator('.signin').boundingBox(); assert.ok(Math.abs(mid.x + mid.width / 2 - width / 2) <= 1, `sign-in centred at ${width}`); await p.getByRole('button', { name: 'Sign in with email' }).click(); await p.getByLabel('Email address').waitFor(); await shot(p, `h-${width}-sign-in-email`); await p.getByRole('link', { name: 'GatherSlot' }).click(); await p.locator('.landing').waitFor(); await c.close();
   }
 });
 test('no unexpected errors in the browser console', () => assert.deepEqual(errors, []));
