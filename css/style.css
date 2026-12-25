@@ -102,6 +102,10 @@ dialog { background: var(--page); border: 2px solid var(--ink); border-radius: 3
   .kinds { display: flex; gap: 10px; margin: 14px -14px -4px; padding: 4px 14px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 14px; overscroll-behavior-x: contain; scrollbar-width: none; } .kinds::-webkit-scrollbar { display: none; } .kind { flex: 0 0 74%; scroll-snap-align: start; scroll-snap-stop: always; } .kind:focus-visible { outline-offset: -4px; }
   .landing { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; } .example { grid-area: auto; margin: 8px 0 20px; } .landing h1 { font-size: 34px; } .big { width: 100%; } .signin { max-width: none; } .cal-scroll { height: 440px; } body { padding: 0 14px; } .share { flex-wrap: wrap; } .share input { flex-basis: 100%; } }
 .landing .lead-row { margin-top: 6px; }
+@media (max-width: 760px) {
+  .landing h1 + p { margin-top: 14px; } .landing .kinds { margin-top: 24px; } .landing .example { margin-top: 22px; }
+  .landing .lead-row { margin: 20px 0; } .landing .lead-row + div > .day:first-child { margin-top: 24px; } .landing .how li + li { margin-top: 10px; } .landing .ranking > .quiet { margin-top: 14px; }
+}
 @media (max-width: 520px) { .slot { grid-template-columns: 104px repeat(3, 1fr); } .slot .pick { font-size: 14px; } }
 @media (min-width: 761px) { .tall .slot { grid-template-rows: calc(8px + 22px * var(--wide-lines)) 64px; } }
 @media (max-width: 365px) { .weeks { --show: var(--tiny); } }
