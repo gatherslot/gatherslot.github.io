@@ -258,8 +258,11 @@ test('the home page has an example of each type of poll', async () => {
     await go(NAMES[3]); await p.locator('.example .pick').nth(2).click(); assert.deepEqual((await p.locator('.example .pick').allInnerTexts()).map(t => t.trim()), ['Full', 'Free', 'Selected', 'Full', 'Free']);
     if (phone) {
       // Swiping to a card does the same as pressing it.
-      const cdp = await c.newCDPSession(p), swipe = async (place, dx) => { await p.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(250); const b = await p.locator(place).boundingBox(), y = b.y + b.height / 2; let x = b.x + b.width / 2 - dx / 2; const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points }); await touch('touchStart', [{ x, y }]); for (let i = 0; i < 8; i++) { x += dx / 8; await touch('touchMove', [{ x, y }]); await p.waitForTimeout(16); } await touch('touchEnd', []); };
-      await swipe('.kinds', 150); await check(NAMES[2]); await swipe('.kinds', 150); await check(NAMES[1]); await swipe('.kinds', -150); await check(NAMES[2]); await swipe('.kinds', -150); await check(NAMES[3]);
+      const cdp = await c.newCDPSession(p), swipe = async (place, dx, held) => { await p.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(250); const b = await p.locator(place).boundingBox(), y = b.y + b.height / 2; let x = b.x + b.width / 2 - dx / 2; const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points }); await touch('touchStart', [{ x, y }]); for (let i = 0; i < 8; i++) { x += dx / 8; await touch('touchMove', [{ x, y }]); await p.waitForTimeout(16); } if (held) await held(); await touch('touchEnd', []); };
+      await swipe('.kinds', 150); await check(NAMES[2]); await swipe('.kinds', 230, async () => {
+        // The card changes while the finger is still on the screen.
+        await p.waitForTimeout(50); assert.equal(await p.locator('.kind[aria-pressed=true] b').innerText(), NAMES[1]); assert.equal(await p.locator('.example .rank-row').count(), 4);
+      }); await check(NAMES[1]); await swipe('.kinds', -150); await check(NAMES[2]); await swipe('.kinds', -150); await check(NAMES[3]);
       await p.setViewportSize({ width: 1000, height: 800 }); await tab(NAMES[2]).click(); await p.setViewportSize({ width, height }); await check(NAMES[2]);
     } else await go(NAMES[2]);
     assert.match(await p.locator('.example .pick').nth(2).innerText(), /Selected/);

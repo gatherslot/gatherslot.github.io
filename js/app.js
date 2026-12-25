@@ -113,14 +113,12 @@ function landing() {
   const now = () => tabs.findIndex(t => t.getAttribute('aria-pressed') === 'true'), narrow = () => row.scrollWidth > row.clientWidth + 1;
   const spot = i => Math.min(tabs[i].offsetLeft - tabs[0].offsetLeft, row.scrollWidth - row.clientWidth);
   const reach = behavior => narrow() && row.scrollTo({ left: spot(now()), behavior });
-  // Once the row stands still, it and the example agree: after a swipe the example follows, after a press the row does.
+  const nearest = () => { const off = tabs.map((_, i) => Math.abs(spot(i) - row.scrollLeft)); return off.indexOf(Math.min(...off)); };
+  // During a swipe a card is chosen as soon as it is the nearest one. After a press the row follows, and has to end up at that card.
   let settled, pressed = false;
-  const settle = () => { clearTimeout(settled); settled = setTimeout(() => {
-    const off = tabs.map((_, i) => Math.abs(spot(i) - row.scrollLeft)), i = off.indexOf(Math.min(...off));
-    if (narrow() && i !== now()) { if (pressed) reach('instant'); else turn(kinds[i]); }
-    pressed = false;
-  }, 120); };
-  row.addEventListener('scroll', settle, { passive: true }); row.addEventListener('touchstart', () => { pressed = false; }, { passive: true });
+  const settle = () => { clearTimeout(settled); settled = setTimeout(() => { if (pressed && narrow() && nearest() !== now()) reach('instant'); pressed = false; }, 120); };
+  const follow = () => { if (!pressed && narrow() && nearest() !== now()) turn(kinds[nearest()]); settle(); };
+  row.addEventListener('scroll', follow, { passive: true }); row.addEventListener('touchstart', () => { pressed = false; }, { passive: true });
   new ResizeObserver(() => reach('instant')).observe(row);
   let ranking = null, given = { answers: examples.rank[2], reasons: {} };
   function turn(k) {
