@@ -4,7 +4,7 @@ import * as S from './slots.js';
 import { calendar } from './calendar.js';
 import { emailTable } from './emails.js';
 import { answerCalendar, board, icon } from './board.js';
-import { forDark, isDark, shade, swatches, themeSwitch, tone } from './display.js';
+import { forDark, isDark, shade, swatches, themeSwitch } from './display.js';
 import { LAYOUTS, rankBoard, rankCell, rankDemo, rankResults, rankSummary } from './rank.js';
 import { RETENTION_DAYS, SIGN_IN } from './config.js';
 
@@ -82,18 +82,17 @@ function signInBox() {
 
 // ---------------------------------------------------------------- Home
 
-/** A small picture of each type of poll, in the answer colours that are in use: `y` yes, `m` if need be, `n` no and `o` open. */
+/** A small picture of each type of poll, in shades of the GatherSlot blue: `s` strong, `m` medium, `l` light and `o` open. `n` is the red of a no, in the answer colours that are in use. */
 function kindPicture(k) {
   const r = (x, y, w, h, c, rx = 1.5) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" class="${c}"/>`;
   const person = (x, c) => `<circle cx="${x + 6}" cy="11" r="4.6" class="${c}"/><path d="M${x} 33v-6.5a6 7.5 0 0 1 12 0V33z" class="${c}"/>`;
-  const step = (rank, x, y) => { const t = tone(rank, 3); return `<rect x="${x}" y="${y}" width="19" height="${39 - y}" rx="1.5" class="rank" data-rank="${t['data-rank']}" style="--rank: ${t.style['--rank']}"/>`; };
   const shapes = {
-    poll: () => [...'yymnyymyn'].map((c, i) => r(1 + i % 3 * 21, 1 + Math.floor(i / 3) * 13.5, 18, 11, c)),
-    rank: () => [step(2, 1, 16), step(1, 21.5, 3), step(3, 42, 24)],
+    poll: () => [...'ssmnssmsn'].map((c, i) => r(1 + i % 3 * 21, 1 + Math.floor(i / 3) * 13.5, 18, 11, c)),
+    rank: () => [r(1, 16, 19, 23, 'm'), r(21.5, 3, 19, 36, 's'), r(42, 24, 19, 15, 'l')],
     // Three people have signed up and there is a place left.
-    signup: () => [person(1, 'y'), person(17, 'y'), person(33, 'y'), person(49, 'o')],
+    signup: () => [person(1, 's'), person(17, 's'), person(33, 's'), person(49, 'o')],
     // A calendar page with one time taken.
-    booking: () => [r(1, 4, 48, 35, 'o', 2.5), '<path d="M1 13V6.5A2.5 2.5 0 0 1 3.5 4h43A2.5 2.5 0 0 1 49 6.5V13z" class="n"/><path d="M13 1v6M37 1v6" class="line"/>', ...[...'ooyooo'].map((c, i) => r(7 + i % 3 * 13, 17.5 + Math.floor(i / 3) * 10.5, 10, 7.5, c, 1))],
+    booking: () => [r(1, 4, 48, 35, 'o', 2.5), '<path d="M1 13V6.5A2.5 2.5 0 0 1 3.5 4h43A2.5 2.5 0 0 1 49 6.5V13z" class="n"/><path d="M13 1v6M37 1v6" class="line"/>', ...[...'oosooo'].map((c, i) => r(7 + i % 3 * 13, 17.5 + Math.floor(i / 3) * 10.5, 10, 7.5, c, 1))],
   };
   const el = h('span.picture', { 'aria-hidden': 'true' }); el.innerHTML = `<svg viewBox="0 0 62 40">${shapes[k]().join('')}</svg>`; return el;
 }
