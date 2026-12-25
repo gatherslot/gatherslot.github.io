@@ -245,7 +245,8 @@ test('the home page has an example of each type of poll', async () => {
       await p.locator('.kind[aria-pressed=true]', { hasText: name }).waitFor(); assert.equal(await p.locator('.kind[aria-pressed=true]').count(), 1); assert.equal(await p.getByRole('heading', { level: 1 }).count(), 1);
       assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} at ${width}`);
       // On a phone the whole chosen card comes into view, with a part of another one beside it.
-      if (phone) { await p.waitForTimeout(700); assert.ok(await tab(name).evaluate(b => { const r = b.getBoundingClientRect(), all = [...b.parentElement.children].map(x => x.getBoundingClientRect()); return r.left >= 13 && r.right <= innerWidth - 13 && all.some(o => (o.left < 0 && o.right > 0) || (o.left < innerWidth && o.right > innerWidth)); }), `${name} in view at ${width}`); }
+      if (phone) { await p.waitForTimeout(700); assert.ok(await tab(name).evaluate(b => { const r = b.getBoundingClientRect(), all = [...b.parentElement.children].map(x => x.getBoundingClientRect()); return r.left >= 13 && r.right <= innerWidth - 13 && all.some(o => (o.left < 0 && o.right > 0) || (o.left < innerWidth && o.right > innerWidth)); }), `${name} in view at ${width}`);
+        assert.ok(await tab(name).evaluate(b => { const r = b.getBoundingClientRect(), o = b.parentElement.getBoundingClientRect(); return r.top - o.top >= 3 && o.bottom - r.bottom >= 3; }), 'room around the card'); }
       assert.ok(await tab(name).evaluate(b => b.scrollWidth <= b.clientWidth && b.querySelector('b').getBoundingClientRect().right <= b.getBoundingClientRect().right - 10), `too wide at ${width}`);
       await shot(p, `h-${width}-${name.replaceAll(' ', '-')}`);
     };
@@ -257,8 +258,11 @@ test('the home page has an example of each type of poll', async () => {
     await go(NAMES[3]); await p.locator('.example .pick').nth(2).click(); assert.deepEqual((await p.locator('.example .pick').allInnerTexts()).map(t => t.trim()), ['Full', 'Free', 'Selected', 'Full', 'Free']);
     if (phone) {
       // Swiping to a card does the same as pressing it.
-      const cdp = await c.newCDPSession(p), swipe = async (place, dx) => { await p.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(250); const b = await p.locator(place).boundingBox(), y = b.y + b.height / 2; let x = b.x + b.width / 2 - dx / 2; const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points }); await touch('touchStart', [{ x, y }]); for (let i = 0; i < 8; i++) { x += dx / 8; await touch('touchMove', [{ x, y }]); await p.waitForTimeout(16); } await touch('touchEnd', []); };
-      await swipe('.kinds', 150); await check(NAMES[2]); await swipe('.kinds', 150); await check(NAMES[1]); await swipe('.kinds', -150); await check(NAMES[2]); await swipe('.kinds', -150); await check(NAMES[3]);
+      const cdp = await c.newCDPSession(p), swipe = async (place, dx, held) => { await p.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(250); const b = await p.locator(place).boundingBox(), y = b.y + b.height / 2; let x = b.x + b.width / 2 - dx / 2; const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points }); await touch('touchStart', [{ x, y }]); for (let i = 0; i < 8; i++) { x += dx / 8; await touch('touchMove', [{ x, y }]); await p.waitForTimeout(16); } if (held) await held(); await touch('touchEnd', []); };
+      await swipe('.kinds', 150); await check(NAMES[2]); await swipe('.kinds', 230, async () => {
+        // The card changes while the finger is still on the screen.
+        await p.waitForTimeout(50); assert.equal(await p.locator('.kind[aria-pressed=true] b').innerText(), NAMES[1]); assert.equal(await p.locator('.example .rank-row').count(), 4);
+      }); await check(NAMES[1]); await swipe('.kinds', -150); await check(NAMES[2]); await swipe('.kinds', -150); await check(NAMES[3]);
       await p.setViewportSize({ width: 1000, height: 800 }); await tab(NAMES[2]).click(); await p.setViewportSize({ width, height }); await check(NAMES[2]);
     } else await go(NAMES[2]);
     assert.match(await p.locator('.example .pick').nth(2).innerText(), /Selected/);

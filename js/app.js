@@ -4,7 +4,7 @@ import * as S from './slots.js';
 import { calendar } from './calendar.js';
 import { emailTable } from './emails.js';
 import { answerCalendar, board, icon } from './board.js';
-import { forDark, isDark, shade, swatches, themeSwitch, tone } from './display.js';
+import { forDark, isDark, shade, swatches, themeSwitch } from './display.js';
 import { LAYOUTS, rankBoard, rankCell, rankDemo, rankResults, rankSummary } from './rank.js';
 import { RETENTION_DAYS, SIGN_IN } from './config.js';
 
@@ -82,13 +82,19 @@ function signInBox() {
 
 // ---------------------------------------------------------------- Home
 
-/** A small picture of each type of poll, in the answer colours that are in use. */
+/** A small picture of each type of poll, in shades of the GatherSlot blue: `s` strong, `m` medium, `l` light and `o` open. `n` is the red of a no, in the answer colours that are in use. */
 function kindPicture(k) {
-  const r = (x, y, w, h, c, more = '') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="1.5" class="${c}"${more}/>`;
-  const step = (rank, x, y) => { const t = tone(rank, 3); return r(x, y, 19, 39 - y, 'rank', ` data-rank="${t['data-rank']}" style="--rank: ${t.style['--rank']}"`); };
-  const rows = { poll: () => ['y', 'y', 'm', 'n', 'y', 'y', 'm', 'y', 'n'].map((a, i) => r(1 + i % 3 * 21, 1 + Math.floor(i / 3) * 13.5, 18, 11, a)), rank: () => [step(2, 1, 16), step(1, 21.5, 3), step(3, 42, 24)],
-    signup: () => Array.from({ length: 8 }, (_, i) => r(1 + i % 4 * 15.5, i < 4 ? 4 : 21, 13, 14, i < 5 ? 'taken' : 'free')), booking: () => ['n', 'taken', 'free'].map((c, i) => r(1, 1 + i * 13.5, 60, 11, c)) };
-  const el = h('span.picture', { 'aria-hidden': 'true' }); el.innerHTML = `<svg viewBox="0 0 62 40">${rows[k]().join('')}</svg>`; return el;
+  const r = (x, y, w, h, c, rx = 1.5) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" class="${c}"/>`;
+  const person = (x, c) => `<circle cx="${x + 6}" cy="11" r="4.6" class="${c}"/><path d="M${x} 33v-6.5a6 7.5 0 0 1 12 0V33z" class="${c}"/>`;
+  const shapes = {
+    poll: () => [...'ssmnssmsn'].map((c, i) => r(1 + i % 3 * 21, 1 + Math.floor(i / 3) * 13.5, 18, 11, c)),
+    rank: () => [r(1, 16, 19, 23, 'm'), r(21.5, 3, 19, 36, 's'), r(42, 24, 19, 15, 'l')],
+    // Three people have signed up and there is a place left.
+    signup: () => [person(1, 's'), person(17, 's'), person(33, 's'), person(49, 'o')],
+    // A calendar page with one time taken.
+    booking: () => [r(1, 4, 48, 35, 'o', 2.5), '<path d="M1 13V6.5A2.5 2.5 0 0 1 3.5 4h43A2.5 2.5 0 0 1 49 6.5V13z" class="n"/><path d="M13 1v6M37 1v6" class="line"/>', ...[...'oosooo'].map((c, i) => r(7 + i % 3 * 13, 17.5 + Math.floor(i / 3) * 10.5, 10, 7.5, c, 1))],
+  };
+  const el = h('span.picture', { 'aria-hidden': 'true' }); el.innerHTML = `<svg viewBox="0 0 62 40">${shapes[k]().join('')}</svg>`; return el;
 }
 function landing() {
   const day = n => { const d = new Date(); d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7) + n); return d; };
@@ -107,20 +113,23 @@ function landing() {
       { slots: [slot(0, 9, 10, 'a'), slot(0, 10, 11, 'b'), slot(0, 11, 12, 'c'), slot(1, 14, 15, 'd'), slot(1, 15, 16, 'e')].map(s => ({ ...s, places: 1 })) }, { b: 'y' }],
   };
   const left = { signup: s => free[s.id], booking: s => (['a', 'd'].includes(s.id) ? 0 : 1) }, box = h('div.example');
-  const kinds = Object.keys(examples), tabs = kinds.map(k => h('button.kind', { type: 'button', 'data-type': k, onclick: () => { turn(k); pressed = true; settle(); reach(calm.matches ? 'instant' : 'smooth'); } }, kindPicture(k), h('b', TYPES[k][0]), h('span', examples[k][0])));
+  const kinds = Object.keys(examples), tabs = kinds.map(k => h('button.kind', { type: 'button', 'data-type': k, onclick: () => { turn(k); swiping = false; settle(); reach(calm.matches ? 'instant' : 'smooth'); } }, kindPicture(k), h('b', TYPES[k][0]), h('span', examples[k][0])));
   // On a phone the cards lie in one row: swipe to the next one or press it.
   const row = h('div.kinds', { role: 'group', 'aria-label': 'Types of poll' }, tabs), calm = matchMedia('(prefers-reduced-motion: reduce)');
   const now = () => tabs.findIndex(t => t.getAttribute('aria-pressed') === 'true'), narrow = () => row.scrollWidth > row.clientWidth + 1;
   const spot = i => Math.min(tabs[i].offsetLeft - tabs[0].offsetLeft, row.scrollWidth - row.clientWidth);
   const reach = behavior => narrow() && row.scrollTo({ left: spot(now()), behavior });
-  // Once the row stands still, it and the example agree: after a swipe the example follows, after a press the row does.
-  let settled, pressed = false;
+  const nearest = () => { const off = tabs.map((_, i) => Math.abs(spot(i) - row.scrollLeft)); return off.indexOf(Math.min(...off)); };
+  // During a swipe a card is chosen as soon as it is the nearest one. If the row moves for any other reason, such as a page that changes size, it goes back to the chosen card.
+  let settled, swiping = false, touching = false;
   const settle = () => { clearTimeout(settled); settled = setTimeout(() => {
-    const off = tabs.map((_, i) => Math.abs(spot(i) - row.scrollLeft)), i = off.indexOf(Math.min(...off));
-    if (narrow() && i !== now()) { if (pressed) reach('instant'); else turn(kinds[i]); }
-    pressed = false;
+    if (touching) return;
+    if (!swiping && narrow() && nearest() !== now()) reach('instant'); else swiping = false;
   }, 120); };
-  row.addEventListener('scroll', settle, { passive: true }); row.addEventListener('touchstart', () => { pressed = false; }, { passive: true });
+  const listen = (names, fn) => names.split(' ').forEach(n => row.addEventListener(n, fn, { passive: true }));
+  listen('scroll', () => { if (swiping && narrow() && nearest() !== now()) turn(kinds[nearest()]); settle(); });
+  listen('touchstart', () => { swiping = touching = true; }); listen('touchend touchcancel', () => { touching = false; settle(); });
+  listen('wheel', () => { swiping = true; settle(); }); listen('focusin', e => { if (e.target.matches(':focus-visible')) { swiping = true; settle(); } });
   new ResizeObserver(() => reach('instant')).observe(row);
   let ranking = null, given = { answers: examples.rank[2], reasons: {} };
   function turn(k) {
