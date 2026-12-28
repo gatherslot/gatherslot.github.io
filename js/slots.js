@@ -1,7 +1,9 @@
 // Pure functions for slots, results and exports. No DOM and no database, so they can be unit tested.
 export const HOUR = 3600e3, DAY = 24 * HOUR;
 export const ANSWERS = { y: 'Yes', m: 'If need be', n: 'No' };
-export const DATES = { y: 'Available', n: 'Not available' };
+export const DATES = { y: 'Available', m: 'Maybe', n: 'Not available' };
+/** The colours of the answers in an Excel file, as background and text. */
+export const TINTS = { y: ['#a9dcb1', '#0f4524'], m: ['#fbdc85', '#523900'], n: ['#f6bfb6', '#6d1a10'] };
 export const CANT = 'Can’t attend', WAITING = 'Waiting list';
 export const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -237,7 +239,7 @@ export function resultRows(poll, responses, tz) {
     ...responses.map(r => [r.name, ...slots.map(s => word[r.answers?.[s.id]] ?? ''), r.comment ?? '', r.updatedAt ? fmtMoment(r.updatedAt, tz) : '']),
   ];
   const total = (label, k) => rows.push([label, ...slots.map(s => t.get(s.id)[k]), '', '']);
-  if (poll.type === 'poll') { total('Total yes', 'y'); total('Total if need be', 'm'); total('Total no', 'n'); } else if (poll.type === 'dates') { total('Total available', 'y'); total('Total not available', 'n'); } else { total('Total booked', 'y'); if (poll.waitlist) total('Total waiting', 'w'); }
+  if (poll.type === 'poll') { total('Total yes', 'y'); total('Total if need be', 'm'); total('Total no', 'n'); } else if (poll.type === 'dates') { total('Total available', 'y'); total('Total maybe', 'm'); total('Total not available', 'n'); } else { total('Total booked', 'y'); if (poll.waitlist) total('Total waiting', 'w'); }
   return rows;
 }
 

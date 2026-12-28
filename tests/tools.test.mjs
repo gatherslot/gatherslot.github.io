@@ -3,7 +3,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { extname } from 'node:path';
 import { execFileSync } from 'node:child_process';
 const require = createRequire(import.meta.url);
@@ -47,7 +47,9 @@ async function check(p, name) {
 const start = async (title, type) => { await org.goto(`${base}?emulator=${who}#/new`); await org.reload(); await org.getByRole('radio', { name: type }).check(); await org.getByLabel('Title').fill(title); };
 const times = async list => { for (const [d, a, b] of list) { await org.getByLabel('Date', { exact: true }).fill(`2027-07-${d}`); await org.getByLabel('Start', { exact: true }).fill(a); await org.getByLabel('End', { exact: true }).fill(b); await press(org, 'Add time'); } };
 const save = async () => { await press(org, 'Save and get link'); return org.getByLabel('Link to share').inputValue(); };
-const row = (p, i) => p.locator('.slot.two').nth(i).locator('button');
+/** Downloads an Excel file from the organiser's page, and checks which words have a colour of their own. Returns its contents. */
+const excel = async (button, words) => { const [d] = await Promise.all([org.waitForEvent('download'), press(org, button)]), xml = execFileSync('unzip', ['-p', await d.path()], { encoding: 'utf8', maxBuffer: 1e8 }); if (shots) copyFileSync(await d.path(), `${shots}/${d.suggestedFilename()}`); assert.deepEqual([...xml.matchAll(/<cfRule [^>]*>\s*<formula>(.*?)<\/formula>/g)].map(m => m[1].replace(/&quot;|"/g, '')), words); return xml; };
+const row = (p, i) => p.locator('.slot.three').nth(i).locator('button');
 
 before(async () => {
   server = createServer((q, r) => { try { const d = readFileSync('.' + q.url.split('?')[0].replace(/\/$/, '/index.html')); r.writeHead(200, { 'content-type': types[extname(q.url.split('?')[0]) || '.html'] ?? 'text/plain' }); r.end(d); } catch { r.writeHead(404); r.end(); } });
@@ -60,9 +62,16 @@ test('six cards of the same size, each with an example', async () => {
   const p = await page(); await p.goto(base); await p.locator('.kind').first().waitFor();
   for (const w of [1200, 390]) { await p.setViewportSize({ width: w, height: 800 }); const sizes = await p.locator('.kind').evaluateAll(l => l.map(e => { const b = e.getBoundingClientRect(); return `${Math.round(b.width)}x${Math.round(b.height)}`; })); assert.equal(sizes.length, 6); assert.equal(new Set(sizes).size, 1, sizes.join()); }
   await p.setViewportSize({ width: 1200, height: 900 });
-  await p.getByRole('button', { name: /^Date finder/ }).click(); await see(p, 'Press a date once if you are available'); await check(p, 'home-dates'); await p.setViewportSize({ width: 1200, height: 900 });
-  await p.getByRole('button', { name: /^Cascading bookings/ }).click(); await see(p, 'what is left for the next person'); await check(p, 'home-cascade');
-  await p.getByRole('button', { name: 'Judge, Tue 11:00: available', exact: true }).click(); assert.ok(await p.getByRole('button', { name: 'Presenter, Tue 11:00', exact: true }).isDisabled());
+  await p.getByRole('button', { name: /^Date finder/ }).click(); await see(p, 'Press a date once for available'); await check(p, 'home-dates'); await p.setViewportSize({ width: 1200, height: 900 });
+  await p.getByRole('button', { name: /^Cascading bookings/ }).click(); await see(p, 'The underlined person is selecting now'); await check(p, 'home-cascade');
+  // Nothing is selected for the last person, who goes through available, maybe, not available and no answer.
+  const block = (who, time) => p.getByRole('button', { name: new RegExp(`^${who}, ${time}:`) }), state = async (who, time) => (await block(who, time).getAttribute('aria-label')).split(': ')[1], next = async (who, time, want) => { await block(who, time).click(); assert.equal(await state(who, time), want); };
+  await see(p, 'no time yet'); for (const t of ['Mon 09:00', 'Tue 11:00', 'Thu 14:00']) assert.equal(await state('Presenter', t), 'not answered');
+  await next('Presenter', 'Mon 09:00', 'available'); await see(p, 'Suits everyone: Mon 09:00.'); await check(p, 'home-cascade-blue'); await next('Presenter', 'Mon 09:00', 'maybe'); await see(p, 'Possible, with a maybe: Mon 09:00.'); await next('Presenter', 'Mon 09:00', 'not available'); await see(p, 'no time yet'); await next('Presenter', 'Mon 09:00', 'not answered'); await next('Presenter', 'Mon 09:00', 'available');
+  // The mentor is a maybe on Thursday, which still passes the time on. "Not available" shades the rest of the row.
+  await next('Presenter', 'Thu 14:00', 'available'); await see(p, 'Possible, with a maybe: Thu 14:00.'); await next('Judge', 'Tue 11:00', 'maybe'); await block('Mentor', 'Tue 11:00').waitFor(); await next('Judge', 'Tue 11:00', 'not available'); assert.equal(await block('Mentor', 'Tue 11:00').count(), 0); await p.getByRole('img', { name: 'Tue 11:00 can no longer be booked' }).waitFor();
+  // Blue belongs to the person who is selecting, and the block under the pointer keeps the colour of its answer.
+  const fill = (who, time) => block(who, time).evaluate(e => getComputedStyle(e).backgroundColor); await next('Judge', 'Tue 11:00', 'available'); assert.ok(await block('Judge', 'Tue 11:00').evaluate(e => e.matches(':hover'))); assert.equal(await fill('Judge', 'Tue 11:00'), 'rgb(159, 176, 230)'); assert.equal(await fill('Presenter', 'Mon 09:00'), 'rgb(169, 220, 177)'); await check(p, 'home-cascade-judge');
 });
 test('date finder: mark, see numbers only, edit, results and chosen dates', async () => {
   await start('Weekend away', /^Date finder/); assert.equal(await org.locator('[name=timezone]').isVisible(), false); await press(org, 'Save and get link'); await see(org, 'Fill in the first and last date.');
@@ -70,15 +79,16 @@ test('date finder: mark, see numbers only, edit, results and chosen dates', asyn
   const url = await save(), day = (p, d) => p.getByRole('button', { name: new RegExp(`^\\w+ ${d} July:`) }), a = await page(), b = await page();
   await a.goto(url); await see(a, 'Others with this link see how many people are available on each date, without names or comments.');
   await press(a, 'Submit response'); await see(a, 'Mark at least one date first.');
-  for (const d of [9, 10, 11]) await day(a, d).click(); for (const d of [16, 16, 17, 17, 17]) await day(a, d).click();
-  assert.match(await day(a, 16).getAttribute('aria-label'), /not available/); assert.match(await day(a, 17).getAttribute('aria-label'), /no answer/);
+  for (const d of [9, 10, 11]) await day(a, d).click(); for (const d of [12, 12, 16, 16, 16, 17, 17, 17, 17]) await day(a, d).click();
+  assert.match(await day(a, 12).getAttribute('aria-label'), /: maybe/); assert.match(await day(a, 16).getAttribute('aria-label'), /not available/); assert.match(await day(a, 17).getAttribute('aria-label'), /no answer/);
   await a.getByLabel('Your name').fill('Ann'); await a.getByLabel('Comment (optional)').fill('Not before noon'); await check(a, 'dates-form'); await press(a, 'Submit response');
-  await see(a, 'Response submitted'); await see(a, 'Fri 9 July to Sun 11 July'); await check(a, 'dates-sent');
-  await b.goto(url); assert.match(await day(b, 10).getAttribute('aria-label'), /1 other available/); assert.equal((await b.locator('main').innerText()).includes('Ann'), false);
+  await see(a, 'Response submitted'); await see(a, 'Fri 9 July to Sun 11 July'); await see(a, 'Maybe: Mon 12 July'); await check(a, 'dates-sent');
+  await b.goto(url); assert.match(await day(b, 10).getAttribute('aria-label'), /1 other available/); assert.match(await day(b, 12).getAttribute('aria-label'), /0 others available, 1 maybe/); assert.equal((await b.locator('main').innerText()).includes('Ann'), false);
   for (const d of [10, 11]) await day(b, d).click(); await b.getByLabel('Your name').fill('Bo'); await press(b, 'Submit response'); await see(b, 'Response submitted');
   await press(b, 'Edit response'); await day(b, 12).click(); await press(b, 'Submit response'); await see(b, 'Sat 10 July to Mon 12 July');
   await press(b, 'Edit response'); await day(b, 20).click(); await press(b, 'Cancel'); assert.match(await day(b, 20).getAttribute('aria-label'), /no answer/);
-  await org.reload(); await see(org, 'Dates by availability'); assert.match(await org.locator('.date-card').first().innerText(), /Sat 10 July to Sun 11 July[\s\S]*2 of 2/); await check(org, 'dates-results');
+  await org.reload(); await see(org, 'Dates by availability'); assert.match(await org.locator('.date-card').first().innerText(), /Sat 10 July to Sun 11 July[\s\S]*2 of 2/); await see(org, 'Maybe: Ann.'); await check(org, 'dates-results');
+  await excel('Download Excel', ['Available', 'Maybe', 'Not available']);
   const [file] = await Promise.all([org.waitForEvent('download'), press(org, 'Download CSV')]); assert.match(readFileSync(await file.path(), 'utf8'), /Available/);
   await org.getByText('Announce the dates (optional)').click(); assert.equal(await org.getByLabel('First date').inputValue(), '2027-07-10'); await press(org, 'Save choice'); await org.locator('.announce .add-cal summary').waitFor();
   await a.reload(); await see(a, 'Chosen dates'); await a.locator('.add-cal summary').click(); const links = await a.locator('.cal-menu a').evaluateAll(l => l.map(e => e.href));
@@ -89,7 +99,7 @@ test('allocation: suggest, move, confirm, and a respondent sees only their own t
   const rank = async (name, order, no = []) => { const p = await page(); await p.goto(url); for (const i of order) await p.locator('.choose-rank').nth(i).click(); for (const i of no) await p.locator('.cant').nth(i).click(); assert.equal(await p.getByText(/allocat/i).count(), 0); await p.getByLabel('Your name').fill(name); await press(p, 'Review response'); await press(p, 'Submit response'); await see(p, 'has been saved'); return p; };
   const ann = await rank('Ann', [0, 1], [2]), bo = await rank('Bo', [0, 2]); await rank('Cy', [0], [1, 2]);
   await org.reload(); await press(org, 'Allocate times'); assert.equal(await org.locator('.spaces input').count(), 3); for (let i = 0; i < 3; i++) { await org.locator('.spaces input').nth(i).fill('1'); await org.locator('.spaces input').nth(i).blur(); } await check(org, 'allocation-setup');
-  await press(org, 'Suggest an allocation'); await see(org, 'Everyone has a time.'); assert.match(await org.locator('.al-time').first().innerText(), /Cy/); await check(org, 'allocation-time');
+  await press(org, 'Suggest an allocation'); await see(org, 'Everyone has a time.'); const said = await excel('Download allocation', ['1', '2', '3', 'No preference', 'Can’t attend', 'No time']); assert.match(said, /Cy/); assert.match(await org.locator('.al-time').first().innerText(), /Cy/); await check(org, 'allocation-time');
   await press(org, 'Describe the allocation methods'); await check(org, 'allocation-methods'); await press(org, 'Use First-choice maximisation'); await org.locator('dialog').waitFor({ state: 'detached' });
   await press(org, 'By person'); await check(org, 'allocation-person'); await press(org, 'Table', { exact: true }); await org.getByText('Compare methods').click(); await check(org, 'allocation-table'); await press(org, 'By time');
   await ann.reload(); await ann.locator('.choose-rank').first().waitFor(); assert.equal(await ann.getByText('Your allocated time').count(), 0);
@@ -102,35 +112,42 @@ test('cascading bookings with IDs, from the first stage to the schedule', async 
   await start('Thesis presentations', /^Cascading bookings/); assert.equal(await org.locator('[name=deadline]').isVisible(), false); await times([['05', '09:00', '10:00'], ['05', '14:00', '15:00'], ['06', '11:00', '12:00']]); await check(org, 'cascade-editor'); await save().catch(() => {});
   await org.getByLabel('Stage 1, category 1', { exact: true }).fill('Judge'); await press(org, 'Add a category to stage 1'); await org.getByLabel('Stage 1, category 2', { exact: true }).fill('Mentor'); await org.getByLabel('Stage 2, category 1', { exact: true }).fill('Presenter'); await check(org, 'cascade-setup');
   await press(org, 'Open stage 1'); await see(org, 'Send this link to the respondents of stage 1'); const one = await org.getByLabel('Link to share').inputValue();
-  const mark = async (name, cat, yes) => { const p = await page(); await p.goto(one); await p.getByLabel('Your name').fill(name); await p.getByLabel('Your category').selectOption({ label: cat }); for (let i = 0; i < 3; i++) await row(p, i).nth(yes.includes(i) ? 0 : 1).click(); if (name === 'Jo') await check(p, 'cascade-first'); await press(p, 'Submit response'); await see(p, 'Response submitted'); return p; };
-  const jo = await mark('Jo', 'Judge', [0, 1]); await check(jo, 'cascade-first-sent'); assert.equal((await jo.locator('main').innerText()).toLowerCase().includes('stage'), false); await mark('Max', 'Mentor', [1, 2]);
-  await press(org, 'Refresh'); await see(org, 'Responses (2)'); await check(org, 'cascade-running'); await press(org, 'Close stage 1 and prepare stage 2'); await see(org, 'Check the responses so far');
+  const mark = async (name, cat, yes, maybe = []) => { const p = await page(); await p.goto(one); await p.getByLabel('Your name').fill(name); await p.getByLabel('Your category').selectOption({ label: cat }); for (let i = 0; i < 3; i++) await row(p, i).nth(yes.includes(i) ? 0 : maybe.includes(i) ? 1 : 2).click(); if (name === 'Jo') await check(p, 'cascade-first'); await press(p, 'Submit response'); await see(p, 'Response submitted'); return p; };
+  const jo = await mark('Jo', 'Judge', [0, 1]); await check(jo, 'cascade-first-sent'); assert.equal((await jo.locator('main').innerText()).toLowerCase().includes('stage'), false); const max = await mark('Max', 'Mentor', [2], [1]); await see(max, 'Maybe: Mon, 5 Jul 2027'); await check(max, 'cascade-maybe-sent'); await mark('Ann', 'Mentor', [2]);
+  await press(org, 'Refresh'); await see(org, 'Responses (3)'); await check(org, 'cascade-running'); await press(org, 'Close stage 1 and prepare stage 2'); await see(org, 'Check the responses so far'); await see(org, '1 time available, 1 maybe');
   await jo.reload(); await see(jo, 'Responses can no longer be changed here');
   await org.getByLabel('Name, row 1', { exact: true }).fill('Pia'); await org.getByLabel('Judge, row 1', { exact: true }).selectOption({ label: 'Jo' }); await org.getByLabel('Mentor, row 1', { exact: true }).selectOption({ label: 'Max' });
-  await org.locator('.xs input[type=file]').setInputFiles({ name: 'list.csv', mimeType: 'text/csv', buffer: Buffer.from('Name,ID,Judge\nQuin,20451,Jo\nRae,20452,Jo\n') }); await see(org, '2 respondents added.'); await check(org, 'cascade-prepare');
+  await org.locator('.xs input[type=file]').setInputFiles({ name: 'list.csv', mimeType: 'text/csv', buffer: Buffer.from('Name,ID,Judge,Mentor\nQuin,20451,Jo,\nRae,20452,Jo,Ann\n') }); await see(org, '2 respondents added.'); await check(org, 'cascade-prepare');
   const code = await org.getByLabel('ID, row 1', { exact: true }).inputValue(); assert.match(code, /^[A-HJ-NP-Z2-9]{8}$/); await org.getByLabel('Show respondents who they depend on').check(); await press(org, 'Open stage 2'); await see(org, 'Send this link to the respondents of stage 2'); const two = await org.getByLabel('Link to share').inputValue();
   const p = await page(); await p.goto(two); await p.getByLabel('ID', { exact: true }).fill('WRONG123'); await press(p, 'Continue'); await see(p, 'No one in this poll has the ID “WRONG123”.'); await p.waitForTimeout(4300); assert.ok(await p.getByText('No one in this poll has the ID').isVisible()); await check(p, 'cascade-id');
   await p.getByLabel('ID', { exact: true }).fill(`${code.slice(0, 4).toLowerCase()} - ${code.slice(4)} `); await press(p, 'Continue'); await see(p, '1 time is available to you.'); await see(p, 'Jo (judge) and Max (mentor)'); await see(p, 'Pia');
   // An ID that can be guessed shows no name and nobody else.
-  const q = await page(); await q.goto(`${two}/20451`); await see(q, '2 times are available to you.'); assert.equal(/Quin|Jo\b/.test(await q.locator('main').innerText()), false); await q.locator('.tpick').nth(1).click();
-  await p.locator('.tpick').first().click(); await check(p, 'cascade-book'); await press(p, 'Submit response'); await see(p, 'Response submitted'); await p.locator('.add-cal summary').click(); assert.equal(await p.locator('.cal-menu a').count(), 4); await check(p, 'cascade-booked');
-  await q.getByText('Someone has just taken that time.').waitFor(); await see(q, '1 time is available to you.'); await q.locator('.tpick').first().click(); await press(q, 'Submit response'); await see(q, 'Response submitted');
+  const q = await page(); await q.goto(`${two}/20451`); await see(q, '2 times are available to you.'); assert.equal(/Quin|Jo\b/.test(await q.locator('main').innerText()), false); await row(q, 0).nth(0).click(); await row(q, 1).nth(0).click(); await press(q, 'Submit response'); await see(q, 'Response submitted');
+  await see(p, 'Only the organiser can see your name and answers.'); await row(p, 0).nth(0).click(); await check(p, 'cascade-mark'); await press(p, 'Submit response'); await see(p, 'Response submitted'); await check(p, 'cascade-marked');
   // The same ID in another browser cannot open the response.
   const other = await page(); await other.goto(`${two}/${code}`); await see(other, 'This ID has already been used'); assert.equal((await other.locator('main').innerText()).includes('Pia'), false);
   const none = await page(); await none.goto(`${two}/20452`); await see(none, 'No time is available to you'); await check(none, 'cascade-none'); await press(none, 'Ask the organiser for another time'); await see(none, 'Request sent to the organiser');
-  await org.reload(); await see(org, 'Rae asked for another time'); assert.match(await org.locator('main').innerText(), /Pia/); await check(org, 'cascade-schedule');
-  const [file] = await Promise.all([org.waitForEvent('download'), press(org, 'Download IDs and links')]); assert.match(file.suggestedFilename(), /links\.xlsx$/);
-  // The organiser takes a booking back, and the time opens again for that ID in any browser.
-  await press(org, 'Remove the booking of Pia'); await org.waitForTimeout(1200); await other.reload(); await see(other, '1 time is available to you.');
+  await org.reload(); await see(org, 'Rae asked for another time');
+  await org.getByText('Availability table', { exact: true }).click(); const cell = org.locator('.avail .pcell button:enabled').first(); await cell.hover(); assert.equal(await cell.evaluate(e => getComputedStyle(e).backgroundColor), 'rgba(0, 0, 0, 0)');
+  const jo2 = org.getByRole('button', { name: /^Jo, .*09:00 to 10:00:/ }); for (const want of ['maybe', 'not available', 'available']) { await jo2.click(); await org.getByRole('button', { name: new RegExp(`^Jo, .*09:00 to 10:00: ${want}$`) }).waitFor(); } await check(org, 'cascade-table');
+  // The organiser selects the final times. Jo cannot be in two places, and each respondent sees only their own time.
+  const final = name => org.getByLabel(`Final time of ${name}`, { exact: true }).and(org.locator('select')); assert.equal(await final('Quin').locator('option').count(), 3); assert.equal(await final('Pia').locator('option').count(), 2);
+  assert.match(await final('Pia').innerText(), /14:00 to 15:00 \(maybe: Max\)/); await see(org, '0 times suit everyone, 1 with a maybe'); await final('Pia').selectOption({ index: 1 }); await org.locator('.bk').getByText('Maybe: Max').waitFor(); assert.match(await final('Quin').innerText(), /14:00 to 15:00 \(Jo already needed\)/); await final('Quin').selectOption({ index: 2 }); await see(org, 'Jo: two final times at once'); await final('Quin').selectOption({ index: 1 }); await check(org, 'cascade-schedule'); await org.waitForTimeout(600);
+  await p.goto(`${two}/${code}`); await p.reload(); await see(p, 'Your final time'); assert.match(await p.locator('.final').innerText(), /Mon, 5 Jul 2027, 14:00/); await p.locator('.add-cal summary').click(); assert.equal(await p.locator('.cal-menu a').count(), 4); await check(p, 'cascade-final');
+  // A change of the answers keeps the final time, and the organiser sees that it no longer suits.
+  await press(p, 'Edit response'); await row(p, 0).nth(2).click(); await press(p, 'Submit response'); await see(p, 'Your final time'); await org.reload(); await see(org, 'Pia is not available at the final time');
+  assert.match(await excel('Download IDs and links', ['Received', 'Not received']), /20451/); assert.match(await excel('Download Excel', ['Available', 'Maybe', 'Not available']), /Presenter/);
+  // The organiser clears a response, and that ID opens again in any browser.
+  await org.getByRole('button', { name: 'Clear the response of Pia' }).click(); await org.waitForTimeout(1200); await other.reload(); await see(other, '1 time is available to you.');
   await org.goto(`${base}?emulator=${who}#/`); await org.getByRole('button', { name: 'Delete Thesis presentations' }).click(); await see(org, 'Deleted.');
 });
 test('cascading bookings where respondents select who must be present', async () => {
   await start('Clinic', /^Cascading bookings/); await times([['05', '09:00', '10:00'], ['06', '11:00', '12:00']]); await save().catch(() => {}); await org.getByLabel('Stage 1, category 1', { exact: true }).fill('Nurse'); await press(org, 'Open stage 1'); await see(org, 'stage 1'); const one = await org.getByLabel('Link to share').inputValue();
   const a = await page(); await a.goto(one); await a.getByLabel('Your name').fill('Noor'); await see(a, 'may show your name and available times'); await row(a, 0).nth(0).click(); await press(a, 'Submit response'); await see(a, '1 time still needs an answer.'); await row(a, 1).nth(0).click(); await press(a, 'Submit response'); await see(a, 'Response submitted');
   await press(org, 'Close stage 1 and prepare stage 2'); await see(org, 'Check the responses'); await org.getByLabel('Selected by the respondent').check(); await press(org, 'Open stage 2'); await see(org, 'Schedule'); const two = await org.getByLabel('Link to share').inputValue();
-  const b = await page(); await b.goto(two); await b.getByLabel('Your name').fill('Bo'); await b.getByLabel('Noor').check(); await check(b, 'cascade-select'); await press(b, 'Continue'); await b.locator('.tpick').first().click(); await press(b, 'Submit response'); await see(b, 'Response submitted');
-  await b.reload(); await see(b, 'Response submitted'); await press(b, 'Edit response'); await press(b, 'Continue'); await b.locator('.tpick').nth(1).click(); await press(b, 'Submit response'); await see(b, 'Tue, 6 Jul 2027');
-  const c = await page(); await c.goto(two); await c.getByLabel('Your name').fill('Cy'); await c.getByLabel('Noor').check(); await press(c, 'Continue'); await see(c, '1 time is available to you.');
-  await org.reload(); await see(org, 'Bo'); await press(org, 'Close stage 2'); await see(org, 'Reopen stage 1'); await c.reload(); await see(c, 'This form is not open');
+  const b = await page(); await b.goto(two); await b.getByLabel('Your name').fill('Bo'); await b.getByLabel('Noor').check(); await check(b, 'cascade-select'); await press(b, 'Continue'); await row(b, 0).nth(0).click(); await row(b, 1).nth(2).click(); await press(b, 'Submit response'); await see(b, 'Response submitted');
+  await b.reload(); await see(b, 'Response submitted'); await press(b, 'Edit response'); await press(b, 'Continue'); await row(b, 1).nth(0).click(); await press(b, 'Submit response'); await see(b, 'Tue, 6 Jul 2027');
+  const c = await page(); await c.goto(two); await c.getByLabel('Your name').fill('Cy'); await c.getByLabel('Noor').check(); await press(c, 'Continue'); await see(c, '2 times are available to you.');
+  await org.reload(); await see(org, 'Bo'); await press(org, 'Close stage 2'); await see(org, 'Reopen stage 1'); await org.getByLabel('Final time of Bo').and(org.locator('select')).selectOption({ index: 1 }); await org.waitForTimeout(600); await b.reload(); await see(b, 'Your final time'); await c.reload(); await see(c, 'This form is not open');
 });
 test('no errors on any page, and all text stands out from its background', () => { assert.deepEqual(errors.filter(e => !/status of 40[03]/.test(e)), []); assert.deepEqual([...poor], []); });

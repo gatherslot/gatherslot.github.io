@@ -1,5 +1,5 @@
 import { h, toast } from './dom.js';
-import { swatches, tone } from './display.js';
+import { shade, swatches, tone } from './display.js';
 import { METHODS, assign, byTurn } from './assign.js';
 import * as S from './slots.js';
 import { calendarList } from './addtocalendar.js';
@@ -121,7 +121,8 @@ export function allocation({ poll, responses, tz, saved, save, xlsx, file, invit
   const sharing = () => { const now = got(), same = shared && [...new Set([...Object.keys(now), ...Object.keys(shared)])].every(id => (now[id] ?? null) === (shared[id] ?? null));
     return h('div.state', h('span', h('b', !shared ? 'Not visible to respondents' : same ? 'Visible to respondents' : 'Changed since you confirmed it'), h('small', !shared ? 'After you confirm, each respondent sees only their own time when they open the link again in the same browser, and can add it to their calendar. Nothing is emailed.' : same ? 'Each respondent sees only their own time when they open the link again in the same browser.' : 'Respondents still see the time that you confirmed earlier.')),
       h('div.acts', !same && h('button.primary', { onclick: () => publish(true) }, shared ? 'Confirm the changes' : 'Confirm and show times'), shared && h('button', { onclick: () => publish(false) }, 'Hide the times'))); };
-  const excel = () => xlsx(`${file}-allocation`, [['Name', 'Allocated time', 'Choice'], ...people.map((p, i) => { const j = s.got[i]; return [p.name, j === null ? 'No time' : S.fmtSlot(all[j], tz), j === null ? '' : rank(i, j) === X ? S.CANT : any(i, j) ? 'No preference' : S.nth(rank(i, j))]; })]);
+  const excel = () => xlsx(`${file}-allocation`, [['Name', 'Allocated time', 'Choice'], ...people.map((p, i) => { const j = s.got[i]; return [p.name, j === null ? 'No time' : S.fmtSlot(all[j], tz), j === null ? '' : rank(i, j) === X ? S.CANT : any(i, j) ? 'No preference' : rank(i, j)]; })], null, // Numbers, so that Excel can sort them.
+    { from: 2, words: [...Array.from({ length: Math.min(8, places) }, (_, i) => [i + 1, ...shade(i + 1, places, 'light', 'standard')]), ['No preference', ...S.TINTS.m], [S.CANT, ...S.TINTS.n], ['No time', ...S.TINTS.n]] });
   const none = () => h('p.promise', 'With no limit, everyone receives their first choice, and no method is needed.');
   function draw() {
     if (!s.got && !s.setup) return el.replaceChildren(h('div.alloc', h('h2', 'Allocation'), h('p', 'Give each person one of the times, based on the rankings. This is optional, and respondents do not see it.', S.isOpen(poll) && ' The poll can stay open, and the allocation can be updated when more people respond.'), h('button.primary', { onclick: () => { s.setup = true; draw(); } }, 'Allocate times')));

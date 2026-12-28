@@ -338,25 +338,11 @@ export async function getCascadeResponse(id, rid) {
 }
 export async function guestReady() { await guestAuth.authStateReady(); return guestId() ?? (await fb.signInAnonymously(guestAuth)).user.uid; }
 export const guestKnown = async () => { await guestAuth.authStateReady(); return guestId(); };
-/** Sends a response. In the last stage it also holds the time for everyone who must be present, so that the database refuses a second booking. */
 export async function submitCascade(poll, rid, response) {
-  const uid = await guestReady(), slot = poll.books ? Object.keys(response.answers)[0] : null, ref = name => fb.doc(guestDb, 'polls', poll.id, 'claims', name);
-  for (let attempt = 0; ; attempt++) {
-    const batch = fb.writeBatch(guestDb), data = { comment: '', invite: '', ...response, uid, updatedAt: fb.serverTimestamp() };
-    if (poll.books) {
-      const claims = await getClaims(poll.id), mine = claims.filter(c => c.rid === rid), taken = new Map(claims.filter(c => c.slot === slot).map(c => [c.who, c.rid]));
-      const want = slot ? [...response.team] : [];
-      if (slot && poll.rooms) {
-        const had = mine.find(c => c.slot === slot && /^\d+$/.test(c.who))?.who, room = had ?? Array.from({ length: poll.rooms }, (_, i) => String(i)).find(n => !taken.has(n));
-        if (room === undefined) throw new SlotFull(slot);
-        want.push(room); data.room = +room;
-      }
-      if (want.some(w => taken.has(w) && taken.get(w) !== rid)) throw new SlotFull(slot);
-      for (const c of mine) if (c.slot !== slot || !want.includes(c.who)) batch.delete(c.ref);
-      for (const w of want) if (!taken.has(w)) batch.set(ref(`${slot}__${w}`), { uid, rid });
-    }
-    batch.set(fb.doc(guestDb, 'polls', poll.id, 'responses', rid), data);
-    batch.set(fb.doc(guestDb, 'queue', `${poll.id}_response_${uid}`), { pollId: poll.id, kind: 'response', at: fb.serverTimestamp(), rid });
-    try { return await batch.commit(); } catch (e) { if (!slot || attempt >= 3 || e.code !== 'permission-denied') throw e; }
-  }
+  const uid = await guestReady(), batch = fb.writeBatch(guestDb);
+  batch.set(fb.doc(guestDb, 'polls', poll.id, 'responses', rid), { comment: '', invite: '', ...response, uid, updatedAt: fb.serverTimestamp() });
+  batch.set(fb.doc(guestDb, 'queue', `${poll.id}_response_${uid}`), { pollId: poll.id, kind: 'response', at: fb.serverTimestamp(), rid });
+  await batch.commit();
 }
+/** Changes only the final time, because the respondent may have changed their answers in the meantime. */
+export const saveFinalTime = (id, rid, slot) => fb.updateDoc(fb.doc(db, 'polls', id, 'responses', rid), { reasons: slot ? { final: slot } : {}, updatedAt: fb.serverTimestamp() });
