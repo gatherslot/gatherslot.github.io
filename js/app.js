@@ -23,7 +23,7 @@ const TYPES = {
   booking: ['Booking page', 'Each time can be booked once. Works for one-to-one meetings, with a waiting list if you want one.'],
   cascade: ['Cascading bookings', 'People respond in two or more stages, and each stage offers only the times that the earlier ones leave. Use it when a booking depends on others, such as a presentation that needs a judge and a mentor.'],
 };
-const WAITLIST = { '': 'No waiting list', first: 'Yes, a free space goes to the first person waiting', choose: 'Yes, and I choose who gets a free space' };
+const WAITLIST = { '': 'No waiting list', first: 'Yes, first come, first served', choose: 'Yes, I choose who is next' };
 const FIRST_STEP = { poll: 'Availability', rank: 'Preference ranking', signup: 'Session selection', booking: 'Time selection', dates: 'Availability' };
 /** Shows a respondent both steps, with the current one marked. */
 const stages = (now, type) => h('ol.stages', { 'aria-label': 'Steps' }, [FIRST_STEP[type], 'Review and submission'].map((name, i) => h('li', i === now ? { 'aria-current': 'step' } : {}, h('small', `Step ${i + 1} of 2`), h('b', name))));
@@ -300,7 +300,7 @@ async function editor(mode, id) {
     moved > 0 && h('p.note', `The original dates have passed, so every time was moved ${moved} ${moved === 1 ? 'week' : 'weeks'} later.`),
     cal.el, h('div.typed', typed.d, typed.a, 'to', typed.b, h('button', { type: 'button', onclick: addTyped }, 'Add time')), slotList),
     onlyFor(k => k === 'signup' || k === 'booking', field('Waiting list', h('select', { name: 'waitlist' }, Object.entries(WAITLIST).map(([v, t]) => h('option', { value: v, selected: (poll.waitlist ?? '') === v }, t))),
-      'People can join it when a time is full. On a sign-up sheet, only sessions with a limited number of spaces can be full. Respondents see how many people are waiting, without names.')),
+      'People can join it when a time is full, and the next one gets a space that becomes free. On a sign-up sheet, only sessions with a limited number of spaces can be full. Respondents see how many people are waiting, without names.')),
     h('h2', 'Details'),
     field('Description', h('textarea', { name: 'description', rows: 3, maxlength: 3000, value: poll.description })),
     field('Place or meeting link', h('input', { name: 'location', value: poll.location, maxlength: 500 }), 'A room, address, or a Meet, Zoom, Teams or Webex link'),
