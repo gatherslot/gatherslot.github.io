@@ -14,7 +14,7 @@ export function icon(answer) {
 /**
  * The answer board: one equal row per time, grouped by day. In a poll every row has a button for
  * each answer; for sign-up sheets and bookings there is a single button that takes the place.
- * The row fills with the colour of the answer. With `views` people can switch to a calendar, where
+ * The row fills with the colour of the answer. With `views` people can switch to a calendar (or start there, with 'calendar'), where
  * they pick a time and answer it in the same kind of row underneath. If there are times on several
  * days, there is also a grid, where each press on a time moves on to the next answer. `colours` is the button that
  * changes the answer colours. `wait` is for waiting lists: { count(slot), place(slot) } with the others who wait and one's own place in line.
@@ -22,7 +22,7 @@ export function icon(answer) {
  */
 export function board(poll, answers, { tz, left = () => null, readonly = false, isNew = () => false, views = false, colours = null, wait = null, below = null, after = null }) {
   const isPoll = poll.type === 'poll', days = h('div'), rows = new Map(), choices = isPoll && !readonly;
-  let view = 'list', cal = null, picked = null, table = null;
+  let view = views === 'calendar' ? views : 'list', cal = null, picked = null, table = null;
   const cells = new Map();
 
   const full = s => left(s) === 0 && !answers[s.id];

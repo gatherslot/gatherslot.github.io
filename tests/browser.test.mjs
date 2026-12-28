@@ -254,8 +254,9 @@ test('the home page has an example of each type of poll', async () => {
     await p.locator('.example').getByRole('button', { name: 'Grid', exact: true }).click(); assert.equal(await p.locator('.example .cell').count(), 5);
     await go(NAMES[2]); assert.equal(await p.locator('.example .rank-row').count(), 4); assert.deepEqual(await sizes(), wide); if (!phone) assert.equal(await at(), top);
     await go(NAMES[3]); if (!phone) assert.equal(await at(), top);
-    assert.deepEqual((await p.locator('.example .pick').allInnerTexts()).map(t => t.trim().replace(/\s+/g, ' ')), ['Selected 4 of 8 left', 'Full', '2 of 10 left', '11 of 40 left']); await p.locator('.example .pick').nth(2).click(); assert.match(await p.locator('.example .pick').nth(2).innerText(), /1 of 10 left/);
-    await go(NAMES[4]); await p.locator('.example .pick').nth(2).click(); assert.deepEqual((await p.locator('.example .pick').allInnerTexts()).map(t => t.trim()), ['Full', 'Free', 'Selected', 'Full', 'Free']);
+    assert.deepEqual((await p.locator('.example button.pick').allInnerTexts()).map(t => t.trim().replace(/\s+/g, ' ')), ['Selected 4 of 8 left', 'Join waiting list 2 waiting', '2 of 10 left', 'Selected 10 of 40 left']); await p.locator('.example button.pick').nth(2).click(); assert.match(await p.locator('.example button.pick').nth(2).innerText(), /1 of 10 left/);
+    await go(NAMES[4]); assert.equal(await p.locator('.example .ev').count(), 12); assert.equal(await p.locator('.example .ev[data-a=full]').count(), 4); assert.equal(await p.locator('.example .ev[data-a=mine]').count(), 1);
+    await p.locator('.example .ev:not([data-a=full]):not([data-a=mine])').nth(1).click(); await p.locator('.example button.pick').click(); assert.match(await p.locator('.example button.pick').innerText(), /Selected/); assert.equal(await p.locator('.example .ev[data-a=mine]').count(), 1);
     if (phone) {
       // Swiping to a card does the same as pressing it.
       const cdp = await c.newCDPSession(p), swipe = async (place, dx, held) => { await p.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(250); const b = await p.locator(place).boundingBox(), y = b.y + b.height / 2; let x = b.x + b.width / 2 - dx / 2; const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points }); await touch('touchStart', [{ x, y }]); for (let i = 0; i < 8; i++) { x += dx / 8; await touch('touchMove', [{ x, y }]); await p.waitForTimeout(16); } if (held) await held(); await touch('touchEnd', []); };
@@ -265,7 +266,7 @@ test('the home page has an example of each type of poll', async () => {
       }); await check(NAMES[2]); await swipe('.kinds', -150); await check(NAMES[3]); await swipe('.kinds', -150); await check(NAMES[4]);
       await p.setViewportSize({ width: 1000, height: 800 }); await tab(NAMES[3]).click(); await p.setViewportSize({ width, height }); await check(NAMES[3]);
     } else await go(NAMES[3]);
-    assert.match(await p.locator('.example .pick').nth(2).innerText(), /Selected/);
+    assert.match(await p.locator('.example button.pick').nth(2).innerText(), /Selected/);
     await p.getByRole('link', { name: 'Sign in to set up a poll' }).click(); await p.getByRole('button', { name: 'Sign in with Google' }).waitFor(); assert.equal(await p.locator('.landing').count(), 0); await shot(p, `h-${width}-sign-in`);
     // The sign-in options are in the middle of the page at every width.
     const mid = await p.locator('.signin').boundingBox(); assert.ok(Math.abs(mid.x + mid.width / 2 - width / 2) <= 1, `sign-in centred at ${width}`); await p.getByRole('button', { name: 'Sign in with email' }).click(); await p.getByLabel('Email address').waitFor(); await shot(p, `h-${width}-sign-in-email`); await p.getByRole('link', { name: 'GatherSlot' }).click(); await p.locator('.landing').waitFor(); await c.close();
