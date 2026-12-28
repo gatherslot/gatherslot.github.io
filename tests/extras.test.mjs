@@ -57,7 +57,7 @@ before(async () => {
 after(async () => { await browser?.close(); server?.close(); });
 
 const answer = async (p, name) => { await p.getByLabel('Your name').fill(name); await press(p, 'Review response'); await press(p, 'Submit response'); };
-const signup = async (title, mode) => { await start(title, /^Sign-up sheet/); await times([['09', '18:00', '19:00'], ['16', '18:00', '19:00']]); await org.getByLabel(/^Places for/).first().fill('1'); await org.getByLabel('When a time is full').selectOption(mode); return save(); };
+const signup = async (title, mode) => { await start(title, /^Sign-up sheet/); await times([['09', '18:00', '19:00'], ['16', '18:00', '19:00']]); await org.getByLabel(/^Places for/).first().fill('1'); await org.locator('[name=waitlist]').selectOption(mode); return save(); };
 
 test('waiting list: the first person in line gets a space, and newcomers do not', async () => {
   const url = await signup('Choir', 'first'), [a, b, c, d] = [await page(), await page(), await page(), await page()], first = p => p.locator('.slot').first(), join = p => p.getByRole('button', { name: /Join the waiting list/ });
@@ -83,10 +83,19 @@ test('waiting list: the organiser chooses', async () => {
   await c.reload(); await see(c, 'A space opened for you'); await b.reload(); await see(b, '1st in line');
 });
 test('a booking page has the same waiting list', async () => {
-  await start('Consultation', /^Booking page/); await times([['09', '10:00', '11:00']]); await org.getByLabel('When a time is full').selectOption('first'); const url = await save(), a = await page(), b = await page();
+  await start('Consultation', /^Booking page/); await times([['09', '10:00', '11:00']]); await org.locator('[name=waitlist]').selectOption('first'); const url = await save(), a = await page(), b = await page();
   await a.goto(url); await a.locator('.slot button').first().click(); await answer(a, 'Ann'); await see(a, 'Add to calendar');
   await a.locator('.add-cal summary').first().click(); assert.equal(await a.locator('.cal-menu img').evaluateAll(l => l.filter(i => i.complete && i.naturalWidth).length), 5); await check(a, 'calendar-menu');
   await b.goto(url); await press(b, 'Calendar'); await b.locator('button.ev').first().click(); await check(b, 'wait-calendar'); await b.getByRole('button', { name: /Join the waiting list/ }).click(); await answer(b, 'Ben'); await see(b, 'You are on the waiting list');
+});
+test('home page: sign-up sheet and booking page differ, and both show the waiting list', async () => {
+  const p = await page(); await p.goto(base); await p.locator('.kind').first().waitFor(); const card = n => p.getByRole('button', { name: new RegExp(`^${n}`) }).click();
+  await card('Sign-up sheet'); await see(p, 'Many people can join the same session.'); assert.equal(await p.locator('.example .slot[data-a=mine]').count(), 2);
+  await p.getByRole('button', { name: /Join the waiting list/ }).first().click(); await see(p, '3rd in line'); await check(p, 'home-signup');
+  await card('Booking page'); await see(p, 'Each time is for one person only.'); assert.equal(await p.locator('.example .week-grid').count(), 1); await p.locator('.example button.ev[data-a=full]').first().click();
+  await p.getByRole('button', { name: /Join the waiting list/ }).click(); await see(p, '3rd in line'); await check(p, 'home-booking');
+  await card('Preference ranking'); assert.equal(await p.locator('.example ol').count(), 0); assert.equal(await p.locator('.example .how p').count(), 2); await check(p, 'home-rank');
+  await start('No limit', /^Sign-up sheet/); await times([['09', '18:00', '19:00']]); await org.locator('[name=waitlist]').selectOption('first'); await press(org, 'Save and get link'); await see(org, 'A waiting list needs a limit.'); await check(org, 'waitlist-editor');
 });
 test('proposals: every kind, answered by others, added by the organiser', async () => {
   await start('Team dinner', /^Group poll/); await times([['09', '19:00', '21:00'], ['10', '19:00', '21:00']]); await org.getByLabel('Allow respondents to propose alternatives').selectOption('yes'); await check(org, 'propose-editor');

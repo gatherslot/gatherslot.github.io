@@ -101,10 +101,10 @@ dialog { background: var(--page); border: 2px solid var(--ink); border-radius: 3
   /* Room above and below, because Safari cuts off the edge of a card whose height is not a whole number of pixels. */
   .kinds { display: flex; gap: 10px; margin: 14px -14px -4px; padding: 4px 14px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 14px; overscroll-behavior-x: contain; scrollbar-width: none; } .kinds::-webkit-scrollbar { display: none; } .kind { flex: 0 0 74%; scroll-snap-align: start; scroll-snap-stop: always; } .kind:focus-visible { outline-offset: -4px; }
   .landing { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; } .example { grid-area: auto; margin: 8px 0 20px; } .landing h1 { font-size: 34px; } .big { width: 100%; } .signin { max-width: none; } .cal-scroll { height: 440px; } body { padding: 0 14px; } .share { flex-wrap: wrap; } .share input { flex-basis: 100%; } }
-.landing .lead-row { margin-top: 6px; }
+.landing .lead-row { margin-top: 6px; } .uses { margin: 0 0 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); max-width: none; } .uses ~ .lead { margin-top: 0; }
 @media (max-width: 760px) {
-  .landing h1 + p { margin-top: 14px; } .landing .kinds { margin-top: 24px; } .landing .example { margin-top: 22px; }
-  .landing .lead-row { margin: 20px 0; } .landing .lead-row + div > .day:first-child { margin-top: 24px; } .landing .how li + li { margin-top: 10px; } .landing .ranking > .quiet { margin-top: 14px; }
+  .uses { min-height: 64px; } .landing h1 + p { margin-top: 14px; } .landing .kinds { margin-top: 24px; } .landing .example { margin-top: 22px; }
+  .landing .lead-row { margin: 20px 0; } .landing .lead-row + div > .day:first-child { margin-top: 24px; } .landing .how p + p { margin-top: 10px; } .landing .ranking > .quiet { margin-top: 14px; }
 }
 @media (max-width: 520px) { .slot { grid-template-columns: 104px repeat(3, 1fr); } .slot .pick { font-size: 14px; } }
 @media (min-width: 761px) { .tall .slot { grid-template-rows: calc(8px + 22px * var(--wide-lines)) 64px; } }
@@ -147,7 +147,8 @@ dialog { background: var(--page); border: 2px solid var(--ink); border-radius: 3
 .dots { display: grid; gap: 3px; margin-left: auto; } .dots i { width: 4px; height: 4px; border-radius: 50%; background: var(--edge); } .dots .here { background: var(--brand); }
 .trio { display: flex; gap: 3px; } .trio i { width: 11px; height: 20px; border: 1px solid var(--edge); border-radius: 2px; background: var(--yes); } .trio i:nth-child(2) { background: var(--maybe); } .trio i:nth-child(3) { background: var(--no); }
 /* A light grey line around small dark blocks makes their colour look different from the answers. */
-[data-theme=dark] .trio i { border: 0; }
+/* A light outline of the same colour on all three: next to each other on a dark page, colours of different brightness look as if they were not level. */
+[data-theme=dark] .trio i { border-color: var(--ink); }
 .flip i { animation: flip .28s ease-out both; } .flip i:nth-child(2) { animation-delay: .09s; } .flip i:nth-child(3) { animation-delay: .18s; } @keyframes flip { from { transform: scaleX(0); } }
 .theme { position: relative; display: grid; grid-template-columns: 40px 40px; width: 82px; height: 44px; padding: 0; border-color: var(--edge); color: var(--soft); } .pic { display: grid; place-items: center; position: relative; } .pic svg { width: 20px; height: 20px; }
 .brick { position: absolute; left: 3px; top: 4px; width: 34px; height: 34px; border-radius: 2px; background: #9fb0e6; } .theme[aria-checked=true] .brick { transform: translateX(40px); } .theme[aria-checked=false] .brick + .pic, .theme[aria-checked=true] .pic:last-child { color: #14224f; }
@@ -163,7 +164,7 @@ dialog { background: var(--page); border: 2px solid var(--ink); border-radius: 3
 @media (prefers-reduced-motion: reduce) { .switching { transition: none; } .flip i, .hit .brick { animation: none; } }
 
 /* Rankings. The first choice has the strongest colour, and each next one is paler: js/display.js works out --rank. */
-.how { margin: 18px 0 8px; padding-left: 26px; max-width: 68ch; } .how li { margin: 4px 0; padding-left: 4px; } .how li::marker { font-weight: 700; } .ranking > .quiet { margin: 0; }
+.how { margin: 18px 0 8px; padding-left: 26px; max-width: 68ch; } .how li { margin: 4px 0; padding-left: 4px; } .how li::marker { font-weight: 700; } .landing .how { padding-left: 0; } .landing .how p { margin: 4px 0; } .ranking > .quiet { margin: 0; }
 .rankings { max-width: 860px; } .rankings[hidden] { display: none; } .ranking-choice { display: grid; grid-template-columns: 1fr auto; gap: 8px 20px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); } .ranking-choice label { display: flex; gap: 10px; } .ranking-choice small { display: block; }
 .demo { max-height: 92vh; overflow-y: auto; overscroll-behavior: contain; } .demo .confirm { margin-bottom: 0; } .demo > .head { margin-top: 0; } .demo .views { max-width: 340px; margin-bottom: 20px; } .demo * + h2 { margin-top: 24px; } .demo .head h2 { margin: 0; }
 .place { display: grid; place-items: center; font-size: 22px; font-weight: 700; } .place i.empty, .num i.empty { display: block; width: 24px; height: 24px; border: 2px dashed var(--edge); border-radius: 3px; }

@@ -19,11 +19,11 @@ const TYPES = {
   poll: ['Group poll', 'Everyone marks the times that suit them.'],
   dates: ['Date finder', 'People mark whole days on a calendar as available or not available. Use it for a trip, a visit or any event of one or more days.'],
   rank: ['Preference ranking', 'People put the times in order, best first, and can say why. Use it when most times are possible and you want to know which one people like best. Once people have responded, you can also give each person one of the times.'],
-  signup: ['Sign-up sheet', 'People put their name to one or more sessions. Places can be limited.'],
-  booking: ['Booking page', 'Each time can be booked once. Works for one-to-one meetings.'],
+  signup: ['Sign-up sheet', 'People put their name to one or more sessions. Places can be limited, with a waiting list if you want one.'],
+  booking: ['Booking page', 'Each time can be booked once. Works for one-to-one meetings, with a waiting list if you want one.'],
   cascade: ['Cascading bookings', 'People respond in two or more stages, and each stage offers only the times that the earlier ones leave. Use it when a booking depends on others, such as a presentation that needs a judge and a mentor.'],
 };
-const WAITLIST = { '': 'No waiting list', first: 'Waiting list: a free space goes to the first person waiting', choose: 'Waiting list: I choose who gets a free space' };
+const WAITLIST = { '': 'No waiting list', first: 'Yes, first come, first served', choose: 'Yes, I choose who is next' };
 const FIRST_STEP = { poll: 'Availability', rank: 'Preference ranking', signup: 'Session selection', booking: 'Time selection', dates: 'Availability' };
 /** Shows a respondent both steps, with the current one marked. */
 const stages = (now, type) => h('ol.stages', { 'aria-label': 'Steps' }, [FIRST_STEP[type], 'Review and submission'].map((name, i) => h('li', i === now ? { 'aria-current': 'step' } : {}, h('small', `Step ${i + 1} of 2`), h('b', name))));
@@ -113,7 +113,7 @@ function kindPicture(k) {
 }
 function landing() {
   const day = n => { const d = new Date(); d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7) + n); return d; };
-  const slot = (n, from, to, id) => ({ id, start: day(n).setHours(from, 0, 0, 0), end: day(n).setHours(to, 0, 0, 0) });
+  const slot = (n, from, to, id) => ({ id, start: day(n).setHours(from, from % 1 * 60, 0, 0), end: day(n).setHours(to, to % 1 * 60, 0, 0) });
   const session = (n, from, to, label, places) => ({ ...slot(n, from, to, label), label, places }), tz = S.localZone();
   // One example of each type of poll, to try out. Nothing is saved.
   const free = { Beginners: 5, Improvers: 0, 'Open practice': 2, 'Show evening': 11 };
@@ -124,12 +124,15 @@ function landing() {
     rank: ['See which time your group likes best.',
       { rankBy: 'sort', slots: [slot(0, 9, 10, 'a'), slot(0, 14, 16, 'b'), slot(1, 11, 12, 'c'), slot(3, 9, 10, 'd')] }, { b: 1, d: 2, a: 3, c: 'n' }],
     signup: ['Let people sign up for your sessions.',
-      { slots: [session(0, 18, 19, 'Beginners', 8), session(0, 19, 20, 'Improvers', 6), session(2, 18, 20, 'Open practice', 10), session(4, 19, 21, 'Show evening', 40)] }, { Beginners: 'y' }],
+      { waitlist: 'first', slots: [session(0, 18, 19, 'Beginners', 8), session(0, 19, 20, 'Improvers', 6), session(2, 18, 20, 'Open practice', 10), session(4, 19, 21, 'Show evening', 40)] }, { Beginners: 'y', 'Show evening': 'y' }],
     booking: ['Let everyone book a time of their own.',
-      { slots: [slot(0, 9, 10, 'a'), slot(0, 10, 11, 'b'), slot(0, 11, 12, 'c'), slot(1, 14, 15, 'd'), slot(1, 15, 16, 'e')].map(s => ({ ...s, places: 1 })) }, { b: 'y' }],
+      { waitlist: 'first', slots: [0, 1, 3].flatMap(n => [9, 9.5, 10, 10.5].map(t => ({ ...slot(n, t, t + .5, `${n}-${t}`), places: 1 }))) }, { '1-9.5': 'y' }],
     cascade: ['Book times that depend on others.', {}, {}],
   };
-  const left = { signup: s => free[s.id], booking: s => (['a', 'd'].includes(s.id) ? 0 : 1) }, box = h('div.example');
+  const SHARED = { signup: 'Many people can join the same session.', booking: 'Each time is for one person only.' }, FULL = 'If it is full, you can join its waiting list.';
+  // Two people already wait for every full time.
+  const wait = { count: () => 2, place: () => 3 };
+  const left = { signup: s => free[s.id], booking: s => (['0-9', '0-10', '1-10.5', '3-9'].includes(s.id) ? 0 : 1) }, box = h('div.example');
   const kinds = Object.keys(examples), tabs = kinds.map(k => h('button.kind', { type: 'button', 'data-type': k, onclick: () => { turn(k); swiping = false; settle(); reach(calm.matches ? 'instant' : 'smooth'); } }, kindPicture(k), h('b', TYPES[k][0]), h('span', examples[k][0])));
   // On a phone the cards lie in one row: swipe to the next one or press it.
   const row = h('div.kinds', { role: 'group', 'aria-label': 'Types of poll' }, tabs), calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -148,16 +151,28 @@ function landing() {
   listen('touchstart', () => { swiping = touching = true; }); listen('touchend touchcancel', () => { touching = false; settle(); });
   listen('wheel', () => { swiping = true; settle(); }); listen('focusin', e => { if (e.target.matches(':focus-visible')) { swiping = true; settle(); } });
   new ResizeObserver(() => reach('instant')).observe(row);
+  // Only those of the chosen type are shown, so that the page stays short.
+  const USES = {
+    poll: 'team meetings, study groups and committee meetings',
+    dates: 'group trips, family visits and conferences',
+    rank: 'presentation times, shift preferences and lesson times',
+    signup: 'classes, workshops and volunteer shifts',
+    booking: 'interviews, consultations and parent evenings',
+    cascade: 'project presentations, panel interviews and auditions',
+  };
   let ranking = null, given = { answers: examples.rank[2], reasons: {} };
   function turn(k) {
     if (ranking) { given = ranking.read(); ranking = null; }
     tabs.forEach(t => t.setAttribute('aria-pressed', String(t.dataset.type === k)));
     const [, rest, answers] = examples[k], poll = { type: k, ...rest };
-    if (k === 'dates') return box.replaceChildren(h('div.palette', swatches), ...dateExample());
-    if (k === 'cascade') return box.replaceChildren(h('div.palette', swatches), cascadeExample());
+    const fill = (...parts) => box.replaceChildren(h('p.uses', h('b', 'Suitable for '), `${USES[k]}.`), ...parts.filter(Boolean));
+    if (k === 'dates') return fill(h('div.palette', swatches), ...dateExample());
+    if (k === 'cascade') return fill(h('div.palette', swatches), cascadeExample());
     if (k === 'rank') ranking = rankBoard(poll, given.answers, given.reasons, { tz, colours: swatches });
-    box.replaceChildren(...[CHOOSE[k] && h('p.lead', CHOOSE[k]),
-      (ranking ?? board(poll, answers, { tz, left: left[k], views: k === 'poll', colours: k === 'poll' && swatches })).el].filter(Boolean));
+    // On the home page these are two remarks and not steps to follow.
+    ranking?.el.querySelector('.how').replaceWith(h('div.how', LAYOUTS[rest.rankBy].how.map(t => h('p', t))));
+    fill(CHOOSE[k] && h('p.lead', `${CHOOSE[k]} ${SHARED[k]} ${FULL}`),
+      (ranking ?? board(poll, answers, { tz, left: left[k], wait: rest.waitlist ? wait : null, views: k === 'booking' ? 'calendar' : true, colours: k === 'poll' && swatches })).el);
   }
   turn('poll');
   show('', h('div.landing',
@@ -294,6 +309,8 @@ async function editor(mode, id) {
     mode === 'edit' && h('p.quiet', 'The link stays the same. Answers are kept for times that do not change, and a moved time counts as a new one.'),
     moved > 0 && h('p.note', `The original dates have passed, so every time was moved ${moved} ${moved === 1 ? 'week' : 'weeks'} later.`),
     cal.el, h('div.typed', typed.d, typed.a, 'to', typed.b, h('button', { type: 'button', onclick: addTyped }, 'Add time')), slotList),
+    onlyFor(k => k === 'signup' || k === 'booking', field('Waiting list', h('select', { name: 'waitlist' }, Object.entries(WAITLIST).map(([v, t]) => h('option', { value: v, selected: (poll.waitlist ?? '') === v }, t))),
+      'People can join it when a time is full, and the next one gets a space that becomes free. On a sign-up sheet, only sessions with a limited number of spaces can be full. Respondents see how many people are waiting, without names.')),
     h('h2', 'Details'),
     field('Description', h('textarea', { name: 'description', rows: 3, maxlength: 3000, value: poll.description })),
     field('Place or meeting link', h('input', { name: 'location', value: poll.location, maxlength: 500 }), 'A room, address, or a Meet, Zoom, Teams or Webex link'),
@@ -303,7 +320,6 @@ async function editor(mode, id) {
     onlyFor(k => k !== 'dates', check('Let respondents see each other’s names and answers', poll.showResponses, 'showResponses')),
     onlyFor(k => k === 'dates', field('What respondents see of others', h('select', { name: 'others' }, Object.entries(OTHERS).map(([k, t]) => h('option', { value: k, selected: (poll.others ?? 'none') === k }, t))), 'The page tells respondents what others can see before they submit.')),
     onlyFor(k => k === 'poll', field('Allow respondents to propose alternatives', h('select', { name: 'proposals' }, [['', 'No'], ['yes', 'Yes, everyone can answer them']].map(([v, t]) => h('option', { value: v, selected: !!poll.proposals === !!v }, t))), 'Respondents can add other dates and times. Everyone with the link sees each proposal, its comment and who made it.')),
-    onlyFor(k => k === 'signup' || k === 'booking', field('When a time is full', h('select', { name: 'waitlist' }, Object.entries(WAITLIST).map(([v, t]) => h('option', { value: v, selected: (poll.waitlist ?? '') === v }, t))), 'On a sign-up sheet, this applies to sessions with a limited number of spaces. Respondents see how many people are waiting, without names.')),
     check('Allow comments', poll.comments, 'comments')),
     h('h2', 'Email'),
     check(`Email me at ${db.user().email} about new and changed responses, and when the closing date passes`, settings.notify, 'notify'),
@@ -321,6 +337,7 @@ async function editor(mode, id) {
     const dates = poll.type === 'dates' ? range.read() : null; if (poll.type === 'dates' && !dates) return;
     if (!dates && !poll.slots.length) { cal.el.scrollIntoView({ block: 'center' }); return toast('Add at least one time.'); }
     if (!dates && poll.slots.length > 1000) return toast('A poll can hold up to 1 000 times.');
+    if (poll.type === 'signup' && f.waitlist && !poll.slots.some(s => s.places)) { slotList.querySelector('.places')?.focus(); return toast('A waiting list needs a limit. Set the number of spaces for at least one session, or choose “No waiting list”.'); }
     if (f.webhook && !f.webhook.startsWith('https://hooks.zapier.com/')) return toast('The Zapier address must start with https://hooks.zapier.com/');
     const { list, wrong } = poll.type === 'cascade' ? { list: [] } : emails.read();
     if (wrong) { wrong.focus(); return toast(`“${wrong.value.trim()}” is not a complete email address.`); }
@@ -499,7 +516,7 @@ async function manage(id, seen = null) {
 
   show(poll.title,
     ...manageHead(poll),
-    h('p', `${TYPES[poll.type][0]}. ${poll.others === 'count' ? 'Respondents see how many others are available, without names.' : poll.showResponses ? 'Respondents can see each other’s answers.' : 'Only you can see the answers.'}${isRank ? ` People rank with “${LAYOUTS[poll.rankBy].name}”.` : ''}${poll.proposals ? ' Respondents can propose alternatives.' : poll.waitlist ? ` ${WAITLIST[poll.waitlist]}.` : ''}${isDates ? '' : ` Times are in ${S.zoneName(tz, poll.slots)}.`}`),
+    h('p', `${TYPES[poll.type][0]}. ${poll.others === 'count' ? 'Respondents see how many others are available, without names.' : poll.showResponses ? 'Respondents can see each other’s answers.' : 'Only you can see the answers.'}${isRank ? ` People rank with “${LAYOUTS[poll.rankBy].name}”.` : ''}${poll.proposals ? ' Respondents can propose alternatives.' : poll.waitlist ? ` Waiting list: ${poll.waitlist === 'first' ? 'a free space goes to the first person waiting' : 'you choose who gets a free space'}.` : ''}${isDates ? '' : ` Times are in ${S.zoneName(tz, poll.slots)}.`}`),
     h('div.share', h('input', { value: url, readonly: true, 'aria-label': 'Link to share', onfocus: e => e.target.select() }), h('button.primary', { onclick: copy(url) }, 'Copy link'), h('a.btn', { href: url, target: '_blank' }, 'Open')),
     !isDates && h('div.acts',
       h('button', { onclick: patch({ showResponses: !poll.showResponses }, poll.showResponses ? 'Answers are now hidden.' : 'Answers are now visible to respondents.') }, poll.showResponses ? 'Hide answers from respondents' : 'Show answers to respondents')),
