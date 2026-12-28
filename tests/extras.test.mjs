@@ -117,6 +117,7 @@ test('proposals: every kind, answered by others, added by the organiser', async 
 test('the page about privacy and use says who sees what, and links to a place to report problems', async () => {
   const p = await page(); await p.goto(base); await p.locator('footer').getByRole('link', { name: 'Privacy and use' }).click(); await p.getByRole('heading', { name: 'Privacy and use', level: 1 }).waitFor(); await check(p, 'privacy');
   assert.deepEqual(await p.locator('main h2').allInnerTexts(), ['Use of AI', 'Who can see what', 'The site owner', 'Respondents', 'Organisers', 'Who may use the site', 'What to expect', 'Storage and deletion', 'Other services', 'Questions and problems']);
+  assert.equal(await p.getByRole('link', { name: 'gatherslot@gmail.com' }).getAttribute('href'), 'mailto:gatherslot@gmail.com');
   assert.equal(await p.getByRole('link', { name: 'GatherSlot page on GitHub' }).getAttribute('href'), 'https://github.com/gatherslot/gatherslot.github.io/issues'); await p.context().close();
 });
 test('no errors on any page, and all text stands out from its background', () => { assert.deepEqual(errors.filter(e => !/status of 40[03]/.test(e)), []); assert.deepEqual([...poor], []); });

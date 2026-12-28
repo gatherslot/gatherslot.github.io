@@ -720,7 +720,7 @@ const SEEN = [
   ['Title, times, description and name of the organiser', 'Yes', 'Yes', 'Technical access'], ['Names, answers and comments of respondents', 'If allowed', 'Yes', 'Technical access'], ['Proposed alternatives, with name and comment', 'Yes', 'Yes', 'Technical access'],
   ['Email address of the organiser', 'If invited', 'Yes', 'Technical access'], ['Email addresses of invited people', 'No', 'Yes', 'Technical access'], ['List of names and IDs', 'No', 'Yes', 'Technical access'], ['Passwords', 'No', 'No', 'No'],
 ];
-const ISSUES = 'https://github.com/gatherslot/gatherslot.github.io/issues';
+const CONTACT = 'gatherslot@gmail.com', ISSUES = 'https://github.com/gatherslot/gatherslot.github.io/issues';
 const items = (...list) => h('ul', list.map(t => h('li', t)));
 const privacy = () => show('Privacy and use', h('div.prose', h('h1', 'Privacy and use'),
   h('p.quiet', 'Last updated on 28 December 2026'),
@@ -764,8 +764,9 @@ const privacy = () => show('Privacy and use', h('div.prose', h('h1', 'Privacy an
   h('p', 'GatherSlot relies on services that have their own privacy policies and can process technical information, such as your IP address. They may store information in other countries.'),
   items('Google Firebase stores the polls and accounts, and Google sends the emails.', 'GitHub hosts the pages of the site.', 'Google, Microsoft or GitHub confirms who you are, if you choose to sign in that way.', '“Add to calendar” opens Google, Outlook or Yahoo with the title, time, place, description and link of the poll filled in, so that company receives them. The calendar file stays on your device. If an organiser adds guests, the calendar sends the invitations, and guests may see the addresses of others.'),
   h('h2', 'Questions and problems'),
-  items('Ask the organiser about the content of a poll, an invitation, or a response that you want corrected or deleted.', ['Report a fault, misuse or a privacy concern to the site owner on the ', h('a', { href: ISSUES }, 'GatherSlot page on GitHub'), '. This needs a free GitHub account.']),
-  h('p', 'Reports on GitHub are public. Leave out names, email addresses, IDs and poll links. If a matter is private, such as a request to delete an account, write only that you would like to be contacted. The site owner reads reports in their own time and cannot promise a reply by a certain date.'),
+  items('Ask the organiser about the content of a poll, an invitation, or a response that you want corrected or deleted.', ['Write to the site owner at ', h('a', { href: `mailto:${CONTACT}` }, CONTACT), ' about a fault, misuse, a privacy concern or the deletion of an account. To have an account deleted, write from the email address of that account.'],
+    ['Faults can also be reported on the ', h('a', { href: ISSUES }, 'GatherSlot page on GitHub'), '. Reports there are public, so leave out names, email addresses, IDs and poll links.']),
+  h('p', 'Never send a password. If you write, the site owner sees your email address and message, and uses them only to deal with your question. Messages are read in the site owner’s own time, and a reply by a certain date cannot be promised.'),
   h('p', 'This page may change when the site changes. The date at the top shows the latest version.')));
 
 let current = location.hash;
