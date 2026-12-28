@@ -107,14 +107,13 @@ People mark whole days as available or not available on a calendar of at most 18
 
 ## Cascading bookings
 
-For bookings that depend on other people, such as a presentation that needs a judge and a mentor. There are two or more stages. Each stage offers only the times that the people in earlier stages leave, and in the last stage each respondent books one time.
+For times that depend on other people, such as a presentation that needs a judge and a mentor. There are two or more stages. Each stage offers only the times that the people in earlier stages leave, and respondents mark every time that suits them. The organiser then selects the final times.
 
 1. Add the possible times and save. Name the categories of each stage on the page of the poll, and open stage 1.
 2. Send the link of that stage. Respondents mark their availability. Close the stage and check the responses.
 3. Fill in the next stage by typing, by pasting cells or with an `.xlsx` or `.csv` file. Each respondent gets an ID and the people they depend on. The organiser can also let respondents select those people themselves.
 4. Open the stage and send the link, or a personal link for each ID. The times on offer follow every change that the organiser makes. Keep the page of the poll open for a moment after a change, because it works out what each ID opens.
-
-The database refuses two bookings at one time for the same person. It checks the first six people of each booking, and the page of the organiser checks all of them.
+5. Select a final time for each respondent of the last stage, from the times that suit them and everyone they depend on. The page warns if someone is needed twice at one time. Respondents see their own final time when they open their link again.
 
 ## Calendars
 
