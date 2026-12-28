@@ -17,7 +17,7 @@ const main = document.getElementById('main'), top = document.getElementById('top
 const COLOUR = '#2340a8', links = h('div.links');
 const TYPES = {
   poll: ['Group poll', 'Everyone marks the times that suit them.'],
-  dates: ['Date finder', 'People mark whole days on a calendar as available or not available. Use it for a trip, a visit or any event of one or more days.'],
+  dates: ['Date finder', 'People mark whole days on a calendar as available, maybe or not available. Use it for a trip, a visit or any event of one or more days.'],
   rank: ['Preference ranking', 'People put the times in order, best first, and can say why. Use it when most times are possible and you want to know which one people like best. Once people have responded, you can also give each person one of the times.'],
   signup: ['Sign-up sheet', 'People put their name to one or more sessions. Places can be limited, with a waiting list if you want one.'],
   booking: ['Booking page', 'Each time can be booked once. Works for one-to-one meetings, with a waiting list if you want one.'],
@@ -157,7 +157,7 @@ function landing() {
     dates: 'group trips, family visits and conferences',
     rank: 'presentation times, shift preferences and lesson times',
     signup: 'classes, workshops and volunteer shifts',
-    booking: 'interviews, consultations and parent evenings',
+    booking: 'interviews, consultations and one-to-one meetings',
     cascade: 'project presentations, panel interviews and auditions',
   };
   let ranking = null, given = { answers: examples.rank[2], reasons: {} };
@@ -388,11 +388,15 @@ async function shrink(file) {
 
 // ---------------------------------------------------------------- Results
 
-/** Downloads rows as an Excel file. The first row and column are bold. */
-async function sheetFile(name, rows, widths, options = {}) {
+/**
+ * Downloads rows as an Excel file. The first row and column are bold. `paint`: { from, to, last, words } colours the cells of those columns (from 1) that
+ * hold one of the words, each given with its background and text colour. These are real Excel rules, so the colour follows when someone changes an answer in the file.
+ */
+async function sheetFile(name, rows, widths, paint) {
+  const { from, to = rows[0].length, last = rows.length, words = [] } = paint ?? {}, conditionalFormatting = last < 2 ? [] : words.map(([value, backgroundColor, textColor]) => ({ cellRange: { from: { row: 2, column: from }, to: { row: last, column: to } }, condition: { operator: '=', value }, style: { backgroundColor, textColor } }));
   const { default: write } = await import('../vendor/xlsx.js');
   const cell = (v, head) => ({ value: v, type: typeof v === 'number' ? Number : String, ...(head ? { fontWeight: 'bold', wrap: true } : {}) });
-  const blob = await write(rows.map((r, i) => r.map((v, j) => (v === '' ? null : cell(v, i === 0 || j === 0)))), { columns: rows[0].map((_, i) => ({ width: widths?.[i] ?? 20 })), stickyRowsCount: 1, ...options }).toBlob();
+  const blob = await write(rows.map((r, i) => r.map((v, j) => (v === '' ? null : cell(v, i === 0 || j === 0)))), { columns: rows[0].map((_, i) => ({ width: widths?.[i] ?? 20 })), stickyRowsCount: 1, stickyColumnsCount: 1, conditionalFormatting }).toBlob();
   download(`${name}.xlsx`, blob, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
 const fileName = poll => poll.title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'poll';
@@ -401,7 +405,7 @@ const manageHead = poll => [h('p.crumb', h('a', { href: '#/' }, 'My polls')),
 
 async function manageCascade(poll, responses) {
   const [priv, docs] = await Promise.all([db.getCascade(poll.id), db.getCascadeDocs(poll.id)]);
-  const m = cascadeManager({ poll, responses, priv, docs, tz: poll.timezone, redo: () => manage(poll.id), linkFor, copy, file: fileName(poll), xlsx: (name, rows, widths) => sheetFile(name, rows, widths).catch(e => toast(explain(e))) });
+  const m = cascadeManager({ poll, responses, priv, docs, tz: poll.timezone, redo: () => manage(poll.id), linkFor, copy, file: fileName(poll), xlsx: (...file) => sheetFile(...file).catch(e => toast(explain(e))) });
   show(poll.title, ...manageHead(poll), h('p', `${TYPES.cascade[0]}. Times are in ${S.zoneName(poll.timezone, poll.slots)}.`), m.el, h('p.quiet.expiry', `This poll is deleted automatically ${RETENTION_DAYS} days after its last date.`));
   stopLive(); stopLive = () => { stopLive = () => {}; m.done(); };
 }
@@ -470,15 +474,12 @@ async function manage(id, seen = null) {
   }
 
   const exportXlsx = act(() => {
-    // Real Excel rules, so the colour follows when someone changes an answer in the file.
-    const rule = (word, backgroundColor, textColor) => ({ cellRange: { from: { row: 2, column: 2 }, to: { row: responses.length + 1, column: slots.length + 1 } }, condition: { operator: '=', value: word }, style: { backgroundColor, textColor } });
-    const conditionalFormatting = isRank ? [...Array.from({ length: Math.min(8, S.placesIn(poll)) }, (_, i) => rule(i + 1, ...shade(i + 1, S.placesIn(poll), 'light', 'standard'))), rule(S.CANT, '#f6bfb6', '#6d1a10')]
-      : isDates ? [rule(S.DATES.y, '#a9dcb1', '#0f4524'), rule(S.DATES.n, '#f6bfb6', '#6d1a10')]
-      : [rule(isPoll ? S.ANSWERS.y : 'Booked', '#a9dcb1', '#0f4524'), ...(poll.waitlist ? [rule(S.WAITING, '#fbdc85', '#523900')] : []), ...(isPoll ? [rule(S.ANSWERS.m, '#fbdc85', '#523900'), rule(S.ANSWERS.n, '#f6bfb6', '#6d1a10')] : [])];
-    return sheetFile(file, S.resultRows(poll, responses, tz), null, { conditionalFormatting, stickyColumnsCount: 1 });
+    const tint = (word, v) => [word, ...S.TINTS[v]], words = isRank ? [...Array.from({ length: Math.min(8, S.placesIn(poll)) }, (_, i) => [i + 1, ...shade(i + 1, S.placesIn(poll), 'light', 'standard')]), tint(S.CANT, 'n')]
+      : isPoll || isDates ? Object.entries(isDates ? S.DATES : S.ANSWERS).map(([v, word]) => tint(word, v)) : [tint('Booked', 'y'), ...(poll.waitlist ? [tint(S.WAITING, 'm')] : [])];
+    return sheetFile(file, S.resultRows(poll, responses, tz), null, { from: 2, to: slots.length + 1, last: responses.length + 1, words });
   });
   const allocated = isRank && responses.length > 0 ? allocation({ poll, responses, tz, saved: await db.getAllocation(id), file, invitees: settings.invitees, url,
-    save: (data, share) => db.saveAllocation(id, data, share), xlsx: (name, rows) => sheetFile(name, rows).catch(e => toast(explain(e))) }) : null;
+    save: (data, share) => db.saveAllocation(id, data, share), xlsx: (...file) => sheetFile(...file).catch(e => toast(explain(e))) }) : null;
   // In a date finder the choice is a first and a last date, filled in with the best ones.
   const finalDates = slots.filter(s => poll.finalIds.includes(s.id)), value = t => new Date(t).toISOString().slice(0, 10), top5 = isDates && responses.length ? bestDates(poll, responses)[0]?.slots : null, start = finalDates.length ? finalDates : top5 ?? slots.slice(0, 1);
   const dateField = (label, s) => h('input', { type: 'date', 'aria-label': label, value: value(s.start), min: value(slots[0].start), max: value(slots.at(-1).start) }), firstDay = isDates && dateField('First date', start[0]), lastDay = isDates && dateField('Last date', start.at(-1));
@@ -691,7 +692,7 @@ async function respondDates(poll, token, intro) {
       !open && h('p.note', 'This poll is closed and no longer takes answers.'),
       open && poll.deadline && h('p', `Answer by ${S.fmtMoment(poll.deadline, S.localZone())}`),
       !editing && mine && h('div.al-issue.ok', h('b', 'Response submitted'), h('p', `${mine.name}, this is your response. ${open ? 'To change it, open the same link again in this browser.' : ''}`), open && h('div.acts', h('button', { type: 'button', onclick: () => { editing = true; draw(); } }, 'Edit response'))),
-      editing && h('p.lead', 'Press a date once if you are available and twice if you are not available. A third press clears it.'),
+      editing && h('p.lead', 'Press a date once for available, twice for maybe and three times for not available. A fourth press clears it.'),
       dateCalendar(poll, answers, { readonly: !editing, others, colours: swatches }).el,
       !editing && mine && [dateSummary(poll, mine.answers), mine.comment && h('p.desc', h('b', 'Comment: '), mine.comment)],
       editing && h('form.answer', { onsubmit: e => e.preventDefault() }, field('Your name', name), poll.comments && field('Comment (optional)', comment), h('p.quiet', `You can leave a date empty if you do not know yet. ${what}`),
