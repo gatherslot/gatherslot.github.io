@@ -8,7 +8,7 @@ import { colourField } from './colour.js';
 import { display, forDark, inkOn, isDark, setTheme, shade } from './display.js';
 import { LAYOUTS, rankBoard, rankCell, rankDemo, rankResults, rankSummary } from './rank.js';
 import { OTHERS, bestDates, dateCalendar, dateExample, dateRange, dateResults, dateSummary } from './dates.js';
-import { allocation } from './allocation.js';
+import { allocation, dialog } from './allocation.js';
 import { cascadeExample, cascadeManager, cascadePage, freshCascade } from './cascade.js';
 import { addToCalendar, calendarList } from './addtocalendar.js';
 import { proposalForm, proposalLine } from './proposals.js';
@@ -52,13 +52,24 @@ function brand(chosen = COLOUR) {
   document.documentElement.style.setProperty('--on-brand', inkOn(colour));
 }
 addEventListener('themechange', () => brand(painted));
+/** The menu of someone who is signed in. */
+const account = (() => {
+  const open = on => { list.hidden = !on; button.setAttribute('aria-expanded', String(on)); };
+  const button = h('button.menu', { type: 'button', 'aria-expanded': 'false', 'aria-controls': 'account-menu', onclick: () => open(list.hidden) }, 'Settings', h('i.chevron', { 'aria-hidden': 'true' }));
+  const list = h('nav.account-menu', { id: 'account-menu', 'aria-label': 'Settings', hidden: true, onclick: () => open(false) }, h('a', { href: '#/' }, 'My polls'), h('a', { href: '#/profile' }, 'Profile'),
+    h('button', { type: 'button', onclick: act(async () => { await db.signOut(); go('#/'); }) }, 'Sign out'));
+  const el = h('div.account', { onfocusout: e => { if (e.relatedTarget && !el.contains(e.relatedTarget)) open(false); } }, button, list);
+  document.addEventListener('pointerdown', e => { if (!el.contains(e.target)) open(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !list.hidden) { open(false); button.focus(); } });
+  addEventListener('hashchange', () => open(false));
+  return el;
+})();
 function chrome(poll) {
   const u = db.user();
   brand(poll?.colour);
   top.replaceChildren(
     poll?.logo ? h('img.logo', { src: poll.logo, alt: poll.organiser || 'Logo' }) : h('a.home', { href: '#/' }, h('img', { src: 'icon.svg?v=4', alt: '', width: 30, height: 30 }), 'GatherSlot'), display,
-    poll ? '' : u ? h('nav', h('a', { href: '#/' }, 'My polls'), h('button.link', { onclick: act(async () => { await db.signOut(); go('#/'); }) }, 'Sign out'))
-      : h('nav', h('a', { href: '#/signin' }, 'Sign in')));
+    poll ? '' : u ? account : h('nav', h('a', { href: '#/signin' }, 'Sign in')));
   links.replaceChildren(h('a', { href: '#/privacy' }, 'Privacy and use'), poll ? h('a', { href: '#/' }, 'Set up your own poll') : '');
   if (!links.isConnected) foot.replaceChildren(links);
 }
@@ -202,6 +213,32 @@ async function home() {
   show('My polls', h('div.head', h('h1', 'My polls'), h('a.btn.primary', { href: '#/new' }, 'New poll')),
     polls.length ? h('div.scroll', h('table.list.polls', h('thead', h('tr', ['Title', 'Dates', 'Responses', 'Status', ''].map(t => h('th', t)))), h('tbody', polls.map(row))))
       : h('p', 'Nothing here yet. A new poll takes a title and at least one time.'));
+}
+
+// ---------------------------------------------------------------- Profile
+
+const WAYS = { 'google.com': 'Google', 'microsoft.com': 'Microsoft', 'github.com': 'GitHub', password: 'Email address and password' };
+async function profile() {
+  if (!db.user()) return needSignIn();
+  const u = db.user(), ways = db.signInWays(), polls = await db.listPolls(), count = polls.length === 1 ? '1 poll' : `${polls.length} polls`;
+  const name = h('input', { value: u.displayName ?? '', maxlength: 100, autocomplete: 'name' });
+  const rename = act(async () => { await db.setName(name.value.trim()); toast('Name saved.'); });
+  const erase = async () => {
+    if (!await db.signedInJustNow()) {
+      const d = dialog('Sign in again first', 'An account can be deleted only shortly after signing in, so that nobody else can do it on a device that was left open. Sign in again, then return to “Profile”.',
+        h('div.acts', h('button.primary', { type: 'button', onclick: act(async () => { d.shut(); await db.signOut(); go('#/signin'); }) }, 'Sign in again'), h('button', { type: 'button', onclick: () => d.shut() }, 'Cancel')));
+      return;
+    }
+    const word = h('input', { autocomplete: 'off', autocapitalize: 'characters', oninput: () => { sure.disabled = word.value.trim().toUpperCase() !== 'DELETE'; } });
+    const sure = h('button.danger', { type: 'button', disabled: true, onclick: act(async () => { await db.deleteAccount(); d.shut(); toast('Your account was deleted.'); go('#/'); }) }, 'Delete account');
+    const d = dialog('Delete account', `This deletes your account${polls.length ? ` and ${count}, with all responses` : ''}. The links stop working. This cannot be undone.`,
+      field('Type DELETE to confirm', word), h('div.acts', sure, h('button', { type: 'button', onclick: () => d.shut() }, 'Cancel')));
+  };
+  show('Profile', h('div.profile', h('h1', 'Profile'),
+    h('form', { onsubmit: e => { e.preventDefault(); rename(); } }, field('Name', name, 'Filled in as the organiser of new polls. Existing polls keep the name that they have.'), h('button.primary', 'Save name')),
+    h('dl', h('dt', 'Email address'), h('dd', u.email), h('dt', 'Sign-in method'), h('dd', ways.map(w => WAYS[w] ?? w).join(', ')), h('dt', 'Polls'), h('dd', h('a', { href: '#/' }, count))),
+    ways.includes('password') && [h('h2', 'Password'), h('p', 'A link to choose a new password is sent to your email address.'), h('button', { type: 'button', onclick: act(async () => { await db.resetPassword(u.email); toast('The link arrives within a minute or two. Look in junk too.'); }) }, 'Change password')],
+    h('h2', 'Delete account'), h('p', 'This deletes your account and all your polls, with their responses. Download any results that you want to keep first.'), h('button.danger', { type: 'button', onclick: act(erase) }, 'Delete account')));
 }
 
 // ---------------------------------------------------------------- Editor
@@ -786,13 +823,13 @@ const privacy = () => show('Privacy and use', h('div.prose', h('h1', 'Privacy an
   h('p', 'The site is offered as it is, without a guarantee. It is made with care, but it can contain mistakes, be unavailable, change or stop, and emails can arrive late or in junk. Check important times with the people involved, and download anything you need to keep. You use the site at your own risk, and the site owner does not accept responsibility for missed appointments, lost information or other consequences, as far as the law allows this.'),
   h('p', 'Organisers are responsible for their own polls. GatherSlot does not check what they write, or who they are beyond the email address of their account.'),
   h('h2', 'Storage and deletion'),
-  h('p', `The organiser can delete a poll or a single response at any time, which also deletes the IDs and allocations that belong to it. Polls are otherwise deleted about ${RETENTION_DAYS} days after their last date or deadline. The account of an organiser remains until it is removed on request. The random identifier of a respondent holds no name and can also remain.`),
+  h('p', `The organiser can delete a poll or a single response at any time, which also deletes the IDs and allocations that belong to it. Polls are otherwise deleted about ${RETENTION_DAYS} days after their last date or deadline. The account of an organiser remains until the organiser deletes it under “Profile” or asks for its removal. Deleting an account also deletes its polls. Random identifiers of respondents and deleted accounts, and the times of requests for a new password, hold no name and can remain.`),
   h('p', 'Your browser keeps your sign-in or a random identifier, which lets you change your answers later, and your choice of colours and of light or dark. If you clear this information, you can no longer change earlier answers yourself.'),
   h('h2', 'Other services'),
   h('p', 'GatherSlot relies on services that have their own privacy policies and can process technical information, such as your IP address. They may store information in other countries.'),
   items('Google Firebase stores the polls and accounts, and Google sends the emails.', 'GitHub hosts the pages of the site.', 'Google, Microsoft or GitHub confirms who you are, if you choose to sign in that way.', '“Add to calendar” opens Google, Outlook or Yahoo with the title, time, place, description and link of the poll filled in, so that company receives them. The calendar file stays on your device. If an organiser adds guests, the calendar sends the invitations, and guests may see the addresses of others.'),
   h('h2', 'Questions and problems'),
-  items('Ask the organiser about the content of a poll, an invitation, or a response that you want corrected or deleted.', ['Write to the site owner at ', h('a', { href: `mailto:${CONTACT}` }, CONTACT), ' about a fault, misuse, a privacy concern or the deletion of an account. To have an account deleted, write from the email address of that account.'],
+  items('Ask the organiser about the content of a poll, an invitation, or a response that you want corrected or deleted.', ['Write to the site owner at ', h('a', { href: `mailto:${CONTACT}` }, CONTACT), ' about a fault, misuse, a privacy concern or an account. You can delete your account yourself under “Profile”. If that does not work, write from the email address of that account.'],
     ['Faults can also be reported on the ', h('a', { href: ISSUES }, 'GatherSlot page on GitHub'), '. Reports there are public, so leave out names, email addresses, IDs and poll links.']),
   h('p', 'Never send a password. If you write, the site owner sees your email address and message, and uses them only to deal with your question. Messages are read in the site owner’s own time, and a reply by a certain date cannot be promised.'),
   h('p', 'This page may change when the site changes. The date at the top shows the latest version.')));
@@ -839,7 +876,7 @@ async function route() {
     if (action && page) endAction();
     if (action) await actionPage();
     else if (page !== 'p' && page !== 'privacy' && db.user() && !db.confirmed() && !await db.checkConfirmed()) confirmPage();
-    else await ({ '': home, signin: signInPage, new: () => editor('new'), edit: () => editor('edit', id), copy: () => editor('copy', id), m: () => manage(id), p: () => respond(id, token, code), privacy }[page] ?? missing)();
+    else await ({ '': home, signin: signInPage, profile, new: () => editor('new'), edit: () => editor('edit', id), copy: () => editor('copy', id), m: () => manage(id), p: () => respond(id, token, code), privacy }[page] ?? missing)();
   } catch (e) { console.error(e); show('Problem', h('h1', 'Page could not be loaded'), h('p', explain(e)), h('button', { onclick: route }, 'Try again')); }
   scrollTo(0, 0);
 }

@@ -150,4 +150,22 @@ test('the organiser previews the page of every type before saving, in light and 
     await start('Autumn doubles', type); await org.getByText('Logo, colour and Zapier').click(); await press(org, 'Preview page'); await d.waitFor(); await check(org, `preview-${String(type).slice(2, 6).toLowerCase()}`); await org.keyboard.press('Escape'); await d.waitFor({ state: 'detached' });
   }
 });
+test('the settings menu and the profile: a name for new polls, and deleting the account with its polls', async () => {
+  const p = await page(), settings = p.getByRole('button', { name: 'Settings', exact: true }), other = `${who}z`; await p.goto(`${base}?emulator=${other}#/signin`); await p.getByRole('button', { name: /Sign in with Google/ }).click(); await settings.click(); await check(p, 'menu');
+  await p.setViewportSize({ width: 320, height: 700 }); assert.ok(await p.evaluate(() => document.querySelector('.menu').getBoundingClientRect().right <= document.querySelector('header').getBoundingClientRect().right + .5)); await p.setViewportSize({ width: 390, height: 800 });
+  await p.keyboard.press('Escape'); assert.equal(await p.getByRole('link', { name: 'Profile' }).isVisible(), false); await settings.click(); await p.getByRole('link', { name: 'Profile' }).click();
+  await p.getByLabel('Name').fill('Robin Vale'); await press(p, 'Save name'); await see(p, 'Name saved'); await see(p, `${other}@example.com`); await see(p, 'Google'); assert.equal(await p.getByRole('button', { name: 'Change password' }).count(), 0); await check(p, 'profile');
+  await p.goto(`${base}?emulator=${other}#/new`); await p.getByLabel('Title').fill('Goes away'); assert.equal(await p.getByLabel('Organiser name').inputValue(), 'Robin Vale');
+  await p.getByLabel('Date', { exact: true }).fill('2027-07-09'); await press(p, 'Add time'); await press(p, 'Save and get link'); const url = await p.getByLabel('Link to share').inputValue();
+  // Someone who signed in long ago has to do so again. The answer of the server is changed to look ten minutes later.
+  await p.route(/securetoken\.googleapis\.com/, async r => {
+    const a = await r.fetch(), body = await a.json(), later = t => { const [x, y, z] = t.split('.'), d = JSON.parse(Buffer.from(y, 'base64url')); d.iat += 600; d.exp += 600; return [x, Buffer.from(JSON.stringify(d)).toString('base64url'), z].join('.'); };
+    await r.fulfill({ response: a, json: { ...body, id_token: later(body.id_token), access_token: later(body.access_token ?? body.id_token) } });
+  });
+  await settings.click(); await p.getByRole('link', { name: 'Profile' }).click(); await see(p, '1 poll'); await press(p, 'Delete account'); await see(p, 'Sign in again first'); await press(p, 'Cancel'); await p.unroute(/securetoken\.googleapis\.com/);
+  await press(p, 'Delete account'); const d = p.locator('dialog'), sure = d.getByRole('button', { name: 'Delete account' }); await see(p, 'and 1 poll, with all responses'); assert.equal(await sure.isDisabled(), true); await check(p, 'delete');
+  await d.getByLabel('Type DELETE to confirm').fill('delete'); await sure.click(); await see(p, 'Your account was deleted'); await p.getByRole('link', { name: 'Sign in to set up a poll' }).waitFor();
+  await p.goto(url); await see(p, 'does not lead to a poll');
+  await p.goto(`${base}?emulator=${other}#/signin`); await p.getByRole('button', { name: /Sign in with Google/ }).click(); await see(p, 'Nothing here yet'); await p.context().close();
+});
 test('no errors on any page, and all text stands out from its background', () => { assert.deepEqual(errors.filter(e => !/status of 40[03]/.test(e)), []); assert.deepEqual([...poor], []); });

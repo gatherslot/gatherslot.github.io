@@ -72,6 +72,22 @@ export async function checkConfirmed() {
   return confirmed();
 }
 
+// ---- Profile
+
+/** The ways to sign in to this account, such as google.com or password. */
+export const signInWays = () => auth.currentUser.providerData.map(p => p.providerId);
+export const setName = name => fb.updateProfile(auth.currentUser, { displayName: name });
+/** Firebase deletes an account only within five minutes of signing in. The times come from the server, because the clock of a device can be wrong. */
+export async function signedInJustNow() {
+  const { authTime, issuedAtTime } = await auth.currentUser.getIdTokenResult(true);
+  return Date.parse(issuedAtTime) - Date.parse(authTime) < 3 * 60000;
+}
+/** Deletes the polls first, because nobody could delete them once the account is gone. */
+export async function deleteAccount() {
+  for (const p of await listPolls()) await deletePoll(p.id);
+  await fb.deleteUser(auth.currentUser);
+}
+
 const pollRef = (d, id) => fb.doc(d, 'polls', id);
 const sub = (d, id, name) => fb.collection(d, 'polls', id, name);
 const settingsRef = id => fb.doc(db, 'polls', id, 'private', 'settings');
