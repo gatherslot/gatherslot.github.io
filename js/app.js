@@ -59,7 +59,7 @@ function chrome(poll) {
     poll?.logo ? h('img.logo', { src: poll.logo, alt: poll.organiser || 'Logo' }) : h('a.home', { href: '#/' }, h('img', { src: 'icon.svg?v=4', alt: '', width: 30, height: 30 }), 'GatherSlot'), display,
     poll ? '' : u ? h('nav', h('a', { href: '#/' }, 'My polls'), h('button.link', { onclick: act(async () => { await db.signOut(); go('#/'); }) }, 'Sign out'))
       : h('nav', h('a', { href: '#/signin' }, 'Sign in')));
-  links.replaceChildren(h('a', { href: '#/privacy' }, 'Privacy'), poll ? h('a', { href: '#/' }, 'Set up your own poll') : '');
+  links.replaceChildren(h('a', { href: '#/privacy' }, 'Privacy and use'), poll ? h('a', { href: '#/' }, 'Set up your own poll') : '');
   if (!links.isConnected) foot.replaceChildren(links);
 }
 
@@ -715,19 +715,57 @@ function confirmPage() {
     h('div.acts', h('button.primary', { onclick: act(async () => { if (await db.checkConfirmed()) route(); else toast('Not confirmed yet. Open the link in the email first.'); }) }, 'I have opened the link'),
       h('button', { onclick: act(async () => { await db.sendConfirmation(true); toast('Sent again, this time by Google Firebase. It looks plainer.'); }) }, 'Send it again'), out));
 }
-const privacy = () => show('Privacy', h('div.prose', h('h1', 'Privacy'),
-  h('p', 'GatherSlot is a personal, non-commercial project. It has no adverts or tracking. The person who runs the site sees daily totals, such as how many people organise or answer polls.'),
-  h('h2', 'If you answer a poll'),
-  h('p', 'The site stores your name, answers, optional comment and any reasons you add. The organiser can see them. Other respondents can see them, or only the number of people for each date, if the organiser allows it. The page says so before you send. A random identifier in your browser lets you change your answer later. Your choice of light or dark and of answer colours stays in your browser.'),
-  h('p', 'If a poll has a waiting list, others see how many people are waiting, without names. If you propose another time in a group poll, everyone with the link sees it with your name and your comment on it. You can remove it for as long as the poll is open.'),
-  h('h2', 'If a time depends on others'),
-  h('p', 'In cascading bookings, your available times decide which times are offered to people who need you to be present. The organiser can let them see your name and available times. If you receive an ID, it opens only the times offered to you, and the site stores it where only the organiser can read it. Nobody can look up a list of IDs. A response can be opened only in the browser that sent it, and not by someone else with the same ID. An ID that the organiser chose, such as a student number, can be easier to guess, so the page then shows no name.'),
-  h('h2', 'If you organise a poll'),
-  h('p', 'The site stores an account identifier, your email address, your name if Google, Microsoft or GitHub shares it, and the poll. If you use a password, Google Firebase keeps it in scrambled form, and the organiser of this site cannot see it. With Google, Microsoft or GitHub, your password never reaches this site. Your email address and your list of invited people are not visible to respondents. Invited people see your address when an invitation is sent.'),
-  h('p', 'A spreadsheet that you upload is read in your browser. The file itself is not sent anywhere, and only the names, IDs and categories in the table are stored. An allocation is visible only to you until you confirm it. Each respondent then sees only their own time.'),
-  h('h2', 'Calendars'), h('p', '“Add to calendar” opens Google, Outlook or Yahoo with the title, time, place, description and link of the poll filled in, so that company receives them. The calendar file stays on your device. If an organiser adds guests, the calendar sends the invitations, and guests may see the addresses of others.'),
-  h('h2', 'Links'), h('p', 'Every poll has a long random link and is not listed anywhere. Anyone who receives the link can open the poll.'),
-  h('h2', 'Storage and deletion'), h('p', `Data is stored in Google Firebase. The organiser can delete a poll or a single response at any time, which also deletes the IDs and allocations that belong to it. Polls are otherwise deleted about ${RETENTION_DAYS} days after their last date or deadline.`)));
+// What each group can see, as [information, respondents, organiser, site owner].
+const SEEN = [
+  ['Title, times, description and name of the organiser', 'Yes', 'Yes', 'Technical access'], ['Names, answers and comments of respondents', 'If allowed', 'Yes', 'Technical access'], ['Proposed alternatives, with name and comment', 'Yes', 'Yes', 'Technical access'],
+  ['Email address of the organiser', 'If invited', 'Yes', 'Technical access'], ['Email addresses of invited people', 'No', 'Yes', 'Technical access'], ['List of names and IDs', 'No', 'Yes', 'Technical access'], ['Passwords', 'No', 'No', 'No'],
+];
+const ISSUES = 'https://github.com/gatherslot/gatherslot.github.io/issues';
+const items = (...list) => h('ul', list.map(t => h('li', t)));
+const privacy = () => show('Privacy and use', h('div.prose', h('h1', 'Privacy and use'),
+  h('p.quiet', 'Last updated on 28 December 2026'),
+  h('p', 'GatherSlot is a personal scheduling tool that is available to the public free of charge. One person runs it in their own time. It is not a company, an organisation or a commercial service, and it has no adverts, paid plans or tracking. The site was made with artificial intelligence (AI), as described below.'),
+  h('p', 'This page explains in plain language how the site handles information and how it is meant to be used. It is a statement of intent, not a contract or legal advice.'),
+  h('h2', 'Use of AI'),
+  h('p', 'The code, design and text of GatherSlot, including this page, were generated with Claude, an AI assistant made by Anthropic. The site owner decided what the site should do, gave the instructions and chose between the designs. The site is tested automatically, but it has not had an independent professional or security review, and AI can make mistakes.'),
+  h('p', 'The site itself does not use AI. Polls, names and answers are not sent to an AI service, and results and allocations are ordinary calculations. If you prefer not to use a site that was made with AI, you can ask the organiser for another way to respond.'),
+  h('h2', 'Who can see what'),
+  // The roles stay the same when a phone shows each row as a block.
+  h('table.seen', { role: 'table' }, h('thead', { role: 'rowgroup' }, h('tr', { role: 'row' }, ['Information', 'Respondents', 'Organiser', 'Site owner'].map(t => h('th', { role: 'columnheader', scope: 'col' }, t)))),
+    h('tbody', { role: 'rowgroup' }, SEEN.map(([what, ...who]) => h('tr', { role: 'row' }, h('th', { role: 'rowheader', scope: 'row' }, what), who.map(t => h('td', { role: 'cell' }, t)))))),
+  h('p', 'The organiser is the person who sets up a poll. Respondents are the people who open its link. The site owner is the person who runs GatherSlot. “Technical access” is explained in the next section.'),
+  h('p', 'Every poll has a long random link and is not listed anywhere. Anyone who receives the link can open the poll, so share it only with the people it is meant for.'),
+  h('h2', 'The site owner'),
+  h('p', h('b', 'GatherSlot does not share your personal information with the site owner.'), ' The site gives the site owner only daily totals, such as the number of organisers, respondents, answers and emails, without names or addresses.'),
+  h('p', 'There are two technical exceptions. As the manager of the database, the site owner is able to open the information stored in it, except passwords. The intention is to do so only to repair a fault, answer a request or stop misuse. Emails are also sent from the Google account of the site owner, so copies can remain there. These hold the address of the recipient and, in a notification to an organiser, the names of new respondents.'),
+  h('p', 'Information is not sold, used for advertising or passed on for any other purpose.'),
+  h('h2', 'Respondents'),
+  h('p', 'No account is needed. The site stores your name, answers, optional comment and any reasons you add. The organiser can always see them. Other respondents can see them, or only the number of people for each date, if the organiser allows it. The page says so before you submit.'),
+  items('If you open a personal invitation, the organiser can see that you have responded to it.', 'If a poll has a waiting list, others see how many people are waiting, without names.', 'If you propose another time in a group poll, everyone with the link sees it with your name and comment. You can remove it for as long as the poll is open.',
+    'In cascading bookings, your available times decide which times are offered to people who need you to be present. The organiser can let them see your name and available times.', 'An ID opens only the times offered to you. Keep it to yourself. A response can be opened only in the browser that sent it, and not by someone else with the same ID. If the organiser chose the ID, such as a student number, the page shows no name, because the ID can be easier to guess.'),
+  h('p', 'You can change your answers for as long as the poll is open. To have a response deleted, ask the organiser.'),
+  h('h2', 'Organisers'),
+  h('p', 'The site stores an account identifier, your email address, your name if Google, Microsoft or GitHub shares it, the times of recent requests for a new password, and the polls you set up, including any invited addresses, IDs and allocations. With Google, Microsoft or GitHub, your password never reaches this site. If you use a password of your own, Google Firebase keeps it in scrambled form.'),
+  items('Respondents do not see your list of invited people. Invited people see your email address in the invitation.', 'A spreadsheet that you upload is read in your browser. Only the names, IDs and categories in the table are stored.', 'An allocation is visible only to you until you confirm it. Each respondent then sees only their own time.', 'If you connect Zapier to a poll, Zapier receives its title, its link and the number of new responses.'),
+  h('p', 'You decide what a poll asks and who receives it. Enter the details of other people only if you have a good reason to and they would expect it, and delete a poll once it is no longer needed.'),
+  h('h2', 'Who may use the site'),
+  h('p', 'Anyone may use GatherSlot to find a time, for example with friends, a club, a class or colleagues. It is not intended for children under 16 without the involvement of a parent, guardian or school.'),
+  h('p', 'Please do not use it for:'),
+  items('sensitive information, such as medical or financial details, passwords or identity document numbers', 'emergencies, or appointments where a mistake or a delay could cause serious harm', 'unwanted messages, pretending to be someone else, or anything unlawful'),
+  h('p', 'The site owner may remove polls or accounts that are used in this way.'),
+  h('h2', 'What to expect'),
+  h('p', 'The site is offered as it is, without a guarantee. It is made with care, but it can contain mistakes, be unavailable, change or stop, and emails can arrive late or in junk. Check important times with the people involved, and download anything you need to keep. You use the site at your own risk, and the site owner does not accept responsibility for missed appointments, lost information or other consequences, as far as the law allows this.'),
+  h('p', 'Organisers are responsible for their own polls. GatherSlot does not check what they write, or who they are beyond the email address of their account.'),
+  h('h2', 'Storage and deletion'),
+  h('p', `The organiser can delete a poll or a single response at any time, which also deletes the IDs and allocations that belong to it. Polls are otherwise deleted about ${RETENTION_DAYS} days after their last date or deadline. The account of an organiser remains until it is removed on request. The random identifier of a respondent holds no name and can also remain.`),
+  h('p', 'Your browser keeps your sign-in or a random identifier, which lets you change your answers later, and your choice of colours and of light or dark. If you clear this information, you can no longer change earlier answers yourself.'),
+  h('h2', 'Other services'),
+  h('p', 'GatherSlot relies on services that have their own privacy policies and can process technical information, such as your IP address. They may store information in other countries.'),
+  items('Google Firebase stores the polls and accounts, and Google sends the emails.', 'GitHub hosts the pages of the site.', 'Google, Microsoft or GitHub confirms who you are, if you choose to sign in that way.', '“Add to calendar” opens Google, Outlook or Yahoo with the title, time, place, description and link of the poll filled in, so that company receives them. The calendar file stays on your device. If an organiser adds guests, the calendar sends the invitations, and guests may see the addresses of others.'),
+  h('h2', 'Questions and problems'),
+  items('Ask the organiser about the content of a poll, an invitation, or a response that you want corrected or deleted.', ['Report a fault, misuse or a privacy concern to the site owner on the ', h('a', { href: ISSUES }, 'GatherSlot page on GitHub'), '. This needs a free GitHub account.']),
+  h('p', 'Reports on GitHub are public. Leave out names, email addresses, IDs and poll links. If a matter is private, such as a request to delete an account, write only that you would like to be contacted. The site owner reads reports in their own time and cannot promise a reply by a certain date.'),
+  h('p', 'This page may change when the site changes. The date at the top shows the latest version.')));
 
 let current = location.hash;
 // ---------------------------------------------------------------- Links in account emails

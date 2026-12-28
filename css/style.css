@@ -320,3 +320,9 @@ h3.todo { margin: 22px 0 0; } .private { max-width: 640px; }
 .mon button.sel, .mon button.sel:hover:not(:disabled) { background: #9fb0e6; color: #14224f; border-color: var(--ink); } .mon button.sel b { font-weight: 700; } .mon button.dot::after { content: ''; position: absolute; bottom: 6px; left: calc(50% - 3px); width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .proposed li small { display: block; }
 @media (max-width: 360px) { .slot.three { grid-template-columns: 88px repeat(3, minmax(0, 1fr)); } .slot.three .time { padding: 0 0 0 8px; } .slot.three .time small { font-size: 14px; } .slot.three .pick { padding: 0; font-size: 13px; } }
+
+/* The page about privacy and use. */
+.prose ul { margin: 10px 0; padding-left: 22px; max-width: 68ch; } .prose li { margin: 6px 0; }
+.seen { width: 100%; max-width: 760px; border-collapse: collapse; margin: 14px 0 18px; } .seen :is(th, td) { border: 1px solid var(--line); padding: 9px 12px; text-align: center; } .seen th:first-child { text-align: left; width: 43%; } .seen thead { background: var(--faint); } .seen tbody th { font-weight: 400; } .seen td { font-weight: 600; }
+/* On a phone, the information stands above its three answers. */
+@media (max-width: 520px) { .seen, .seen :is(thead, tbody) { display: block; } .seen tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-bottom: 1px solid var(--line); padding: 8px 0; } .seen { border: solid var(--line); border-width: 1px 1px 0; } .seen :is(th, td) { border: 0; padding: 0 4px; font-size: 15px; line-height: 1.3; } .seen th:first-child { grid-column: 1 / -1; width: auto; padding: 0 10px 5px; font-size: 16px; } .seen thead th:first-child { display: none; } }

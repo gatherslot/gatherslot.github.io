@@ -133,6 +133,9 @@ The button with sliders in the header opens the display settings: the answer col
 
 ## Privacy
 
+The page “Privacy and use” on the site explains this to users in plain language, with the purpose of the site, its limits, the use of AI and where to report a problem. Keep that page and its date up to date when a change affects what is stored or who can see it. The text is in `js/app.js`.
+
+- Whoever manages the Firebase project can technically open everything that is stored, except passwords. Emails that the script sends can remain in the Google account that runs it.
 - Poll links hold a 22-character random id. The database refuses to list polls to anyone but their organiser.
 - Answers are hidden from other respondents unless the organiser shows them. This is enforced in `firestore.rules`, not only in the page.
 - Organisers without a Google account must confirm their email address before they can save a poll or have emails sent. `firestore.rules` enforces this.
