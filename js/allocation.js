@@ -1,5 +1,5 @@
 import { h, toast } from './dom.js';
-import { shade, swatches, tone } from './display.js';
+import { shade, tone } from './display.js';
 import { METHODS, assign, byTurn } from './assign.js';
 import * as S from './slots.js';
 import { calendarList } from './addtocalendar.js';

@@ -60,8 +60,7 @@ test('numbered list, and changing an answer later', async () => {
   await p.locator('.cant').nth(2).tap(); await p.getByRole('button', { name: /^Add a reason for Tuesday/ }).tap(); await p.keyboard.type('Dentist'); await p.getByRole('button', { name: /^Add a reason for Wednesday/ }).tap(); await p.keyboard.type('In the building already');
   // Colours: the first choice is the strongest, and it follows the answer colours at once.
   const fill = i => p.locator('.rank-row .place').nth(i).evaluate(e => getComputedStyle(e).backgroundColor); assert.equal(await fill(3), 'rgb(23, 128, 61)'); assert.notEqual(await fill(0), await fill(3));
-  await p.locator('.sets').tap(); assert.equal(await fill(3), 'rgb(26, 102, 184)'); for (let i = 0; i < 4; i++) await p.locator('.sets').tap(); await p.waitForFunction(() => !document.querySelector('.sets .flip'));
-  await p.evaluate(() => { window.turns = 0; addEventListener('animationstart', e => { if (e.target.closest('.sets')) turns++; }, true); }); await time(4).tap(); await time(4).tap(); assert.equal(await p.evaluate(() => turns), 0);
+  const colours = async name => { await p.getByRole('button', { name: 'Display settings' }).tap(); await p.locator('.display-panel').getByRole('button', { name }).tap(); await p.keyboard.press('Escape'); }; await colours('Red-green (deuteranopia)'); assert.equal(await fill(3), 'rgb(26, 102, 184)'); await colours('Standard'); await time(4).tap(); await time(4).tap();
   await shot(p, 'r2-list'); await send(p, 'Lu'); await p.getByText('1 time has no number and counts as no preference.').waitFor(); await shot(p, 'r2-check'); await confirm(p);
   await p.goto(base); await p.goto(link); await time(0).waitFor(); assert.equal(await nums(), '2,3,,1,'); assert.equal(await p.locator('input.why').count(), 2);
 });

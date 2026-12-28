@@ -2,7 +2,7 @@ import { h } from './dom.js';
 
 // Light or dark, and the colours of the answers. Both stay in this browser. The first lines of index.html apply them before the page is drawn.
 const root = document.documentElement, device = matchMedia('(prefers-color-scheme: dark)');
-const SETS = { standard: ['Standard', 'answer colours'], deutan: ['Red-green', '(deuteranopia)'], protan: ['Red-green', '(protanopia)'], tritan: ['Blue-yellow', '(tritanopia)'], grey: ['No colour', '(achromatopsia)'] };
+const SETS = { standard: 'Standard', deutan: 'Red-green (deuteranopia)', protan: 'Red-green (protanopia)', tritan: 'Blue-yellow (tritanopia)', grey: 'No colour (achromatopsia)' };
 const ids = Object.keys(SETS);
 const load = key => { try { return localStorage.getItem(`gatherslot.${key}`); } catch { return null; } };
 const save = (key, value) => { try { localStorage.setItem(`gatherslot.${key}`, value); } catch { /* Then it lasts until the page is closed. */ } };
@@ -39,27 +39,30 @@ const block = h('button.theme', { type: 'button', role: 'switch', 'aria-label': 
   block.classList.add('hit'); setTheme(next);
 }, onanimationend: () => block.classList.remove('hit') }, h('span.brick'),
 svg(`<circle cx="12" cy="12" r="4.6" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round">${rays}</g>`), svg('<path fill="currentColor" d="M20 14.6A8.4 8.4 0 0 1 9.4 4 8.4 8.4 0 1 0 20 14.6z"/>'));
-/** Goes next to the answers, where the colours are used. There is one, which moves along to the page that shows it. */
-export const swatches = h('button.sets', { type: 'button', onclick: () => {
-  const next = ids[(ids.indexOf(root.dataset.answers) + 1) % ids.length];
-  save('answers', next); setAnswers(next, true);
-  // Once the last panel has turned it is over. Otherwise it would play again whenever the page is drawn anew.
-}, onanimationend: e => { if (!e.target.nextSibling) e.target.parentNode.classList.remove('flip'); } });
+// The sets of answer colours, each with its three colours beside its name.
+const choices = ids.map(id => h('button', { type: 'button', onclick: () => { save('answers', id); setAnswers(id); } }, h('span.trio', { 'data-answers': id, 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), SETS[id]));
+// Three sliders, whose knobs have the answer colours in use.
+const sliders = svg([[7.2, 'y'], [16.4, 'm'], [10.4, 'n']].map(([x, a], i) => `<path d="M2.4 ${5 + 7 * i}h19.2"/><circle class="${a}" cx="${x}" cy="${5 + 7 * i}" r="3"/>`).join(''));
+const opener = h('button.sliders', { type: 'button', 'aria-label': 'Display settings', title: 'Display settings', 'aria-expanded': 'false', 'aria-controls': 'display-panel', onclick: () => open(panel.hidden) }, sliders);
+const panel = h('div.display-panel', { id: 'display-panel', hidden: true }, h('div', { role: 'group', 'aria-labelledby': 'colours-title' }, h('h2', { id: 'colours-title' }, 'Answer colours'), choices), h('div.mode', h('span', 'Light or dark'), block));
+function open(on) { panel.hidden = !on; opener.setAttribute('aria-expanded', String(on)); }
+/** The button in the header that opens the choice of answer colours and of light or dark. It stays open, to compare, until someone presses or moves elsewhere. */
+export const display = h('div.display', { onfocusout: e => { if (e.relatedTarget && !display.contains(e.relatedTarget)) open(false); } }, opener, panel);
+document.addEventListener('pointerdown', e => { if (!display.contains(e.target)) open(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hidden) { open(false); opener.focus(); } });
+addEventListener('hashchange', () => open(false));
 
 function setTheme(theme) {
   root.dataset.theme = theme; block.setAttribute('aria-checked', String(isDark())); retone();
+  for (const b of choices) b.firstChild.dataset.theme = theme;
   dispatchEvent(new Event('themechange'));
 }
-function setAnswers(wanted, flip = false) {
+function setAnswers(wanted) {
   const id = SETS[wanted] ? wanted : 'standard';
   root.dataset.answers = id; retone();
-  swatches.setAttribute('aria-label', `Change colours. Now: ${SETS[id].join(' ')}`);
-  swatches.replaceChildren(h(flip ? 'span.trio.flip' : 'span.trio', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), h('span', SETS[id][0], h('br'), SETS[id][1]),
-    h('span.dots', { 'aria-hidden': 'true' }, ids.map(i => h(i === id ? 'i.here' : 'i'))));
+  choices.forEach((b, i) => b.setAttribute('aria-pressed', String(ids[i] === id)));
 }
 setTheme(load('theme') ?? (device.matches ? 'dark' : 'light'));
 setAnswers(load('answers'));
 // Until someone chooses, the page follows the device, also when that changes in the evening.
 device.addEventListener('change', () => { if (!load('theme')) setTheme(device.matches ? 'dark' : 'light'); });
-
-export const themeSwitch = block;
