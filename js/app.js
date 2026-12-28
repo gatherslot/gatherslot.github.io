@@ -158,7 +158,7 @@ function landing() {
     rank: 'presentation times, shift preferences and lesson times',
     signup: 'classes, workshops and volunteer shifts',
     booking: 'interviews, consultations and parent evenings',
-    cascade: 'panel interviews and auditions',
+    cascade: 'project presentations, panel interviews and auditions',
   };
   let ranking = null, given = { answers: examples.rank[2], reasons: {} };
   function turn(k) {
