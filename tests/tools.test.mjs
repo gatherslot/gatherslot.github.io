@@ -63,6 +63,9 @@ test('six cards of the same size, each with an example', async () => {
   await p.getByRole('button', { name: /^Date finder/ }).click(); await see(p, 'Press a date once if you are available'); await check(p, 'home-dates'); await p.setViewportSize({ width: 1200, height: 900 });
   await p.getByRole('button', { name: /^Cascading bookings/ }).click(); await see(p, 'what is left for the next person'); await check(p, 'home-cascade');
   await p.getByRole('button', { name: 'Judge, Tue 11:00: available', exact: true }).click(); assert.ok(await p.getByRole('button', { name: 'Presenter, Tue 11:00: not available', exact: true }).isDisabled()); await see(p, 'Suits everyone: Mon 09:00 and Thu 14:00.'); await p.getByRole('button', { name: 'Presenter, Mon 09:00: available', exact: true }).click(); await see(p, 'Suits everyone: Thu 14:00.');
+  // The pointer is still on the cell, which shows the colour of its answer and not that of a button.
+  assert.equal(await p.getByRole('button', { name: 'Presenter, Mon 09:00: not available', exact: true }).evaluate(e => e.matches(':hover') && getComputedStyle(e).backgroundColor), 'rgba(0, 0, 0, 0)');
+ 
   // The descriptions take the same number of lines on every card, whatever the screen.
   for (const width of [1200, 1024, 800, 700, 600, 430, 412, 390, 375, 360, 320]) { await p.setViewportSize({ width, height: 800 }); const lines = await p.locator('.kind > span:last-child').evaluateAll(l => l.map(e => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)))); assert.equal(new Set(lines).size, 1, `${width}: ${lines}`); }
 });
@@ -120,6 +123,7 @@ test('cascading bookings with IDs, from the first stage to the schedule', async 
   const other = await page(); await other.goto(`${two}/${code}`); await see(other, 'This ID has already been used'); assert.equal((await other.locator('main').innerText()).includes('Pia'), false);
   const none = await page(); await none.goto(`${two}/20452`); await see(none, 'No time is available to you'); await check(none, 'cascade-none'); await press(none, 'Ask the organiser for another time'); await see(none, 'Request sent to the organiser');
   await org.reload(); await see(org, 'Rae asked for another time');
+  await org.getByText('Availability table', { exact: true }).click(); const cell = org.locator('.avail .pcell button:enabled').first(); await cell.hover(); assert.equal(await cell.evaluate(e => getComputedStyle(e).backgroundColor), 'rgba(0, 0, 0, 0)');
   // The organiser selects the final times. Jo cannot be in two places, and each respondent sees only their own time.
   const final = name => org.getByLabel(`Final time of ${name}`, { exact: true }).and(org.locator('select')); assert.equal(await final('Quin').locator('option').count(), 3); assert.equal(await final('Pia').locator('option').count(), 2);
   await final('Pia').selectOption({ index: 1 }); assert.match(await final('Quin').innerText(), /14:00 to 15:00 \(Jo already needed\)/); await final('Quin').selectOption({ index: 2 }); await see(org, 'Jo: two final times at once'); await final('Quin').selectOption({ index: 1 }); await check(org, 'cascade-schedule'); await org.waitForTimeout(600);
