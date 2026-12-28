@@ -328,7 +328,10 @@ async function editor(mode, id) {
     h('details', h('summary', 'Logo, colour and Zapier'),
       field('Colour', h('input', { type: 'color', name: 'colour', value: poll.colour })),
       field('Logo', h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', onchange: pickLogo })), logoBox,
-      field('Zapier webhook', h('input', { type: 'url', name: 'webhook', value: settings.webhook, placeholder: 'https://hooks.zapier.com/…' }), 'Called whenever new responses arrive')),
+      field('Zapier webhook', h('input', { type: 'url', name: 'webhook', value: settings.webhook, placeholder: 'https://hooks.zapier.com/…', 'aria-describedby': 'about-zapier' }), 'Called whenever new responses arrive'),
+      // Outside the label, so that the name of the field stays short.
+      h('p', { id: 'about-zapier' }, 'Zapier is a separate service that can pass news of responses on to other apps, such as Slack or Google Sheets. It receives the title, the link and the number of new responses, but no names or answers. Webhooks need a paid Zapier plan. ',
+        h('a', { href: 'https://help.zapier.com/hc/en-us/articles/8496288690317', target: '_blank', rel: 'noopener noreferrer' }, 'How to set up a webhook on the Zapier website'))),
     h('div.save', h('button.primary', { type: 'button', onclick: act(save) }, mode === 'edit' ? 'Save changes' : 'Save and get link'), h('a.btn', { href: mode === 'edit' ? `#/m/${id}` : '#/' }, 'Cancel')));
 
   async function save() {

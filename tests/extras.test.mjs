@@ -120,4 +120,9 @@ test('the page about privacy and use says who sees what, and links to a place to
   assert.equal(await p.getByRole('link', { name: 'gatherslot@gmail.com' }).getAttribute('href'), 'mailto:gatherslot@gmail.com');
   assert.equal(await p.getByRole('link', { name: 'GatherSlot page on GitHub' }).getAttribute('href'), 'https://github.com/gatherslot/gatherslot.github.io/issues'); await p.context().close();
 });
+test('the editor explains Zapier and links to its instructions without closing the poll', async () => {
+  await start('Webhook', 'Group poll'); await org.getByText('Logo, colour and Zapier').click();
+  const link = org.getByRole('link', { name: 'How to set up a webhook on the Zapier website' }); await link.waitFor(); await check(org, 'zapier');
+  assert.deepEqual([await link.getAttribute('href'), await link.getAttribute('target')], ['https://help.zapier.com/hc/en-us/articles/8496288690317', '_blank']);
+});
 test('no errors on any page, and all text stands out from its background', () => { assert.deepEqual(errors.filter(e => !/status of 40[03]/.test(e)), []); assert.deepEqual([...poor], []); });
