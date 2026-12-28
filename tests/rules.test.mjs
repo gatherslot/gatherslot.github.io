@@ -13,7 +13,7 @@ const seed = (id, data) => env.withSecurityRulesDisabled(c => setDoc(doc(c.fires
 before(async () => {
   env = await initializeTestEnvironment({ projectId: 'demo-rules', firestore: { host: '127.0.0.1', port: 8080, rules: readFileSync('firestore.rules', 'utf8') } });
   await env.clearFirestore();
-  const google = id => env.authenticatedContext(id, { email: `${id}@example.com`, firebase: { sign_in_provider: 'google.com' } }).firestore();
+  const google = id => env.authenticatedContext(id, { email: `${id}@example.com`, email_verified: true, firebase: { sign_in_provider: 'google.com' } }).firestore();
   const guest = id => env.authenticatedContext(id, { firebase: { sign_in_provider: 'anonymous' } }).firestore();
   [ann, eve, g1, g2, anyone] = [google('ann'), google('eve'), guest('g1'), guest('g2'), env.unauthenticatedContext().firestore()];
 });
@@ -34,7 +34,8 @@ test('organiser saves a poll with its settings; guests and impostors cannot', as
 test('other ways to sign in work once the address is confirmed', async () => {
   const as = (id, provider, verified) => env.authenticatedContext(id, { email: `${id}@example.com`, email_verified: verified, firebase: { sign_in_provider: provider } }).firestore();
   const save = (db, uid, id) => { const b = writeBatch(db); b.set(doc(db, 'polls', id), poll({ ownerUid: uid })); b.set(doc(db, 'polls', id, 'private', 'settings'), settings({ email: `${uid}@example.com` })); return b.commit(); };
-  for (const [i, p] of ['password', 'microsoft.com', 'github.com'].entries()) {
+  // Also for Google, because an account can have another, unconfirmed address and Google only as its second way to sign in.
+  for (const [i, p] of ['password', 'microsoft.com', 'github.com', 'google.com'].entries()) {
     await no(save(as(`u${i}`, p, false), `u${i}`, `${i}`.repeat(22))); await yes(save(as(`u${i}`, p, true), `u${i}`, `${i}`.repeat(22)));
   }
   await no(save(as('u9', 'facebook.com', true), 'u9', '9'.repeat(22)));
@@ -72,6 +73,12 @@ test('respondents take back their own response for as long as they could change 
   await add('g1', { stage: 'a' }); await seed(id, poll({ type: 'cascade', stage: 'b' })); await no(mine(g1)); await seed(id, poll({ type: 'cascade', stage: 'a' })); await no(mine(g2)); await yes(mine(g1));
   const asked = db => deleteDoc(doc(db, 'resets', 'ann')); await no(asked(g1)); await no(getDoc(doc(ann, 'resets', 'ann'))); await yes(asked(ann)); await no(setDoc(doc(ann, 'resets', 'ann'), { times: [] }));
   const tally = db => deleteDoc(doc(db, 'polls', id, 'tally', 'g1')); await seed(id, poll({ type: 'dates', others: 'count' })); await no(tally(g2)); await yes(tally(g1));
+});
+test('invited people stop the emails about one poll with the code of their own link', async () => {
+  const id = 'stop'.padEnd(22, '0'), at = (db, name, poll = id) => doc(db, 'polls', poll, 'private', name), stop = (db, name, x = {}, poll) => setDoc(at(db, name, poll), { at: serverTimestamp(), ...x });
+  await seed(id, poll()); await yes(stop(anyone, 'stop_abc123')); await yes(getDoc(at(anyone, 'stop_abc123'))); await no(stop(anyone, 'stop_abc123', { at: new Date(5) }));
+  for (const [name, x, where] of [['stop_a!b', {}], ['other', {}], ['settings', {}], ['mail', {}], ['stop_abc124', { note: 'x' }], ['stop_abc124', { at: new Date(5) }], ['stop_abc124', {}, 'none'.padEnd(22, '0')]]) await no(stop(anyone, name, x, where));
+  await no(getDocs(collection(anyone, 'polls', id, 'private'))); await no(getDocs(collection(eve, 'polls', id, 'private'))); await yes(getDocs(collection(ann, 'polls', id, 'private'))); await yes(deleteDoc(at(anyone, 'stop_abc123')));
 });
 test('a ranking names one of the five layouts, and answers can carry reasons', async () => {
   const id = 'rank'.padEnd(22, '0'), put = x => setDoc(doc(ann, 'polls', id), poll({ type: 'rank', ...x }));

@@ -220,15 +220,16 @@ async function home() {
 
 // ---------------------------------------------------------------- Profile
 
-const WAYS = { 'google.com': 'Google', 'microsoft.com': 'Microsoft', 'github.com': 'GitHub', password: 'Email address and password' };
+const WAYS = { 'google.com': 'Google', 'microsoft.com': 'Microsoft', 'github.com': 'GitHub', password: 'Email address and password' }, KINDS = { 'google.com': 'google', 'microsoft.com': 'microsoft', 'github.com': 'github', password: 'email' };
 async function profile() {
   if (!db.user()) return needSignIn();
-  const u = db.user(), ways = db.signInWays(), own = ways.every(w => w === 'password'), polls = await db.listPolls(), count = polls.length === 1 ? '1 poll' : `${polls.length} polls`;
+  const u = db.user(), ways = db.signInWays(), own = ways.includes('password'), polls = await db.listPolls(), count = polls.length === 1 ? '1 poll' : `${polls.length} polls`;
   const name = h('input', { value: u.displayName ?? '', maxlength: 100, autocomplete: 'name' });
   const rename = act(async () => { await db.setName(name.value.trim()); toast('Name saved.'); });
   const save = act(async () => { await downloadAll(); toast('Your data was downloaded.'); });
   const actions = (...buttons) => h('div.acts', buttons), cancel = (d, text = 'Cancel') => h('button', { type: 'button', onclick: () => d().shut() }, text);
   /** Firebase allows some changes only shortly after signing in. */
+  if (current !== '#/profile') return; // Another page was opened while the polls were loading.
   const recent = async what => {
     if (await db.signedInJustNow()) return true;
     const d = dialog('Sign in again first', `${what} is possible only shortly after signing in, so that nobody else can do it on a device that was left open. Sign in again, then return to “Profile”.`,
@@ -240,6 +241,25 @@ async function profile() {
     const box = h('input', { type: 'email', autocomplete: 'email', required: true });
     const d = dialog('Change email address', 'A link is sent to the new address. Your account keeps the old address until you open that link. You then sign in with the new address and the same password, and your polls stay as they are.',
       h('form', { onsubmit: e => { e.preventDefault(); act(async () => { await db.changeEmail(box.value.trim()); d.shut(); toast('The link was sent to the new address. Look in junk too.'); })(); } }, field('New email address', box), actions(h('button.primary', 'Send link'), cancel(() => d))));
+  };
+  const addWay = async w => {
+    if (!await recent('Adding a sign-in method')) return;
+    const mail = w === 'password', password = h('input', { type: 'password', autocomplete: 'new-password', required: true, minlength: 10 });
+    // The window of the provider opens straight from this button, because browsers block windows that open later.
+    const add = act(async () => {
+      try { await db.addWay(KINDS[w], password.value); } catch (e) {
+        if (/credential-already|email-already|account-exists/.test(e.code)) return toast(`${mail ? 'This address' : `This ${WAYS[w]} account`} already belongs to another GatherSlot account. Use a different one, or delete that account first.`);
+        throw e;
+      }
+      d.shut(); toast(`You can now also sign in with ${mail ? 'your email address and password' : WAYS[w]}.`); await profile();
+    });
+    const d = dialog(mail ? 'Add an email address and password' : `Add ${WAYS[w]}`, mail ? `You can then also sign in with ${u.email} and this password.` : `Choose the ${WAYS[w]} account that you want to use. It can have another email address. GatherSlot keeps using ${u.email} for your polls and emails.`,
+      h('form', { onsubmit: e => { e.preventDefault(); add(); } }, mail && [h('input', { type: 'email', autocomplete: 'username', value: u.email, hidden: true }), field('Password', password, 'At least 10 characters. A few unrelated words work well.')], actions(h('button.primary', mail ? 'Add password' : `Continue with ${WAYS[w]}`), cancel(() => d))));
+  };
+  const removeWay = async w => {
+    if (!await recent('Removing a sign-in method')) return;
+    const d = dialog(`Remove ${WAYS[w]}`, `You can then no longer sign in this way. Your account and polls stay as they are, and you sign in with ${ways.filter(x => x !== w).map(x => (x === 'password' ? 'your email address and password' : WAYS[x])).join(' or ')}.`,
+      actions(h('button.danger', { type: 'button', onclick: act(async () => { await db.removeWay(w); d.shut(); toast(`${WAYS[w]} was removed.`); await profile(); }) }, 'Remove'), cancel(() => d)));
   };
   // Three separate steps. The button of the last one is not in the place of the one before, so a double click cannot reach it.
   const erase = async () => {
@@ -269,7 +289,10 @@ async function profile() {
   };
   show('Profile', h('div.profile', h('h1', 'Profile'),
     h('form', { onsubmit: e => { e.preventDefault(); rename(); } }, field('Name', name, 'Filled in as the organiser of new polls. Existing polls keep the name that they have.'), h('button.primary', 'Save name')),
-    h('dl', h('dt', 'Email address'), h('dd', u.email, own && h('button.link', { type: 'button', onclick: act(move) }, 'Change'), !own && h('small', `From your ${ways.filter(w => w !== 'password').map(w => WAYS[w] ?? w).join(' and ')} account, so it cannot be changed here.`)), h('dt', 'Sign-in method'), h('dd', ways.map(w => WAYS[w] ?? w).join(', ')), h('dt', 'Polls'), h('dd', h('a', { href: '#/' }, count))),
+    h('dl', h('dt', 'Email address'), h('dd', u.email, own && h('button.link', { type: 'button', onclick: act(move) }, 'Change'), !own && h('small', 'To use another address, first add an email address and password as a sign-in method.')), h('dt', 'Polls'), h('dd', h('a', { href: '#/' }, count))),
+    h('h2', 'Sign-in methods'), h('p', 'Every method opens the same account and polls. With a second method, you can still sign in if you lose access to the first.'),
+    h('ul.ways', Object.keys(WAYS).filter(w => ways.includes(w) || SIGN_IN[KINDS[w]]).map(w => h('li', h('img', { src: `logos/${KINDS[w]}.svg`, alt: '', width: 20, height: 20 }), h('span', WAYS[w], h('small', ways.includes(w) ? 'In use' : 'Not added')),
+      ways.includes(w) ? ways.length > 1 && h('button', { type: 'button', 'aria-label': `Remove ${WAYS[w]}`, onclick: act(() => removeWay(w)) }, 'Remove') : h('button', { type: 'button', 'aria-label': `Add ${WAYS[w]}`, onclick: act(() => addWay(w)) }, 'Add')))),
     ways.includes('password') && [h('h2', 'Password'), h('p', 'A link to choose a new password is sent to your email address.'), h('button', { type: 'button', onclick: act(async () => { await db.resetPassword(u.email); toast('The link arrives within a minute or two. Look in junk too.'); }) }, 'Change password')],
     h('h2', 'Your data'), h('p', 'One zip file with the Excel files of all your polls, and a text file with your details, settings and invited people.'), h('button', { type: 'button', onclick: save }, 'Download my data'),
     h('h2', 'Delete account'), h('p', 'This deletes your account and all your polls, with their responses. GatherSlot keeps no information from your account after deletion, and nothing can be recovered. You confirm the deletion in three steps.'), h('button.danger', { type: 'button', onclick: act(erase) }, 'Delete account')));
@@ -538,7 +561,7 @@ async function manageCascade(poll, responses) {
 
 async function manage(id, seen = null) {
   if (!db.user()) return needSignIn();
-  let [poll, settings, responses, sent] = await Promise.all([db.getOwnPoll(id), db.getSettings(id), db.getResponses(id), db.getMailLog(id)]);
+  let [poll, settings, responses, sent, stopped] = await Promise.all([db.getOwnPoll(id), db.getSettings(id), db.getResponses(id), db.getMailLog(id), db.getStopped(id)]);
   if (!poll || poll.ownerUid !== db.user().uid) return missing();
   // Proposed times count like the others, and free places go to the people waiting before anything is shown.
   const stored = poll, proposals = poll.type === 'poll' && poll.proposals ? S.withProposals(poll, await db.getProposals(id, true)).slots.filter(s => s.by) : [];
@@ -565,7 +588,7 @@ async function manage(id, seen = null) {
   const patch = (changes, text) => act(async () => { await db.patchPoll(id, changes); toast(text); await redo(); });
   const file = fileName(poll);
   const answered = new Set(responses.map(r => r.invite).filter(Boolean));
-  const silent = settings.invitees.filter(i => !answered.has(i.token));
+  const silent = settings.invitees.filter(i => !answered.has(i.token)), reachable = l => l.some(i => !stopped.has(i.token));
 
   const place = (s, rid) => S.queueOf(s.id, claims, waiting).findIndex(w => w.rid === rid) + 1, t0 = s => s.places - claims.filter(c => c.slot === s.id).length;
   const table = h('div.scroll', h('table.grid', h('thead', h('tr', h('th', 'Name'), slots.map(s => {
@@ -654,14 +677,15 @@ async function manage(id, seen = null) {
       h('p.quiet', isDates ? 'The chosen dates appear on the shared page, where people can add them to their calendar. The poll stays open or closed as it is.' : 'Ordered from best to worst. A chosen time appears on the shared page, where people can add it to their calendar. The poll stays open or closed as it is.'),
       isDates ? h('div.two', h('label.field', h('span', 'First date'), h('span.inbox', firstDay)), h('label.field', h('span', 'Last date'), h('span.inbox', lastDay))) : h('ul.choose', (isRank ? scores : best).map(({ slot, y, m, n, points, firsts, no }) => h('li', h('label.check', h('input', { type: 'checkbox', checked: chosen.has(slot.id), onchange: e => (e.target.checked ? chosen.add(slot.id) : chosen.delete(slot.id)) }), h('span', S.fmtSlot(slot, tz))), h('small', isRank ? `${points} points, ${firsts} first, ${no} can’t attend` : `${y} yes, ${m} if need be, ${n} no`)))),
       h('div.acts', h('button.primary', { onclick: e => saveChoice([...chosen])(e) }, 'Save choice'), isDates && poll.finalIds.length > 0 && h('button', { onclick: saveChoice(null) }, 'Remove choice'),
-        poll.finalIds.length > 0 && settings.invitees.length > 0 && h('button', { onclick: mail('final', 'The chosen time will be emailed within a minute or two.') }, 'Email the choice to invited people'),
+        poll.finalIds.length > 0 && reachable(settings.invitees) && h('button', { onclick: mail('final', 'The chosen time will be emailed within a minute or two.') }, 'Email the choice to invited people'),
         poll.finalIds.length > 0 && addToCalendar(poll, chosenEvents, url, { guests: settings.invitees.map(i => i.email) }))),
     booked.length > 0 && calendarList(poll, booked, url, { file }),
     settings.invitees.length > 0 && [h('div.head', h('h2', `Invited: ${settings.invitees.length - silent.length} of ${settings.invitees.length} answered`), h('div.acts',
-      settings.invitees.some(i => !sent[i.token]) && h('button', { onclick: mail('invite', 'Invitations will go out within a minute or two.') }, 'Send invitations'),
-      h('button', { disabled: !silent.length, onclick: mail('reminder', 'Reminders will go out within a minute or two.') }, 'Remind those waiting'))),
-      settings.invitees.some(i => !sent[i.token]) && h('p.quiet', 'Invitations go out by themselves after saving. Use the button only if an address still says “Not sent yet” after a few minutes.'),
-      h('ul.slots', settings.invitees.map(i => h('li', h('span', i.email), h('small', answered.has(i.token) ? 'Answered' : sent[i.token] ? `Invited ${S.fmtMoment(sent[i.token], tz)}` : 'Not sent yet'), h('button.link', { onclick: copy(linkFor(id, i.token), 'Personal link copied.') }, 'Copy personal link'))))],
+      reachable(settings.invitees.filter(i => !sent[i.token])) && h('button', { onclick: mail('invite', 'Invitations will go out within a minute or two.') }, 'Send invitations'),
+      h('button', { disabled: !reachable(silent), onclick: mail('reminder', 'Reminders will go out within a minute or two.') }, 'Remind those waiting'))),
+      settings.invitees.some(i => stopped.has(i.token)) && h('p.quiet', 'People who stopped the emails about this poll receive no more reminders or messages from GatherSlot. They can still respond.'),
+      reachable(settings.invitees.filter(i => !sent[i.token])) && h('p.quiet', 'Invitations go out by themselves after saving. Use the button only if an address still says “Not sent yet” after a few minutes.'),
+      h('ul.slots', settings.invitees.map(i => h('li', h('span', i.email), h('small', answered.has(i.token) ? 'Answered' : sent[i.token] ? `Invited ${S.fmtMoment(sent[i.token], tz)}` : 'Not sent yet', stopped.has(i.token) && '. Stopped emails'), h('button.link', { onclick: copy(linkFor(id, i.token), 'Personal link copied.') }, 'Copy personal link'))))],
     h('p.quiet.expiry', `This poll is deleted automatically ${RETENTION_DAYS} days after its last date.`));
   if (Object.keys(poll.caps ?? {}).length) live(); else stopLive();
 }
@@ -843,6 +867,15 @@ function confirmPage() {
     h('div.acts', h('button.primary', { onclick: act(async () => { if (await db.checkConfirmed()) route(); else toast('Not confirmed yet. Open the link in the email first.'); }) }, 'I have opened the link'),
       h('button', { onclick: act(async () => { await db.sendConfirmation(true); toast('Sent again, this time by Google Firebase. It looks plainer.'); }) }, 'Send it again'), out));
 }
+/** Opened from the link at the end of an email. A click is needed, because mail filters open links by themselves. */
+async function stopPage(id, token = '') {
+  const poll = /^[A-Za-z0-9]{2,40}$/.test(token) ? await db.getPoll(id) : null;
+  if (!poll) return show('Stop emails', h('h1', 'No more emails'), h('p', 'This poll no longer exists, or part of the link is missing. No emails are sent about a deleted poll.'));
+  const stopped = await db.hasStopped(id, token), set = on => act(async () => { await db.stopEmails(id, token, on); await stopPage(id, token); });
+  show('Stop emails', h('h1', stopped ? 'Emails stopped' : 'Stop emails about this poll'), h('p', h('b', poll.title), poll.organiser && `, organised by ${poll.organiser}`),
+    h('p', stopped ? 'You receive no more invitations, reminders or other emails from GatherSlot about this poll. You can still respond.' : 'You then receive no more reminders or other emails from GatherSlot about this poll. The organiser can see that you stopped them. Other polls are not affected.'),
+    h('div.acts', stopped ? h('button', { onclick: set(false) }, 'Receive emails again') : h('button.primary', { onclick: set(true) }, 'Stop emails'), h('a.btn', { href: `#/p/${id}/${token}` }, 'Open the poll')));
+}
 // What each group can see, as [information, respondents, organiser, site owner].
 const SEEN = [
   ['Title, times, description, logo and name of the organiser', 'Yes', 'Yes', 'Technical access'], ['Names, answers and comments of respondents', 'If allowed', 'Yes', 'Technical access'], ['Proposed alternatives, with name and comment', 'Yes', 'Yes', 'Technical access'],
@@ -870,13 +903,13 @@ const privacy = () => show('Privacy and use', h('div.prose', h('h1', 'Privacy an
   h('p', 'Information is not sold, used for advertising or passed on for any other purpose.'),
   h('h2', 'Respondents'),
   h('p', 'No account is needed. The site stores your name, answers, optional comment and any reasons you add. The organiser can always see them. Other respondents can see them, or only the number of people for each date, if the organiser allows it. The page says so before you submit.'),
-  items('If you open a personal invitation, the organiser can see that you have responded to it.', 'If a poll has a waiting list, others see how many people are waiting, without names.', 'If you propose another time in a group poll, everyone with the link sees it with your name and comment. You can remove it for as long as the poll is open.',
+  items('If you open a personal invitation, the organiser can see that you have responded to it.', 'Every email to an invited person has a link that stops further emails about that poll. The organiser can see that you used it.', 'If a poll has a waiting list, others see how many people are waiting, without names.', 'If you propose another time in a group poll, everyone with the link sees it with your name and comment. You can remove it for as long as the poll is open.',
     'In cascading bookings, your available times decide which times are offered to people who need you to be present. The organiser can let them see your name and available times.', 'An ID opens only the times offered to you. Keep it to yourself. A response can be opened only in the browser that sent it, and not by someone else with the same ID. If the organiser chose the ID, such as a student number, the page shows no name, because the ID can be easier to guess.'),
   h('p', 'You can change or delete your response yourself for as long as the poll is open. Afterwards, or in another browser, ask the organiser.'),
   h('h2', 'Organisers'),
-  h('p', 'The site stores an account identifier, your email address, your name if Google, Microsoft or GitHub shares it, the times of recent requests for a new password, and the polls you set up, including any invited addresses, IDs and allocations. With Google, Microsoft or GitHub, your password never reaches this site. If you use a password of your own, Google Firebase keeps it in scrambled form.'),
+  h('p', 'The site stores an account identifier, your email address, your name if Google, Microsoft or GitHub shares it, your sign-in methods with the email address of each, the times of recent requests for a new password, and the polls you set up, including any invited addresses, IDs and allocations. With Google, Microsoft or GitHub, your password never reaches this site. If you use a password of your own, Google Firebase keeps it in scrambled form.'),
   items('Respondents do not see your list of invited people. Invited people see your email address in the invitation.', 'A spreadsheet that you upload is read in your browser. Only the names, IDs and categories in the table are stored.', 'A logo that you add is stored with the poll as a smaller copy, and the original file stays on your device. Everyone who opens the link sees the logo. Use only a logo that you are allowed to use. It is deleted when you remove it and save, or when the poll is deleted.', 'An allocation is visible only to you until you confirm it. Each respondent then sees only their own time.', 'If you connect Zapier to a poll, Zapier receives its title, its link and the number of new responses.'),
-  h('p', 'Under “Profile”, you can change your name, download the results of all your polls and your details in one zip file, and delete the account. If you sign in with a password, you can also change your email address and password there. You decide what a poll asks and who receives it. Enter the details of other people only if you have a good reason to and they would expect it, and delete a poll once it is no longer needed.'),
+  h('p', 'Under “Profile”, you can change your name, add or remove sign-in methods, download the results of all your polls and your details in one zip file, and delete the account. If you sign in with a password, you can also change your email address and password there. You decide what a poll asks and who receives it. Enter the details of other people only if you have a good reason to and they would expect it, and delete a poll once it is no longer needed.'),
   h('h2', 'Who may use the site'),
   h('p', 'Anyone may use GatherSlot to find a time, for example with friends, a club, a class or colleagues. It is not intended for children under 16 without the involvement of a parent, guardian or school.'),
   h('p', 'Please do not use it for:'),
@@ -947,8 +980,8 @@ async function route() {
     if (page !== 'p') { await db.authReady(); chrome(); }
     if (action && page) endAction();
     if (action) await actionPage();
-    else if (page !== 'p' && page !== 'privacy' && db.user() && !db.confirmed() && !await db.checkConfirmed()) confirmPage();
-    else await ({ '': home, signin: signInPage, profile, new: () => editor('new'), edit: () => editor('edit', id), copy: () => editor('copy', id), m: () => manage(id), p: () => respond(id, token, code), privacy }[page] ?? missing)();
+    else if (!['p', 'privacy', 'stop'].includes(page) && db.user() && !db.confirmed() && !await db.checkConfirmed()) confirmPage();
+    else await ({ '': home, signin: signInPage, profile, new: () => editor('new'), edit: () => editor('edit', id), copy: () => editor('copy', id), m: () => manage(id), p: () => respond(id, token, code), stop: () => stopPage(id, token), privacy }[page] ?? missing)();
   } catch (e) { console.error(e); show('Problem', h('h1', 'Page could not be loaded'), h('p', explain(e)), h('button', { onclick: route }, 'Try again')); }
   scrollTo(0, 0);
 }

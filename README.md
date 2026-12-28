@@ -140,7 +140,9 @@ The page “Privacy and use” on the site explains this to users in plain langu
 - Whoever manages the Firebase project can technically open everything that is stored, except passwords. Emails that the script sends can remain in the Google account that runs it.
 - Poll links hold a 22-character random id. The database refuses to list polls to anyone but their organiser.
 - Answers are hidden from other respondents unless the organiser shows them. This is enforced in `firestore.rules`, not only in the page.
-- Organisers without a Google account must confirm their email address before they can save a poll or have emails sent. `firestore.rules` enforces this.
+- Organisers must have a confirmed email address before they can save a poll or have emails sent. Google confirms it itself. `firestore.rules` enforces this.
+- Organisers can add a second way to sign in under **My account > Profile**. All ways open the same account.
+- Every email to an invited person has a link that stops further emails about that poll. The mail script skips anyone who used it.
 - In a date finder that shows numbers, the names and comments of others are not sent to the page. Numbers come from separate documents without names.
 - In cascading bookings, an ID opens one document whose name is a hash of the ID. Only the organiser can list these documents or read the table of names and IDs. Automatic IDs have eight random characters. An organiser's own IDs, such as student numbers, can be guessed, so the page then shows no name.
 - A response made with an ID can be opened only in the browser that sent it. The organiser can clear it.

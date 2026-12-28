@@ -82,6 +82,14 @@ test('waiting list: the organiser chooses', async () => {
   await press(org, 'Remove Ann'); await org.getByRole('button', { name: /^Give Cleo/ }).waitFor(); await check(org, 'wait-choose'); await press(org, /^Give Cleo/); await see(org, 'Cleo has the space now.');
   await c.reload(); await see(c, 'A space opened for you'); await b.reload(); await see(b, '1st in line');
 });
+test('an invited person stops the emails about a poll, and the organiser sees it', async () => {
+  await start('Choir trip', /^Group poll/); await times([['09', '18:00', '19:00']]); await org.getByLabel('Email address 1', { exact: true }).fill('guest@example.com'); const url = await save(), id = url.split('#/p/')[1], p = await page(); await org.reload(); await see(org, 'guest@example.com');
+  await org.context().grantPermissions(['clipboard-read', 'clipboard-write']); await press(org, 'Copy personal link'); const token = (await org.evaluate(() => navigator.clipboard.readText())).split('/').at(-1);
+  await p.goto(`${base}?emulator=${who}#/stop/${id}/${token}`); await see(p, 'Choir trip'); await check(p, 'stop'); await press(p, 'Stop emails'); await p.getByRole('heading', { name: 'Emails stopped' }).waitFor(); await check(p, 'stopped');
+  await org.reload(); await see(org, 'Stopped emails'); assert.equal(await org.getByRole('button', { name: 'Remind those waiting' }).isDisabled(), true); await check(org, 'stop-manage');
+  await press(p, 'Receive emails again'); await p.getByRole('button', { name: 'Stop emails' }).waitFor(); await org.reload(); await see(org, 'guest@example.com'); assert.equal(await org.getByText('Stopped emails').count(), 0);
+  await p.goto(`${base}?emulator=${who}#/stop/${id}/!`); await see(p, 'part of the link is missing'); await p.context().close();
+});
 const takeBack = async p => { await press(p, 'Delete my response'); await press(p, 'Delete response'); await see(p, 'Your response was deleted.'); };
 test('respondents delete their own response, and a space goes to the next person waiting', async () => {
   const url = await signup('Rehearsal', 'first'), a = await page(), b = await page();
@@ -165,7 +173,16 @@ test('the settings menu and the profile: a name for new polls, and deleting the 
   const p = await page(), settings = p.getByRole('button', { name: 'My account', exact: true }), other = `${who}z`; await p.goto(`${base}?emulator=${other}#/signin`); await p.getByRole('button', { name: /Sign in with Google/ }).click(); await settings.click(); await check(p, 'menu');
   await p.setViewportSize({ width: 320, height: 700 }); assert.ok(await p.evaluate(() => document.querySelector('.menu').getBoundingClientRect().right <= document.querySelector('header').getBoundingClientRect().right + .5)); await p.setViewportSize({ width: 390, height: 800 });
   await p.keyboard.press('Escape'); assert.equal(await p.getByRole('link', { name: 'Profile' }).isVisible(), false); await settings.click(); await p.getByRole('link', { name: 'Profile' }).click();
-  await p.getByLabel('Name').fill('Robin Vale'); await press(p, 'Save name'); await see(p, 'Name saved'); await see(p, `${other}@example.com`); await see(p, 'Google'); assert.equal(await p.getByRole('button', { name: 'Change password' }).count(), 0); await check(p, 'profile');
+  await p.getByLabel('Name').fill('Robin Vale'); await press(p, 'Save name'); await see(p, 'Name saved'); await see(p, `${other}@example.com`); await see(p, 'Google'); assert.equal(await p.getByRole('button', { name: 'Change password' }).count(), 0);
+  // A second and a third way to sign in open the same account, and all but the last can go.
+  assert.equal(await p.getByRole('button', { name: 'Remove Google' }).count(), 0); await press(p, 'Add Microsoft'); await check(p, 'add-way'); await press(p, 'Continue with Microsoft'); await see(p, 'You can now also sign in with Microsoft.');
+  await press(p, 'Add Email address and password'); await p.locator('dialog input[type=password]').fill('some plain words'); await press(p, 'Add password'); await see(p, 'your email address and password.'); await p.getByRole('button', { name: 'Change password' }).waitFor(); await check(p, 'profile');
+  const again = async way => { await settings.click(); await press(p, 'Sign out'); await p.getByRole('link', { name: 'Sign in to set up a poll' }).waitFor(); await p.goto(`${base}?emulator=${other}#/signin`); await way(); await settings.click(); await p.getByRole('link', { name: 'Profile' }).click(); await p.getByLabel('Name').waitFor(); assert.equal(await p.getByLabel('Name').inputValue(), 'Robin Vale'); };
+  await again(() => press(p, 'Sign in with Microsoft')); await press(p, 'Remove Google'); await press(p, 'Remove', { exact: true }); await see(p, 'Google was removed.');
+  await again(async () => { await press(p, 'Sign in with email'); await p.getByLabel('Email address').fill(`${other}@example.com`); await p.getByLabel('Password').fill('some plain words'); await press(p, 'Sign in', { exact: true }); });
+  // An account of a provider that already belongs to someone else is refused with the reason.
+  const q = await page(); await q.goto(`${base}?emulator=${who}y#/signin`); await press(q, 'Sign in with GitHub'); await see(q, 'Confirm your email address'); await q.context().close();
+  await p.goto(`${base}?emulator=${who}y#/profile`); await press(p, 'Add GitHub'); await press(p, 'Continue with GitHub'); await see(p, 'This GitHub account already belongs to another GatherSlot account.'); await press(p, 'Cancel'); await p.goto(`${base}?emulator=${other}#/profile`); await press(p, 'Add Google'); await press(p, 'Continue with Google'); await see(p, 'You can now also sign in with Google.');
   await p.goto(`${base}?emulator=${other}#/new`); await p.getByLabel('Title').fill('Goes away'); assert.equal(await p.getByLabel('Organiser name').inputValue(), 'Robin Vale');
   await p.getByLabel('Date', { exact: true }).fill('2027-07-09'); await press(p, 'Add time'); await press(p, 'Save and get link'); const url = await p.getByLabel('Link to share').inputValue();
   // Someone who signed in long ago has to do so again. The answer of the server is changed to look ten minutes later.

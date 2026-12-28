@@ -41,7 +41,7 @@ export function explain(e) {
   if (c.includes('popup-closed') || c.includes('cancelled-popup')) return 'Sign-in was cancelled.';
   if (c.includes('unauthorized-domain')) return 'This web address is not on the Firebase list of authorised domains.';
   if (c.includes('operation-not-allowed') || c.includes('admin-restricted')) return 'This sign-in method is not switched on in Firebase.';
-  if (c.includes('account-exists') || c.includes('credential-already')) return 'This address already has an account with another way to sign in. Use that one.';
+  if (c.includes('account-exists') || c.includes('credential-already')) return 'This address already has an account with another way to sign in. Sign in that way, and add this one under “Profile” if you want both.';
   if (c.includes('email-already-in-use')) return 'This address already has an account. Sign in, or use “Forgot password”.';
   if (/invalid-credential|wrong-password|user-not-found|invalid-login/.test(c)) return 'That email address and password do not match an account.';
   if (c.includes('weak-password') || c.includes('password-does-not-meet')) return 'That password is too easy to guess. Use at least 10 characters.';

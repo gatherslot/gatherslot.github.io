@@ -118,7 +118,7 @@ function tellOrganiser(pollId, poll, settings, items) {
   if (n > 50) names.push('- and ' + (n - 50) + ' more');
   send(settings.email, (n === 1 ? 'New response: ' : n + ' new responses: ') + line(poll.title), {
     text: 'New or changed ' + (n === 1 ? 'response' : 'responses') + ' to "' + line(poll.title) + '":', list: names,
-    button: 'See the results', link: site(poll) + '#/m/' + pollId, why: OWN,
+    button: 'See the results', link: site(poll) + '#/m/' + pollId, why: OWN, stop: { text: 'Change the notifications', link: site(poll) + '#/edit/' + pollId },
   });
   return true;
 }
@@ -129,7 +129,10 @@ function mailInvitees(pollId, poll, settings, kind, since) {
   var sent = (log && log.data.sent) || {}, extra = (log && log.data[kind]) || {};
   var answered = {};
   if (kind === 'reminder') list('polls/' + pollId + '/responses').forEach(function (r) { if (r.data.invite) answered[r.data.invite] = true; });
+  var stopped = {};
+  list('polls/' + pollId + '/private').forEach(function (d) { var m = d.path.match(/\/stop_(\w+)$/); if (m) stopped[m[1]] = true; });
   var to = settings.invitees.filter(function (i) {
+    if (stopped[i.token]) return false;
     if (kind === 'invite') return !sent[i.token];
     // People already emailed for this request are skipped when a large list continues the next day.
     return !answered[i.token] && !(extra[i.token] >= since);
@@ -148,6 +151,7 @@ function mailInvitees(pollId, poll, settings, kind, since) {
     }[kind];
     text.link = link;
     text.why = from + ' entered your address on GatherSlot for this poll. Replies to this email go to them. If you were not expecting it, you can ignore it.';
+    text.stop = { text: 'Stop emails about this poll', link: site(poll) + '#/stop/' + pollId + '/' + to[k].token };
     try { send(to[k].email, text.subject, text, settings.email); } catch (e) { console.error('Address skipped: ' + e); }
     if (kind === 'invite') sent[to[k].token] = Date.now(); else extra[to[k].token] = Date.now();
     var record = { sent: sent }; if (kind !== 'invite') record[kind] = extra;
@@ -170,7 +174,7 @@ function sendDeadlineNotices() {
     if (settings && settings.data.notify) {
       if (MailApp.getRemainingDailyQuota() < 1) return;
       send(settings.data.email, 'Poll closed: ' + line(p.data.title), {
-        text: '"' + line(p.data.title) + '" has reached its closing date and no longer takes answers.', button: 'See the results', link: site(p.data) + '#/m/' + id, why: OWN,
+        text: '"' + line(p.data.title) + '" has reached its closing date and no longer takes answers.', button: 'See the results', link: site(p.data) + '#/m/' + id, why: OWN, stop: { text: 'Change the notifications', link: site(p.data) + '#/edit/' + id },
       });
     }
     write(p.path, { deadlineMailAt: 0 });
@@ -261,11 +265,11 @@ var OWN = 'You get this email because notifications are switched on for this pol
 // "GatherSlot" in the site's typeface. Mail programs do not load web fonts, so it travels with the email as a small picture.
 var LOGO = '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';
 
-/** mail: { text, list, more, button, link, why }. Everyone gets a designed version and a plain one with the same words. */
+/** mail: { text, list, more, button, link, why, stop }. `stop` is a small link at the end, as { text, link }. Everyone gets a designed version and a plain one with the same words. */
 function send(to, subject, mail, replyTo) {
   var options = { name: 'GatherSlot', htmlBody: html(mail), inlineImages: { logo: Utilities.newBlob(Utilities.base64Decode(LOGO), 'image/png', 'GatherSlot.png') } };
   if (replyTo) options.replyTo = replyTo;
-  var plain = [mail.text, (mail.list || []).join('\n'), mail.more, mail.button + ': ' + mail.link, '--\nGatherSlot\n' + mail.why];
+  var plain = [mail.text, (mail.list || []).join('\n'), mail.more, mail.button + ': ' + mail.link, '--\nGatherSlot\n' + mail.why, mail.stop && mail.stop.text + ': ' + mail.stop.link];
   MailApp.sendEmail(to, subject.slice(0, 200), plain.filter(Boolean).join('\n\n'), options);
   count('sent', 1);
 }
@@ -287,7 +291,7 @@ function html(mail) {
     '<a href="' + esc(mail.link) + '" style="' + FONT + 'color:#ffffff;font-weight:bold;text-decoration:none">' + esc(mail.button) + '</a></td></tr></table></td></tr>' +
     row('The button opens ' + esc(mail.link.split('/')[2]) + '.', 36, SMALL) +
     '<tr><td style="border-top:1px solid #c9ced6;padding:28px 0 16px"><img src="cid:logo" width="142" height="32" alt="GatherSlot" border="0" style="display:block"></td></tr>' +
-    row(esc(mail.why), 12, SMALL) + '</table></div>';
+    row(esc(mail.why), 12, SMALL) + row(mail.stop && '<a href="' + esc(mail.stop.link) + '" style="' + SMALL + 'text-decoration:underline">' + esc(mail.stop.text) + '</a>', 12, SMALL) + '</table></div>';
 }
 function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 /** One line of plain text with web addresses taken out, so a title cannot carry a link to another site. */
