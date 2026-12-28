@@ -166,8 +166,8 @@ function landing() {
     tabs.forEach(t => t.setAttribute('aria-pressed', String(t.dataset.type === k)));
     const [, rest, answers] = examples[k], poll = { type: k, ...rest };
     const fill = (...parts) => box.replaceChildren(h('p.uses', h('b', 'Suitable for '), `${USES[k]}.`), ...parts.filter(Boolean));
-    if (k === 'dates') return fill(h('div.palette', swatches), ...dateExample());
-    if (k === 'cascade') return fill(h('div.palette', swatches), cascadeExample());
+    if (k === 'dates') return fill(...dateExample(swatches));
+    if (k === 'cascade') return fill(cascadeExample());
     if (k === 'rank') ranking = rankBoard(poll, given.answers, given.reasons, { tz, colours: swatches });
     // On the home page these are two remarks and not steps to follow.
     ranking?.el.querySelector('.how').replaceWith(h('div.how', LAYOUTS[rest.rankBy].how.map(t => h('p', t))));

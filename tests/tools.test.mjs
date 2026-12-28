@@ -61,6 +61,12 @@ after(async () => { await browser?.close(); server?.close(); });
 test('six cards of the same size, each with an example', async () => {
   const p = await page(); await p.goto(base); await p.locator('.kind').first().waitFor();
   for (const w of [1200, 390]) { await p.setViewportSize({ width: w, height: 800 }); const sizes = await p.locator('.kind').evaluateAll(l => l.map(e => { const b = e.getBoundingClientRect(); return `${Math.round(b.width)}x${Math.round(b.height)}`; })); assert.equal(sizes.length, 6); assert.equal(new Set(sizes).size, 1, sizes.join()); }
+  // The button for the colours is directly above the part to press, below every line of explanation.
+  for (const w of [1200, 390]) for (const [kind, part] of [['Group poll', '.slot'], ['Date finder', '.monhead'], ['Preference ranking', '.rank-area'], ['Cascading bookings', '.fl-head']]) {
+    await p.setViewportSize({ width: w, height: 900 }); await p.getByRole('button', { name: new RegExp(`^${kind}`) }).click(); await p.locator('.uses ~ * .sets').waitFor();
+    const [above, below] = await p.evaluate(part => { const b = document.querySelector('.sets').getBoundingClientRect(), first = document.querySelector(`.uses ~ * ${part}`).getBoundingClientRect(); return [first.top - b.bottom, [...document.querySelectorAll('.uses, .uses ~ .lead, .uses ~ * .lead, .uses ~ * .how, .uses ~ * .quiet')].filter(e => e.checkVisibility() && e.getBoundingClientRect().bottom > b.bottom + 12 && e.getBoundingClientRect().top < first.top).map(e => e.textContent)]; }, part);
+    assert.ok(above >= 0 && above < 90, `${kind} ${w}: ${above}`); assert.deepEqual(below, [], kind); if (shots) await p.screenshot({ path: `${shots}/sets-${kind.slice(0, 5)}-${w}.png` });
+  }
   await p.setViewportSize({ width: 1200, height: 900 });
   await p.getByRole('button', { name: /^Date finder/ }).click(); await see(p, 'Press a date once for available'); await check(p, 'home-dates'); await p.setViewportSize({ width: 1200, height: 900 });
   await p.getByRole('button', { name: /^Cascading bookings/ }).click(); await see(p, 'The underlined person is selecting now'); await check(p, 'home-cascade');

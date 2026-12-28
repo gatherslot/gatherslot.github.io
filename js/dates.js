@@ -77,9 +77,9 @@ export function dateRange(slots, changed) {
 }
 
 /** The example on the home page. */
-export function dateExample() {
+export function dateExample(colours) {
   const now = new Date(), first = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1), slots = daySlots(first, Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 3, 0)), fri = (12 - new Date(first).getUTCDay()) % 7;
   const mark = (y, n = [], m = []) => Object.fromEntries([...m.map(i => [slots[fri + i].id, 'm']), ...y.map(i => [slots[fri + i].id, 'y']), ...n.map(i => [slots[fri + i].id, 'n'])]);
   const others = [mark([0, 1, 2, 7, 8, 9]), mark([0, 1, 7, 8, 9]), mark([7, 8, 9, 14], [], [15]), mark([8, 9, 14, 15, 16]), mark([1, 2, 8, 9])].map(answers => ({ answers }));
-  return [h('p.lead', 'Press a date once for available, twice for maybe and three times for not available.'), dateCalendar({ slots }, mark([7, 8, 9], [0], [1]), { others }).el];
+  return [h('p.lead', 'Press a date once for available, twice for maybe and three times for not available.'), dateCalendar({ slots }, mark([7, 8, 9], [0], [1]), { others, colours }).el];
 }

@@ -321,7 +321,7 @@ export function cascadeExample() {
         // The last person starts without answers, and can also clear one.
         onclick: () => { a[p][i] = v === 'n' && p === 2 ? '' : NEXT[v] ?? 'y'; now = p; draw(`${p}-${i}`); } }, h('span', v ? icon(v) : 'Select'));
     };
-    el.replaceChildren(h('p.lead', 'Press a block to change it. The underlined person is selecting now. A maybe passes the time on, and diagonal lines mean that it can no longer be booked.'),
+    el.replaceChildren(h('p.lead', 'Press a block to change it. The underlined person is selecting now. A maybe passes the time on, and diagonal lines mean that it can no longer be booked.'), h('div.palette', swatches),
       h('div.fl-row.fl-head', h('b', 'Time'), who.map((x, p) => h(p === now ? 'b.now' : 'b', h('span', x)))), ...T.map((t, i) => h('div.fl-row', { role: 'group', 'aria-label': t }, h('b', t), who.map((_, p) => block(p, i)))),
       h('div', { role: 'status' }, h('p', h('b', 'Suits everyone: '), all.length ? `${and(all)}.` : 'no time yet.'), some.length > 0 && h('p', h('b', 'Possible, with a maybe: '), `${and(some)}.`)));
     if (focus) el.querySelector(`[data-k="${focus}"]`)?.focus({ preventScroll: true });
