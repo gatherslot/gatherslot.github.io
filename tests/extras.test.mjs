@@ -82,6 +82,16 @@ test('waiting list: the organiser chooses', async () => {
   await press(org, 'Remove Ann'); await org.getByRole('button', { name: /^Give Cleo/ }).waitFor(); await check(org, 'wait-choose'); await press(org, /^Give Cleo/); await see(org, 'Cleo has the space now.');
   await c.reload(); await see(c, 'A space opened for you'); await b.reload(); await see(b, '1st in line');
 });
+const takeBack = async p => { await press(p, 'Delete my response'); await press(p, 'Delete response'); await see(p, 'Your response was deleted.'); };
+test('respondents delete their own response, and a space goes to the next person waiting', async () => {
+  const url = await signup('Rehearsal', 'first'), a = await page(), b = await page();
+  await a.goto(url); assert.equal(await a.getByRole('button', { name: 'Delete my response' }).count(), 0); await a.locator('.slot').first().locator('button').click(); await answer(a, 'Ann'); await see(a, 'Add to calendar');
+  await b.goto(url); await b.getByRole('button', { name: /Join the waiting list/ }).click(); await answer(b, 'Ben'); await see(b, 'You are on the waiting list');
+  await a.goto(url); await a.reload(); await press(a, 'Delete my response'); await check(a, 'withdraw'); await press(a, 'Keep my response'); await takeBack(a); await a.getByLabel('Your name').waitFor(); assert.equal(await a.getByLabel('Your name').inputValue(), '');
+  await b.reload(); await see(b, 'A space opened for you'); await org.reload(); await org.getByText('Ben').first().waitFor(); assert.equal(await org.getByText('Ann', { exact: true }).count(), 0);
+  await start('Trip', /^Date finder/); await org.getByLabel('First date').fill('2027-07-01'); await org.getByLabel('Last date').fill('2027-07-31'); await org.getByLabel('What respondents see of others').selectOption('count'); const dates = await save(); await a.goto(dates); await a.getByRole('button', { name: /^\w+ 9 July:/ }).click(); await a.getByLabel('Your name').fill('Ann'); await press(a, 'Submit response'); await see(a, 'Response submitted'); await takeBack(a); assert.equal(await a.getByLabel('Your name').inputValue(), '');
+  await a.context().close(); await b.context().close();
+});
 test('a booking page has the same waiting list', async () => {
   await start('Consultation', /^Booking page/); await times([['09', '10:00', '11:00']]); await org.locator('[name=waitlist]').selectOption('first'); const url = await save(), a = await page(), b = await page();
   await a.goto(url); await a.locator('.slot button').first().click(); await answer(a, 'Ann'); await see(a, 'Add to calendar');
@@ -137,6 +147,7 @@ test('the colour and the logo of the organiser show for respondents, also in dar
   await hex.fill(''); await hex.pressSequentially('#1F6'); assert.equal(await hex.inputValue(), '1F6'); await hex.selectText(); await org.evaluate(() => document.execCommand('insertText', false, ' #1F6B4A ')); assert.equal(await hex.inputValue(), '1F6B4A'); assert.deepEqual(await rgb(), ['31', '107', '74']); await hex.blur(); assert.deepEqual(await block.locator('i').evaluate(e => [getComputedStyle(e).backgroundColor, e.offsetWidth > 50]), ['rgb(31, 107, 74)', true]); await check(org, 'colour'); await hex.press('Enter'); assert.equal(await hex.isVisible(), false); const url = await save(), p = await page(); await p.goto(url); await p.locator('header img.logo').waitFor(); await check(p, 'branded');
   const colour = () => p.getByRole('button', { name: 'Yes to all' }).first().evaluate(e => getComputedStyle(e).color); assert.equal(await colour(), 'rgb(31, 107, 74)');
   await press(p, 'Display settings'); await p.getByRole('switch', { name: 'Dark mode' }).click(); await p.waitForTimeout(600); assert.equal(await colour(), 'rgb(109, 159, 139)');
+  await check(p, 'powered'); assert.equal(await p.getByRole('link', { name: 'Powered by GatherSlot' }).getAttribute('href'), '#/'); await p.goto(`${base}?emulator=${who}#/`); await p.locator('.kind').first().waitFor(); assert.equal(await p.locator('.powered').count(), 0);
   await p.context().close();
 });
 test('the organiser previews the page of every type before saving, in light and dark', async () => {
@@ -151,7 +162,7 @@ test('the organiser previews the page of every type before saving, in light and 
   }
 });
 test('the settings menu and the profile: a name for new polls, and deleting the account with its polls', async () => {
-  const p = await page(), settings = p.getByRole('button', { name: 'Settings', exact: true }), other = `${who}z`; await p.goto(`${base}?emulator=${other}#/signin`); await p.getByRole('button', { name: /Sign in with Google/ }).click(); await settings.click(); await check(p, 'menu');
+  const p = await page(), settings = p.getByRole('button', { name: 'My account', exact: true }), other = `${who}z`; await p.goto(`${base}?emulator=${other}#/signin`); await p.getByRole('button', { name: /Sign in with Google/ }).click(); await settings.click(); await check(p, 'menu');
   await p.setViewportSize({ width: 320, height: 700 }); assert.ok(await p.evaluate(() => document.querySelector('.menu').getBoundingClientRect().right <= document.querySelector('header').getBoundingClientRect().right + .5)); await p.setViewportSize({ width: 390, height: 800 });
   await p.keyboard.press('Escape'); assert.equal(await p.getByRole('link', { name: 'Profile' }).isVisible(), false); await settings.click(); await p.getByRole('link', { name: 'Profile' }).click();
   await p.getByLabel('Name').fill('Robin Vale'); await press(p, 'Save name'); await see(p, 'Name saved'); await see(p, `${other}@example.com`); await see(p, 'Google'); assert.equal(await p.getByRole('button', { name: 'Change password' }).count(), 0); await check(p, 'profile');
@@ -163,8 +174,13 @@ test('the settings menu and the profile: a name for new polls, and deleting the 
     await r.fulfill({ response: a, json: { ...body, id_token: later(body.id_token), access_token: later(body.access_token ?? body.id_token) } });
   });
   await settings.click(); await p.getByRole('link', { name: 'Profile' }).click(); await see(p, '1 poll'); await press(p, 'Delete account'); await see(p, 'Sign in again first'); await press(p, 'Cancel'); await p.unroute(/securetoken\.googleapis\.com/);
-  await press(p, 'Delete account'); const d = p.locator('dialog'), sure = d.getByRole('button', { name: 'Delete account' }); await see(p, 'and 1 poll, with all responses'); assert.equal(await sure.isDisabled(), true); await check(p, 'delete');
-  await d.getByLabel('Type DELETE to confirm').fill('delete'); await sure.click(); await see(p, 'Your account was deleted'); await p.getByRole('link', { name: 'Sign in to set up a poll' }).waitFor();
+  const [file] = await Promise.all([p.waitForEvent('download'), press(p, 'Download my data')]), data = JSON.parse(execFileSync('unzip', ['-p', await file.path(), 'account-and-settings.json'], { encoding: 'utf8' })); execFileSync('unzip', ['-tq', await file.path()]);
+  assert.equal(file.suggestedFilename(), 'gatherslot-my-data.zip');
+  assert.deepEqual([data.account.email, data.account.name, data.polls.map(x => x.title), data.polls[0].private[0].email], [`${other}@example.com`, 'Robin Vale', ['Goes away'], `${other}@example.com`]);
+  await press(p, 'Delete account'); const d = p.locator('dialog'), on = d.getByRole('button', { name: 'Continue' }), sure = d.getByRole('button', { name: 'Delete account permanently' }); await see(p, 'Step 1 of 3'); await see(p, '1 poll with all responses, invitations and allocations: Goes away'); await check(p, 'delete-1'); await on.click();
+  await see(p, 'Step 2 of 3'); assert.equal(await on.isDisabled(), true); await d.getByLabel('Email address of this account').fill('someone@example.com'); assert.equal(await on.isDisabled(), true); await check(p, 'delete-2'); await d.getByLabel('Email address of this account').fill(`${other}@Example.com`); await on.click();
+  await see(p, 'Step 3 of 3'); await see(p, 'keeps no information from your account after deletion'); assert.equal(await sure.isDisabled(), true); await check(p, 'delete-3'); await press(p, 'Keep my account'); await p.reload(); await see(p, '1 poll');
+  await press(p, 'Delete account'); await on.click(); await d.getByLabel('Email address of this account').fill(`${other}@example.com`); await on.click(); await d.getByRole('checkbox').check(); await sure.click(); await see(p, 'Your account was deleted'); await p.getByRole('link', { name: 'Sign in to set up a poll' }).waitFor();
   await p.goto(url); await see(p, 'does not lead to a poll');
   await p.goto(`${base}?emulator=${other}#/signin`); await p.getByRole('button', { name: /Sign in with Google/ }).click(); await see(p, 'Nothing here yet'); await p.context().close();
 });

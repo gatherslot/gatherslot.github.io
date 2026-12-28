@@ -231,7 +231,7 @@ header { position: relative; } .display { margin-left: auto; } .sliders { width:
 :root { --pick: #9fb0e6; --pick-ink: #14224f; --deep: #2340a8; }
 [data-theme=dark] { --deep: #9fb0e6; }
 [data-theme=dark] .link { color: var(--brand); }
-dialog.ask { width: min(460px, 94vw); max-height: 92vh; overflow: auto; } .ask .acts { margin-top: 16px; } .ask input, .ask select { width: 100%; }
+dialog.ask { width: min(460px, 94vw); max-height: 92vh; overflow: auto; } .ask .acts { margin-top: 16px; } .ask input:not([type=checkbox]), .ask select { width: 100%; }
 .link.gone { color: #a11b1b; margin-top: 16px; } [data-theme=dark] .link.gone { color: #f5a99e; }
 /* Safari on an iPhone adds padding and borders to the width of a date, so those go on the box around it. */
 .two { display: grid; grid-template-columns: repeat(2, minmax(0, 240px)); gap: 12px; } .two .field { margin: 10px 0; min-width: 0; }
@@ -347,3 +347,7 @@ header .account-menu { position: absolute; right: 0; top: calc(100% + 6px); z-in
 .profile dl { display: grid; grid-template-columns: max-content 1fr; gap: 10px 24px; margin: 30px 0 0; } .profile dt { font-weight: 600; } .profile dd { margin: 0; overflow-wrap: anywhere; } .profile h2 { margin-top: 38px; }
 @media (max-width: 760px) { header .account-menu { top: calc(100% - 4px); } } @media (max-width: 420px) { .menu { padding: 0 10px; gap: 7px; } .profile dl { grid-template-columns: 1fr; gap: 2px; } .profile dd { margin-bottom: 12px; } }
 @media (max-width: 360px) { header { gap: 7px; } header .home { gap: 7px; } header:has(.account) .sliders { width: 44px; } .menu { padding: 0 8px; gap: 6px; } }
+/* The mark of the site on pages that carry the logo of an organiser. */
+.powered { display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 14px; color: var(--soft); text-decoration: none; } .powered b { color: var(--ink); font-weight: 650; margin-left: -1px; } a.powered { width: 100%; min-height: 44px; } a.powered:hover b { text-decoration: underline; } .sheet > .powered { margin-top: 40px; padding-bottom: 12px; }
+.withdraw { margin: 22px 0 0; } .profile dd .link { margin-left: 12px; } .profile dd small { display: block; } .ask ul { margin: 12px 0; padding-left: 20px; overflow-wrap: anywhere; }
+@media (max-width: 360px) { header:has(.account) .home { font-size: 17px; } header:has(.account) .home img { width: 25px; height: 25px; } header:has(.account) .menu { font-size: 15px; white-space: nowrap; } }

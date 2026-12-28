@@ -149,6 +149,7 @@ The page “Privacy and use” on the site explains this to users in plain langu
 - Names and times of earlier respondents are readable only while a stage is open in which people select who must be present. Respondents are told about this before they submit.
 - An uploaded spreadsheet is read in the browser and is not stored. An allocation is readable only by the organiser, and each confirmed time only by its respondent.
 - Invited email addresses are readable only by the organiser and the mail script.
+- Respondents can delete their own response while a poll is open, as `firestore.rules` allows. Organisers can download the Excel files of all their polls in one zip file and delete their account under **My account > Profile**.
 - Polls are deleted 90 days after their last date or closing date. The mail script does this, so step 3 is needed for it.
 - The Firebase values in `js/config.js` are public identifiers, not secrets. Never commit a service account key.
 

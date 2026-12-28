@@ -11,6 +11,7 @@ import { OTHERS, bestDates, dateCalendar, dateExample, dateRange, dateResults, d
 import { allocation, dialog } from './allocation.js';
 import { cascadeExample, cascadeManager, cascadePage, freshCascade } from './cascade.js';
 import { addToCalendar, calendarList } from './addtocalendar.js';
+import { zip } from './zip.js';
 import { proposalForm, proposalLine } from './proposals.js';
 import { RETENTION_DAYS, SIGN_IN } from './config.js';
 
@@ -44,6 +45,7 @@ function follow(id, changed, waitlist = false) {
 }
 let leaveCheck = null; // Set by the editor while there are unsaved changes.
 
+const poweredBy = (tag = 'a') => h(`${tag}.powered`, tag === 'a' ? { href: '#/' } : {}, 'Powered by', h('img', { src: 'icon.svg?v=4', alt: '', width: 20, height: 20 }), h('b', 'GatherSlot'));
 let painted = COLOUR;
 function brand(chosen = COLOUR) {
   painted = chosen;
@@ -55,8 +57,8 @@ addEventListener('themechange', () => brand(painted));
 /** The menu of someone who is signed in. */
 const account = (() => {
   const open = on => { list.hidden = !on; button.setAttribute('aria-expanded', String(on)); };
-  const button = h('button.menu', { type: 'button', 'aria-expanded': 'false', 'aria-controls': 'account-menu', onclick: () => open(list.hidden) }, 'Settings', h('i.chevron', { 'aria-hidden': 'true' }));
-  const list = h('nav.account-menu', { id: 'account-menu', 'aria-label': 'Settings', hidden: true, onclick: () => open(false) }, h('a', { href: '#/' }, 'My polls'), h('a', { href: '#/profile' }, 'Profile'),
+  const button = h('button.menu', { type: 'button', 'aria-expanded': 'false', 'aria-controls': 'account-menu', onclick: () => open(list.hidden) }, 'My account', h('i.chevron', { 'aria-hidden': 'true' }));
+  const list = h('nav.account-menu', { id: 'account-menu', 'aria-label': 'My account', hidden: true, onclick: () => open(false) }, h('a', { href: '#/' }, 'My polls'), h('a', { href: '#/profile' }, 'Profile'),
     h('button', { type: 'button', onclick: act(async () => { await db.signOut(); go('#/'); }) }, 'Sign out'));
   const el = h('div.account', { onfocusout: e => { if (e.relatedTarget && !el.contains(e.relatedTarget)) open(false); } }, button, list);
   document.addEventListener('pointerdown', e => { if (!el.contains(e.target)) open(false); });
@@ -71,7 +73,8 @@ function chrome(poll) {
     poll?.logo ? h('img.logo', { src: poll.logo, alt: poll.organiser || 'Logo' }) : h('a.home', { href: '#/' }, h('img', { src: 'icon.svg?v=4', alt: '', width: 30, height: 30 }), 'GatherSlot'), display,
     poll ? '' : u ? account : h('nav', h('a', { href: '#/signin' }, 'Sign in')));
   links.replaceChildren(h('a', { href: '#/privacy' }, 'Privacy and use'), poll ? h('a', { href: '#/' }, 'Set up your own poll') : '');
-  if (!links.isConnected) foot.replaceChildren(links);
+  // A page with the logo of the organiser still says which site it is on.
+  foot.replaceChildren(...(poll?.logo ? [poweredBy()] : []), links);
 }
 
 /** Every way to sign in, with the email form folded away until it is wanted. */
@@ -199,7 +202,7 @@ const deleteButton = poll => h('button.danger', { 'aria-label': `Delete ${poll.t
 
 async function home() {
   if (!db.user()) return landing();
-  const polls = await db.listPolls();
+  const polls = await db.listPolls(); db.followEmail(polls).catch(e => console.warn('Address not updated:', e));
   const row = p => {
     const count = h('span', '…');
     db.countResponses(p.id).then(n => { count.textContent = n; }, () => { count.textContent = '–'; });
@@ -220,25 +223,56 @@ async function home() {
 const WAYS = { 'google.com': 'Google', 'microsoft.com': 'Microsoft', 'github.com': 'GitHub', password: 'Email address and password' };
 async function profile() {
   if (!db.user()) return needSignIn();
-  const u = db.user(), ways = db.signInWays(), polls = await db.listPolls(), count = polls.length === 1 ? '1 poll' : `${polls.length} polls`;
+  const u = db.user(), ways = db.signInWays(), own = ways.every(w => w === 'password'), polls = await db.listPolls(), count = polls.length === 1 ? '1 poll' : `${polls.length} polls`;
   const name = h('input', { value: u.displayName ?? '', maxlength: 100, autocomplete: 'name' });
   const rename = act(async () => { await db.setName(name.value.trim()); toast('Name saved.'); });
+  const save = act(async () => { await downloadAll(); toast('Your data was downloaded.'); });
+  const actions = (...buttons) => h('div.acts', buttons), cancel = (d, text = 'Cancel') => h('button', { type: 'button', onclick: () => d().shut() }, text);
+  /** Firebase allows some changes only shortly after signing in. */
+  const recent = async what => {
+    if (await db.signedInJustNow()) return true;
+    const d = dialog('Sign in again first', `${what} is possible only shortly after signing in, so that nobody else can do it on a device that was left open. Sign in again, then return to “Profile”.`,
+      actions(h('button.primary', { type: 'button', onclick: act(async () => { d.shut(); await db.signOut(); go('#/signin'); }) }, 'Sign in again'), cancel(() => d)));
+    return false;
+  };
+  const move = async () => {
+    if (!await recent('Changing your email address')) return;
+    const box = h('input', { type: 'email', autocomplete: 'email', required: true });
+    const d = dialog('Change email address', 'A link is sent to the new address. Your account keeps the old address until you open that link. You then sign in with the new address and the same password, and your polls stay as they are.',
+      h('form', { onsubmit: e => { e.preventDefault(); act(async () => { await db.changeEmail(box.value.trim()); d.shut(); toast('The link was sent to the new address. Look in junk too.'); })(); } }, field('New email address', box), actions(h('button.primary', 'Send link'), cancel(() => d))));
+  };
+  // Three separate steps. The button of the last one is not in the place of the one before, so a double click cannot reach it.
   const erase = async () => {
-    if (!await db.signedInJustNow()) {
-      const d = dialog('Sign in again first', 'An account can be deleted only shortly after signing in, so that nobody else can do it on a device that was left open. Sign in again, then return to “Profile”.',
-        h('div.acts', h('button.primary', { type: 'button', onclick: act(async () => { d.shut(); await db.signOut(); go('#/signin'); }) }, 'Sign in again'), h('button', { type: 'button', onclick: () => d.shut() }, 'Cancel')));
-      return;
-    }
-    const word = h('input', { autocomplete: 'off', autocapitalize: 'characters', oninput: () => { sure.disabled = word.value.trim().toUpperCase() !== 'DELETE'; } });
-    const sure = h('button.danger', { type: 'button', disabled: true, onclick: act(async () => { await db.deleteAccount(); d.shut(); toast('Your account was deleted.'); go('#/'); }) }, 'Delete account');
-    const d = dialog('Delete account', `This deletes your account${polls.length ? ` and ${count}, with all responses` : ''}. The links stop working. This cannot be undone.`,
-      field('Type DELETE to confirm', word), h('div.acts', sure, h('button', { type: 'button', onclick: () => d.shut() }, 'Cancel')));
+    if (!await recent('Deleting an account')) return;
+    const titles = polls.slice(0, 5).map(p => p.title), rest = polls.length - titles.length;
+    let d;
+    const step = (n, title, ...body) => { d?.shut(); d = dialog(title, `Step ${n} of 3`, ...body); };
+    const first = () => step(1, 'What is deleted',
+      h('ul', h('li', `Your account, ${u.email}`), polls.length > 0 && h('li', `${count} with all responses, invitations and allocations: ${titles.join(', ')}${rest > 0 ? ` and ${rest} more` : ''}`)),
+      polls.length > 0 && [h('p', 'The links of these polls stop working for everyone. Download your data first if you want to keep it.'), h('button', { type: 'button', onclick: save }, 'Download my data')],
+      actions(h('button.primary', { type: 'button', onclick: second }, 'Continue'), cancel(() => d)));
+    const second = () => {
+      const box = h('input', { type: 'text', inputmode: 'email', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', oninput: () => { on.disabled = box.value.trim().toLowerCase() !== u.email.toLowerCase(); } });
+      const on = h('button.primary', { type: 'button', disabled: true, onclick: third }, 'Continue');
+      step(2, 'Confirm your account', field('Email address of this account', box, `Type ${u.email}`), actions(on, cancel(() => d)));
+    };
+    const third = () => {
+      const sure = h('button.danger', { type: 'button', disabled: true, onclick: act(async () => {
+        // Checked again, because the polls would otherwise be deleted while the account stays.
+        if (!await db.signedInJustNow()) { d.shut(); return void await recent('Deleting an account'); }
+        await db.deleteAccount(); d.shut(); toast('Your account was deleted.'); go('#/');
+      }) }, 'Delete account permanently');
+      const agree = h('input', { type: 'checkbox', onchange: () => { sure.disabled = !agree.checked; } });
+      step(3, 'Delete account permanently', h('p', 'GatherSlot keeps no information from your account after deletion, and nothing can be recovered, also not by the site owner. Emails that were already sent are not affected.'), h('label.check', agree, h('span', `I understand that my account${polls.length ? ' and polls' : ''} cannot be recovered.`)), actions(cancel(() => d, 'Keep my account'), sure));
+    };
+    first();
   };
   show('Profile', h('div.profile', h('h1', 'Profile'),
     h('form', { onsubmit: e => { e.preventDefault(); rename(); } }, field('Name', name, 'Filled in as the organiser of new polls. Existing polls keep the name that they have.'), h('button.primary', 'Save name')),
-    h('dl', h('dt', 'Email address'), h('dd', u.email), h('dt', 'Sign-in method'), h('dd', ways.map(w => WAYS[w] ?? w).join(', ')), h('dt', 'Polls'), h('dd', h('a', { href: '#/' }, count))),
+    h('dl', h('dt', 'Email address'), h('dd', u.email, own && h('button.link', { type: 'button', onclick: act(move) }, 'Change'), !own && h('small', `From your ${ways.filter(w => w !== 'password').map(w => WAYS[w] ?? w).join(' and ')} account, so it cannot be changed here.`)), h('dt', 'Sign-in method'), h('dd', ways.map(w => WAYS[w] ?? w).join(', ')), h('dt', 'Polls'), h('dd', h('a', { href: '#/' }, count))),
     ways.includes('password') && [h('h2', 'Password'), h('p', 'A link to choose a new password is sent to your email address.'), h('button', { type: 'button', onclick: act(async () => { await db.resetPassword(u.email); toast('The link arrives within a minute or two. Look in junk too.'); }) }, 'Change password')],
-    h('h2', 'Delete account'), h('p', 'This deletes your account and all your polls, with their responses. Download any results that you want to keep first.'), h('button.danger', { type: 'button', onclick: act(erase) }, 'Delete account')));
+    h('h2', 'Your data'), h('p', 'One zip file with the Excel files of all your polls, and a text file with your details, settings and invited people.'), h('button', { type: 'button', onclick: save }, 'Download my data'),
+    h('h2', 'Delete account'), h('p', 'This deletes your account and all your polls, with their responses. GatherSlot keeps no information from your account after deletion, and nothing can be recovered. You confirm the deletion in three steps.'), h('button.danger', { type: 'button', onclick: act(erase) }, 'Delete account')));
 }
 
 // ---------------------------------------------------------------- Editor
@@ -392,7 +426,7 @@ async function editor(mode, id) {
       h('div.head', h('h2', 'Preview'), h('div.views', { role: 'group', 'aria-label': 'Light or dark' }, modes), h('button', { type: 'button', onclick: shut }, 'Close')),
       h('p.quiet', `Respondents see the page like this. ${['dates', 'cascade'].includes(type) || !poll.slots.length ? 'The dates and answers are examples. ' : ''}Nothing here is saved.`),
       h('div.sheet', h('div.sheet-top', logo ? h('img.logo', { src: logo, alt: 'Logo' }) : h('span.home', h('img', { src: 'icon.svg?v=4', alt: '', width: 30, height: 30 }), 'GatherSlot')),
-        h('h1', f.title.trim() || 'Title of the poll'), f.organiser.trim() && h('p.quiet', `Organised by ${f.organiser.trim()}`), f.description.trim() && h('p.desc', f.description.trim()), f.location.trim() && h('p', `Place: ${f.location.trim()}`), parts));
+        h('h1', f.title.trim() || 'Title of the poll'), f.organiser.trim() && h('p.quiet', `Organised by ${f.organiser.trim()}`), f.description.trim() && h('p.desc', f.description.trim()), f.location.trim() && h('p', `Place: ${f.location.trim()}`), parts, logo && poweredBy('div')));
     addEventListener('hashchange', shut); document.body.append(box); brand(f.colour); turn(was); box.showModal();
   }
   async function save() {
@@ -454,15 +488,42 @@ async function shrink(file) {
 // ---------------------------------------------------------------- Results
 
 /**
- * Downloads rows as an Excel file. The first row and column are bold. `paint`: { from, to, last, words } colours the cells of those columns (from 1) that
+ * Rows as an Excel file. The first row and column are bold. `paint`: { from, to, last, words } colours the cells of those columns (from 1) that
  * hold one of the words, each given with its background and text colour. These are real Excel rules, so the colour follows when someone changes an answer in the file.
  */
-async function sheetFile(name, rows, widths, paint) {
-  const { from, to = rows[0].length, last = rows.length, words = [] } = paint ?? {}, conditionalFormatting = last < 2 ? [] : words.map(([value, backgroundColor, textColor]) => ({ cellRange: { from: { row: 2, column: from }, to: { row: last, column: to } }, condition: { operator: '=', value }, style: { backgroundColor, textColor } }));
+async function sheetBlob(rows, widths, paint) {
+  const { from, to = rows[0].length, last = rows.length, words = [] } = paint ?? {}, conditionalFormatting = last < 2 || !words.length ? undefined : words.map(([value, backgroundColor, textColor]) => ({ cellRange: { from: { row: 2, column: from }, to: { row: last, column: to } }, condition: { operator: '=', value }, style: { backgroundColor, textColor } }));
   const { default: write } = await import('../vendor/xlsx.js');
   const cell = (v, head) => ({ value: v, type: typeof v === 'number' ? Number : String, ...(head ? { fontWeight: 'bold', wrap: true } : {}) });
-  const blob = await write(rows.map((r, i) => r.map((v, j) => (v === '' ? null : cell(v, i === 0 || j === 0)))), { columns: rows[0].map((_, i) => ({ width: widths?.[i] ?? 20 })), stickyRowsCount: 1, stickyColumnsCount: 1, conditionalFormatting }).toBlob();
-  download(`${name}.xlsx`, blob, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  return write(rows.map((r, i) => r.map((v, j) => (v === '' ? null : cell(v, i === 0 || j === 0)))), { columns: rows[0].map((_, i) => ({ width: widths?.[i] ?? 20 })), stickyRowsCount: 1, stickyColumnsCount: 1, conditionalFormatting }).toBlob();
+}
+const sheetFile = async (name, ...sheet) => download(`${name}.xlsx`, await sheetBlob(...sheet), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+/** The results of a poll as rows, widths and colours for an Excel file. */
+function resultSheet(poll, responses) {
+  const tint = (word, v) => [word, ...S.TINTS[v]], places = S.placesIn(poll), words = poll.type === 'rank' ? [...Array.from({ length: Math.min(8, places) }, (_, i) => [i + 1, ...shade(i + 1, places, 'light', 'standard')]), tint(S.CANT, 'n')]
+    : ['poll', 'dates'].includes(poll.type) ? Object.entries(poll.type === 'dates' ? S.DATES : S.ANSWERS).map(([v, word]) => tint(word, v)) : [tint('Booked', 'y'), ...(poll.waitlist ? [tint(S.WAITING, 'm')] : [])];
+  return [S.resultRows(poll, responses, poll.timezone), null, { from: 2, to: poll.slots.length + 1, last: responses.length + 1, words }];
+}
+/** Every Excel file that the page of a poll offers, as [name, rows, widths, colours]. Nothing is saved. */
+async function pollSheets({ poll, lists }) {
+  let { responses, claims, docs } = db.partsOf(lists); const list = [], file = fileName(poll), tz = poll.timezone, xlsx = (...sheet) => list.push(sheet);
+  if (poll.type === 'cascade') { cascadeManager({ poll: structuredClone(poll), responses, priv: lists.private.get('cascade') ?? null, docs, tz, redo: () => {}, linkFor, copy, file, xlsx, idle: true }).sheets(); return list; }
+  if (poll.type === 'poll' && poll.proposals) poll = S.withProposals(poll, await db.getProposals(poll.id, true));
+  if (poll.waitlist) responses = responses.map(r => S.settled(poll, r, claims));
+  xlsx(file, ...resultSheet(poll, responses));
+  const saved = lists.private.get('allocation');
+  if (poll.type === 'rank' && responses.length && saved?.got) allocation({ poll, responses, tz, saved, file, invitees: lists.private.get('settings')?.invitees ?? [], url: linkFor(poll.id), save: async () => {}, xlsx }).excel?.();
+  return list;
+}
+/** One zip file with the Excel files of all polls, and a text file with everything else. */
+async function downloadAll() {
+  const all = await db.everything(), used = new Set(), files = [];
+  for (const one of all) for (const [name, ...sheet] of await pollSheets(one)) {
+    let free = name; for (let i = 2; used.has(free.toLowerCase()); i++) free = `${name}-${i}`; // Two polls can have the same title.
+    used.add(free.toLowerCase()); files.push([`${free}.xlsx`, new Uint8Array(await (await sheetBlob(...sheet)).arrayBuffer())]);
+  }
+  files.push(['account-and-settings.json', new TextEncoder().encode(db.asText(all))]);
+  download('gatherslot-my-data.zip', zip(files), 'application/zip');
 }
 const fileName = poll => poll.title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'poll';
 const manageHead = poll => [h('p.crumb', h('a', { href: '#/' }, 'My polls')),
@@ -538,11 +599,7 @@ async function manage(id, seen = null) {
     document.body.append(box); box.showModal();
   }
 
-  const exportXlsx = act(() => {
-    const tint = (word, v) => [word, ...S.TINTS[v]], words = isRank ? [...Array.from({ length: Math.min(8, S.placesIn(poll)) }, (_, i) => [i + 1, ...shade(i + 1, S.placesIn(poll), 'light', 'standard')]), tint(S.CANT, 'n')]
-      : isPoll || isDates ? Object.entries(isDates ? S.DATES : S.ANSWERS).map(([v, word]) => tint(word, v)) : [tint('Booked', 'y'), ...(poll.waitlist ? [tint(S.WAITING, 'm')] : [])];
-    return sheetFile(file, S.resultRows(poll, responses, tz), null, { from: 2, to: slots.length + 1, last: responses.length + 1, words });
-  });
+  const exportXlsx = act(() => sheetFile(file, ...resultSheet(poll, responses)));
   const allocated = isRank && responses.length > 0 ? allocation({ poll, responses, tz, saved: await db.getAllocation(id), file, invitees: settings.invitees, url,
     save: (data, share) => db.saveAllocation(id, data, share), xlsx: (...file) => sheetFile(...file).catch(e => toast(explain(e))) }) : null;
   // In a date finder the choice is a first and a last date, filled in with the best ones.
@@ -621,7 +678,7 @@ async function respond(id, token = '', code = '') {
   chrome(poll);
   const intro = [h('h1', poll.title), poll.organiser && h('p.quiet', `Organised by ${poll.organiser}`), poll.description && h('p.desc', poll.description),
     poll.location && h('p', 'Place: ', /^https?:\/\/\S+$/.test(poll.location) ? h('a', { href: poll.location, target: '_blank', rel: 'noopener noreferrer' }, poll.location) : poll.location)];
-  if (poll.type === 'cascade') return cascadePage({ poll, sid: token, code, intro, show: (...nodes) => show(poll.title, ...nodes), linkFor });
+  if (poll.type === 'cascade') return cascadePage({ poll, sid: token, code, intro, show: (...nodes) => show(poll.title, ...nodes), linkFor, withdrawButton });
   if (poll.type === 'dates') return respondDates(poll, token, intro);
   const limited = Object.keys(poll.caps ?? {}).length > 0;
   let [mine, claims, others, waiting, proposals] = await Promise.all([db.getMyResponse(id), limited ? db.getClaims(id) : [], poll.showResponses ? db.getVisibleResponses(id) : [], poll.waitlist ? db.getWaiting(id) : [], poll.type === 'poll' && poll.proposals ? db.getProposals(id) : []]);
@@ -718,6 +775,7 @@ async function respond(id, token = '', code = '') {
     open && h('form.answer', { onsubmit: e => { e.preventDefault(); } }, field('Your name', name), poll.comments && field('Comment (optional)', comment),
       h('button.primary.big', { type: 'button', onclick: review }, 'Review response'),
       h('p.quiet', `${poll.showResponses ? 'Everyone with this link' : 'Only the organiser'} can see your name, ${isRank ? 'ranking, reasons' : 'answers'} and comment.${poll.waitlist ? ' Others see how many people are waiting for a time, without names.' : ''}${proposing ? ' Everyone with this link can see the alternatives that you propose, with your name.' : ''}`)),
+    open && mine && h('p.withdraw', withdrawButton(poll, mine)),
     seen];
   function form() { reviewing = false; show(poll.title, ...nodes); scrollTo(0, 0); }
   form();
@@ -755,7 +813,7 @@ async function respondDates(poll, token, intro) {
       chosen.length > 0 && h('section.final', h('h2', 'Chosen dates'), chosen.map(p => h('p', h('b', S.fmtPeriod(p, poll.timezone)), addToCalendar(poll, [p], linkFor(id))))),
       !open && h('p.note', 'This poll is closed and no longer takes answers.'),
       open && poll.deadline && h('p', `Answer by ${S.fmtMoment(poll.deadline, S.localZone())}`),
-      !editing && mine && h('div.al-issue.ok', h('b', 'Response submitted'), h('p', `${mine.name}, this is your response. ${open ? 'To change it, open the same link again in this browser.' : ''}`), open && h('div.acts', h('button', { type: 'button', onclick: () => { editing = true; draw(); } }, 'Edit response'))),
+      !editing && mine && h('div.al-issue.ok', h('b', 'Response submitted'), h('p', `${mine.name}, this is your response. ${open ? 'To change it, open the same link again in this browser.' : ''}`), open && h('div.acts', h('button', { type: 'button', onclick: () => { editing = true; draw(); } }, 'Edit response'), withdrawButton(poll, mine))),
       editing && h('p.lead', 'Press a date once for available, twice for maybe and three times for not available. A fourth press clears it.'),
       dateCalendar(poll, answers, { readonly: !editing, others }).el,
       !editing && mine && [dateSummary(poll, mine.answers), mine.comment && h('p.desc', h('b', 'Comment: '), mine.comment)],
@@ -769,6 +827,11 @@ async function respondDates(poll, token, intro) {
 // ---------------------------------------------------------------- Other pages and routing
 
 const missing = (text = 'This poll was not found, or it belongs to a different account.') => show('Not found', h('h1', 'Poll not found'), h('p', text));
+/** For respondents: takes back their own response, after a question. */
+const withdrawButton = (poll, mine) => h('button.danger', { type: 'button', onclick: () => {
+  const d = dialog('Delete my response', 'This deletes your name, answers and comment from this poll, and gives up any space or alternative of yours. The organiser does not receive a message. You can respond again for as long as the poll is open.',
+    h('div.acts', h('button', { type: 'button', onclick: () => d.shut() }, 'Keep my response'), h('button.danger', { type: 'button', onclick: act(async () => { stopLive(); await db.withdraw(poll, mine); d.shut(); toast('Your response was deleted.'); route(); }) }, 'Delete response')));
+} }, 'Delete my response');
 const needSignIn = () => show('Sign in', h('div.sign-in-page', h('h1', 'Sign in to manage polls'), h('p', 'Answering a poll never needs an account.'), signInBox()));
 const signInPage = () => (db.user() ? go('#/') : needSignIn());
 function confirmPage() {
@@ -809,11 +872,11 @@ const privacy = () => show('Privacy and use', h('div.prose', h('h1', 'Privacy an
   h('p', 'No account is needed. The site stores your name, answers, optional comment and any reasons you add. The organiser can always see them. Other respondents can see them, or only the number of people for each date, if the organiser allows it. The page says so before you submit.'),
   items('If you open a personal invitation, the organiser can see that you have responded to it.', 'If a poll has a waiting list, others see how many people are waiting, without names.', 'If you propose another time in a group poll, everyone with the link sees it with your name and comment. You can remove it for as long as the poll is open.',
     'In cascading bookings, your available times decide which times are offered to people who need you to be present. The organiser can let them see your name and available times.', 'An ID opens only the times offered to you. Keep it to yourself. A response can be opened only in the browser that sent it, and not by someone else with the same ID. If the organiser chose the ID, such as a student number, the page shows no name, because the ID can be easier to guess.'),
-  h('p', 'You can change your answers for as long as the poll is open. To have a response deleted, ask the organiser.'),
+  h('p', 'You can change or delete your response yourself for as long as the poll is open. Afterwards, or in another browser, ask the organiser.'),
   h('h2', 'Organisers'),
   h('p', 'The site stores an account identifier, your email address, your name if Google, Microsoft or GitHub shares it, the times of recent requests for a new password, and the polls you set up, including any invited addresses, IDs and allocations. With Google, Microsoft or GitHub, your password never reaches this site. If you use a password of your own, Google Firebase keeps it in scrambled form.'),
   items('Respondents do not see your list of invited people. Invited people see your email address in the invitation.', 'A spreadsheet that you upload is read in your browser. Only the names, IDs and categories in the table are stored.', 'A logo that you add is stored with the poll as a smaller copy, and the original file stays on your device. Everyone who opens the link sees the logo. Use only a logo that you are allowed to use. It is deleted when you remove it and save, or when the poll is deleted.', 'An allocation is visible only to you until you confirm it. Each respondent then sees only their own time.', 'If you connect Zapier to a poll, Zapier receives its title, its link and the number of new responses.'),
-  h('p', 'You decide what a poll asks and who receives it. Enter the details of other people only if you have a good reason to and they would expect it, and delete a poll once it is no longer needed.'),
+  h('p', 'Under “Profile”, you can change your name, download the results of all your polls and your details in one zip file, and delete the account. If you sign in with a password, you can also change your email address and password there. You decide what a poll asks and who receives it. Enter the details of other people only if you have a good reason to and they would expect it, and delete a poll once it is no longer needed.'),
   h('h2', 'Who may use the site'),
   h('p', 'Anyone may use GatherSlot to find a time, for example with friends, a club, a class or colleagues. It is not intended for children under 16 without the involvement of a parent, guardian or school.'),
   h('p', 'Please do not use it for:'),
@@ -823,7 +886,7 @@ const privacy = () => show('Privacy and use', h('div.prose', h('h1', 'Privacy an
   h('p', 'The site is offered as it is, without a guarantee. It is made with care, but it can contain mistakes, be unavailable, change or stop, and emails can arrive late or in junk. Check important times with the people involved, and download anything you need to keep. You use the site at your own risk, and the site owner does not accept responsibility for missed appointments, lost information or other consequences, as far as the law allows this.'),
   h('p', 'Organisers are responsible for their own polls. GatherSlot does not check what they write, or who they are beyond the email address of their account.'),
   h('h2', 'Storage and deletion'),
-  h('p', `The organiser can delete a poll or a single response at any time, which also deletes the IDs and allocations that belong to it. Polls are otherwise deleted about ${RETENTION_DAYS} days after their last date or deadline. The account of an organiser remains until the organiser deletes it under “Profile” or asks for its removal. Deleting an account also deletes its polls. Random identifiers of respondents and deleted accounts, and the times of requests for a new password, hold no name and can remain.`),
+  h('p', `Respondents can delete their own response while the poll is open. The organiser can delete a poll or a single response at any time, which also deletes the IDs and allocations that belong to it. Polls are otherwise deleted about ${RETENTION_DAYS} days after their last date or deadline. The account of an organiser remains until the organiser deletes it under “Profile” or asks for its removal. Deleting an account also deletes its polls and the times of its requests for a new password, and GatherSlot keeps no information from it. A deleted account or poll cannot be recovered. Emails that were already sent remain, and Google can take some time to clear its own backup copies. Random identifiers of respondents hold no name and can remain.`),
   h('p', 'Your browser keeps your sign-in or a random identifier, which lets you change your answers later, and your choice of colours and of light or dark. If you clear this information, you can no longer change earlier answers yourself.'),
   h('h2', 'Other services'),
   h('p', 'GatherSlot relies on services that have their own privacy policies and can process technical information, such as your IP address. They may store information in other countries.'),
@@ -854,6 +917,15 @@ async function actionPage() {
     return show('New password', h('h1', 'Choose a new password'), h('p', 'For ', h('b', address)),
       h('div.signin', h('form', { onsubmit: async e => { e.preventDefault(); send.disabled = true; await submit(); send.disabled = false; } },
         h('input', { type: 'email', autocomplete: 'username', value: address, hidden: true }), field('New password', password, 'At least 10 characters. A few unrelated words work well.'), send)));
+  }
+  // The address of the account changes, or changes back, so everyone signs in again.
+  if (mode === 'verifyAndChangeEmail' || mode === 'recoverEmail') {
+    const undo = mode === 'recoverEmail';
+    return show('Change email address', h('h1', undo ? 'Keep your old email address' : 'Change your email address'), h('p', undo ? 'The email address of your account was changed. One click changes it back to the address that received this link.' : 'One click and your account uses the address that received this link.'),
+      h('button.primary', { onclick: act(async () => {
+        await db.applyCode(code); endAction(); await db.signOut(); chrome();
+        show('Address changed', h('div.sign-in-page', h('h1', 'Your email address was changed'), h('p', undo ? 'Sign in with your old address. If you did not ask for the change, use “Forgot password” to choose a new password.' : 'Sign in with your new address and the same password.'), signInBox()));
+      }) }, undo ? 'Change it back' : 'Use this address'));
   }
   // A click is needed, because mail filters open links by themselves and would use up the code.
   show('Confirm your address', h('h1', 'Confirm your email address'), h('p', 'One click and your address is confirmed.'),

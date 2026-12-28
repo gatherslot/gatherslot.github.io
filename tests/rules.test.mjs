@@ -64,6 +64,15 @@ test('people change only their own answer', async () => {
   await yes(setDoc(doc(ann, 'polls', P, 'responses', 'manual-1'), answer('ann')));
   await yes(deleteDoc(doc(ann, 'polls', P, 'responses', 'manual-1')));
 });
+test('respondents take back their own response for as long as they could change it', async () => {
+  const id = 'back'.padEnd(22, '0'), mine = (db, rid = 'g1') => deleteDoc(doc(db, 'polls', id, 'responses', rid)), add = (rid, x = {}) => env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), 'polls', id, 'responses', rid), answer(rid, x)));
+  await seed(id, poll()); await add('g1'); await no(mine(g2)); await no(mine(anyone)); await yes(mine(g1));
+  await add('g1'); await seed(id, poll({ closed: true })); await no(mine(g1)); await seed(id, poll({ deadline: now - 1000 })); await no(mine(g1)); await yes(mine(ann));
+  // In cascading bookings only in the stage that is open, because later stages build on it.
+  await add('g1', { stage: 'a' }); await seed(id, poll({ type: 'cascade', stage: 'b' })); await no(mine(g1)); await seed(id, poll({ type: 'cascade', stage: 'a' })); await no(mine(g2)); await yes(mine(g1));
+  const asked = db => deleteDoc(doc(db, 'resets', 'ann')); await no(asked(g1)); await no(getDoc(doc(ann, 'resets', 'ann'))); await yes(asked(ann)); await no(setDoc(doc(ann, 'resets', 'ann'), { times: [] }));
+  const tally = db => deleteDoc(doc(db, 'polls', id, 'tally', 'g1')); await seed(id, poll({ type: 'dates', others: 'count' })); await no(tally(g2)); await yes(tally(g1));
+});
 test('a ranking names one of the five layouts, and answers can carry reasons', async () => {
   const id = 'rank'.padEnd(22, '0'), put = x => setDoc(doc(ann, 'polls', id), poll({ type: 'rank', ...x }));
   await no(put({})); await no(put({ rankBy: 'other' })); for (const rankBy of ['list', 'sort', 'board', 'calendar', 'podium']) await yes(put({ rankBy }));

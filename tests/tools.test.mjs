@@ -3,7 +3,8 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { extname } from 'node:path';
 import { execFileSync } from 'node:child_process';
 const require = createRequire(import.meta.url);
@@ -117,7 +118,7 @@ test('cascading bookings with IDs, from the first stage to the schedule', async 
   await org.getByLabel('Stage 1, category 1', { exact: true }).fill('Judge'); await press(org, 'Add a category to stage 1'); await org.getByLabel('Stage 1, category 2', { exact: true }).fill('Mentor'); await org.getByLabel('Stage 2, category 1', { exact: true }).fill('Presenter'); await check(org, 'cascade-setup');
   await press(org, 'Open stage 1'); await see(org, 'Send this link to the respondents of stage 1'); const one = await org.getByLabel('Link to share').inputValue();
   const mark = async (name, cat, yes, maybe = []) => { const p = await page(); await p.goto(one); await p.getByLabel('Your name').fill(name); await p.getByLabel('Your category').selectOption({ label: cat }); for (let i = 0; i < 3; i++) await row(p, i).nth(yes.includes(i) ? 0 : maybe.includes(i) ? 1 : 2).click(); if (name === 'Jo') await check(p, 'cascade-first'); await press(p, 'Submit response'); await see(p, 'Response submitted'); return p; };
-  const jo = await mark('Jo', 'Judge', [0, 1]); await check(jo, 'cascade-first-sent'); assert.equal((await jo.locator('main').innerText()).toLowerCase().includes('stage'), false); const max = await mark('Max', 'Mentor', [2], [1]); await see(max, 'Maybe: Mon, 5 Jul 2027'); await check(max, 'cascade-maybe-sent'); await mark('Ann', 'Mentor', [2]);
+  const jo = await mark('Jo', 'Judge', [0, 1]); await check(jo, 'cascade-first-sent'); assert.equal((await jo.locator('main').innerText()).toLowerCase().includes('stage'), false); await press(jo, 'Delete my response'); await press(jo, 'Delete response'); await see(jo, 'Your response was deleted.'); await jo.getByLabel('Your name').fill('Jo'); await jo.getByLabel('Your category').selectOption({ label: 'Judge' }); for (let i = 0; i < 3; i++) await row(jo, i).nth(i < 2 ? 0 : 2).click(); await press(jo, 'Submit response'); await see(jo, 'Response submitted'); const max = await mark('Max', 'Mentor', [2], [1]); await see(max, 'Maybe: Mon, 5 Jul 2027'); await check(max, 'cascade-maybe-sent'); await mark('Ann', 'Mentor', [2]);
   await press(org, 'Refresh'); await see(org, 'Responses (3)'); await check(org, 'cascade-running'); await press(org, 'Close stage 1 and prepare stage 2'); await see(org, 'Check the responses so far'); await see(org, '1 time available, 1 maybe');
   await jo.reload(); await see(jo, 'Responses can no longer be changed here');
   await org.getByLabel('Name, row 1', { exact: true }).fill('Pia'); await org.getByLabel('Judge, row 1', { exact: true }).selectOption({ label: 'Jo' }); await org.getByLabel('Mentor, row 1', { exact: true }).selectOption({ label: 'Max' });
@@ -140,7 +141,12 @@ test('cascading bookings with IDs, from the first stage to the schedule', async 
   await p.goto(`${two}/${code}`); await p.reload(); await see(p, 'Your final time'); assert.match(await p.locator('.final').innerText(), /Mon, 5 Jul 2027, 14:00/); await p.locator('.add-cal summary').click(); assert.equal(await p.locator('.cal-menu a').count(), 4); await check(p, 'cascade-final');
   // A change of the answers keeps the final time, and the organiser sees that it no longer suits.
   await press(p, 'Edit response'); await row(p, 0).nth(2).click(); await press(p, 'Submit response'); await see(p, 'Your final time'); await org.reload(); await see(org, 'Pia is not available at the final time');
-  assert.match(await excel('Download IDs and links', ['Received', 'Not received']), /20451/); assert.match(await excel('Download Excel', ['Available', 'Maybe', 'Not available']), /Presenter/);
+  const ids = await excel('Download IDs and links', ['Received', 'Not received']), plan = await excel('Download Excel', ['Available', 'Maybe', 'Not available']); assert.match(ids, /20451/); assert.match(plan, /Presenter/);
+  // The download of all data holds the same files, together with those of every other poll.
+  { const here = org.url(); await org.goto(`${base}?emulator=${who}#/profile`); const [d] = await Promise.all([org.waitForEvent('download'), press(org, 'Download my data')]), dir = mkdtempSync(`${tmpdir()}/all-`); execFileSync('unzip', ['-q', await d.path(), '-d', dir]);
+    const sheet = name => execFileSync('unzip', ['-p', `${dir}/${name}.xlsx`], { encoding: 'utf8', maxBuffer: 1e8 }), same = x => x.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, ''), names = readdirSync(dir), text = JSON.parse(readFileSync(`${dir}/account-and-settings.json`, 'utf8'));
+    assert.equal(same(sheet('Thesis-presentations-links-2')), same(ids)); assert.equal(same(sheet('Thesis-presentations-schedule')), same(plan)); assert.ok(names.some(x => x.endsWith('-allocation.xlsx')), names.join()); for (const x of names.filter(x => x.endsWith('.xlsx'))) sheet(x.slice(0, -5));
+    assert.ok(names.filter(x => x.endsWith('.xlsx')).length >= text.polls.length && text.polls.length > 2); rmSync(dir, { recursive: true }); await org.goto(here); await see(org, 'Pia is not available at the final time'); }
   // The organiser clears a response, and that ID opens again in any browser.
   await org.getByRole('button', { name: 'Clear the response of Pia' }).click(); await org.waitForTimeout(1200); await other.reload(); await see(other, '1 time is available to you.');
   await org.goto(`${base}?emulator=${who}#/`); await org.getByRole('button', { name: 'Delete Thesis presentations' }).click(); await see(org, 'Deleted.');

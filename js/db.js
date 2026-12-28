@@ -82,9 +82,34 @@ export async function signedInJustNow() {
   const { authTime, issuedAtTime } = await auth.currentUser.getIdTokenResult(true);
   return Date.parse(issuedAtTime) - Date.parse(authTime) < 3 * 60000;
 }
+/** Sends a link to the new address. The account keeps the old one until that link is opened. */
+export const changeEmail = email => fb.verifyBeforeUpdateEmail(auth.currentUser, email, back());
+/** Every poll keeps the address for its notifications and invitations. They follow the account after its address has changed. */
+export async function followEmail(polls) {
+  const { email, uid } = auth.currentUser, key = 'gatherslot.address', now = `${uid} ${email}`;
+  try { if (localStorage.getItem(key) === now) return; } catch { /* Then it looks every time. */ }
+  await Promise.all(polls.map(async p => { const s = await getSettings(p.id); if (s && s.email !== email) await fb.updateDoc(settingsRef(p.id), { email }); }));
+  try { localStorage.setItem(key, now); } catch { /* As before. */ }
+}
+/** Every poll of this account with all that belongs to it: { poll, lists }, with the documents of each list by id. */
+export const everything = async () => Promise.all((await listPolls()).map(async poll => ({ poll, lists: Object.fromEntries(await Promise.all(LISTS.map(async n => [n, new Map((await fb.getDocs(sub(db, poll.id, n))).docs.map(d => [d.id, d.data()]))]))) })));
+/** The same as plain text for a file, with the account and with times in a form that people can read. */
+export function asText(all) {
+  const u = auth.currentUser, plain = x => (x instanceof fb.Timestamp ? x.toDate().toISOString() : Array.isArray(x) ? x.map(plain) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, plain(v)])) : x);
+  const polls = all.map(({ poll, lists }) => ({ ...poll, ...Object.fromEntries(Object.entries(lists).filter(([, l]) => l.size).map(([n, l]) => [n, [...l].map(([id, d]) => ({ id, ...d }))])) }));
+  return JSON.stringify(plain({ account: { id: u.uid, name: u.displayName ?? '', email: u.email, signInMethods: signInWays(), created: new Date(u.metadata.creationTime).toISOString() }, polls }), null, 2);
+}
+/** What a page or a spreadsheet of one poll needs from its lists. */
+export const partsOf = lists => ({
+  responses: [...lists.responses].map(([id, d]) => ({ ...d, id, updatedAt: d.updatedAt?.toMillis() })).sort(byTime),
+  claims: [...lists.claims].map(([id, d]) => ({ slot: id.split('__')[0], rid: d.rid })),
+  docs: new Map(['tickets', 'people'].flatMap(n => [...lists[n]].map(([id, d]) => [`${n}/${id}`, d]))),
+});
 /** Deletes the polls first, because nobody could delete them once the account is gone. */
 export async function deleteAccount() {
   for (const p of await listPolls()) await deletePoll(p.id);
+  // The mail script keeps the times of recent requests for a new password.
+  await fb.deleteDoc(fb.doc(db, 'resets', auth.currentUser.uid)).catch(e => console.warn('Times of password requests not deleted:', e.code));
   await fb.deleteUser(auth.currentUser);
 }
 
@@ -252,6 +277,17 @@ export async function submitResponse(poll, response, proposals = null) {
   // The limits may have changed since the page was opened.
   poll = await getPoll(poll.id) ?? poll;
   return writeResponse(guestDb, poll, u.uid, u.uid, response, true, proposals);
+}
+
+/** Takes back the response of this browser. Places are given up first, so that they pass on to anyone who waits. */
+export async function withdraw(poll, mine) {
+  const uid = guestId(), id = poll.id; poll = await getPoll(id) ?? poll;
+  if (Object.keys(poll.caps ?? {}).length) await writeResponse(guestDb, poll, mine.id, uid, { name: mine.name, answers: {}, comment: '', invite: mine.invite ?? '' }, false);
+  const batch = fb.writeBatch(guestDb);
+  if (poll.proposals) (await getProposals(id)).filter(p => p.uid === uid).forEach(p => batch.delete(fb.doc(guestDb, 'polls', id, 'proposals', p.doc)));
+  if (poll.type === 'dates') batch.delete(fb.doc(guestDb, 'polls', id, 'tally', uid));
+  batch.delete(fb.doc(guestDb, 'polls', id, 'responses', mine.id));
+  await batch.commit();
 }
 
 /** The dates that others marked, without names. The id of each is only used to leave out one's own. */

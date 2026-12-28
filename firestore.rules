@@ -116,7 +116,7 @@ service cloud.firestore {
         allow create, update: if signedIn() && request.resource.data.keys().hasOnly(['answers'])
           && request.resource.data.answers == getAfter(/databases/$(database)/documents/polls/$(id)/responses/$(rid)).data.answers
           && ((rid == request.auth.uid && isOpen(poll(id))) || owns(id));
-        allow delete: if owns(id);
+        allow delete: if (signedIn() && rid == request.auth.uid && isOpen(poll(id))) || owns(id);
       }
 
       match /responses/{rid} {
@@ -126,7 +126,9 @@ service cloud.firestore {
         allow create, update: if signedIn() && validResponse(request.resource.data)
           && ((poll(id).type != 'cascade' && rid == request.auth.uid && isOpen(poll(id))) || owns(id)
             || (poll(id).type == 'cascade' && isOpen(poll(id)) && mayCascade(poll(id), request.resource.data)));
-        allow delete: if owns(id);
+        // Respondents can take back their own response for as long as they could change it.
+        allow delete: if owns(id) || (signedIn() && resource.data.uid == request.auth.uid && isOpen(poll(id))
+          && (poll(id).type != 'cascade' || resource.data.get('stage', '') == poll(id).stage));
 
         // Only in the stage that is open, only for one's own ID, and only with the times that this ID opens.
         function mayCascade(p, d) {
@@ -182,6 +184,9 @@ service cloud.firestore {
         allow delete: if signedIn() && ((resource.data.uid == request.auth.uid && isOpen(poll(id))) || (resource.data.rid == request.auth.uid && isOpen(poll(id))) || owns(id));
       }
     }
+
+    // The times of requests for a new password, written by the mail script. They go with the account.
+    match /resets/{uid} { allow delete: if signedIn() && uid == request.auth.uid; }
 
     // Messages for the mail script, which is the only reader.
     match /queue/{qid} {
