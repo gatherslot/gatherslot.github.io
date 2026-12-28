@@ -78,6 +78,7 @@ const settingsRef = id => fb.doc(db, 'polls', id, 'private', 'settings');
 const readPoll = s => (s.exists() ? { ...s.data(), id: s.id } : null);
 const readResponse = s => ({ ...s.data(), id: s.id, updatedAt: s.data().updatedAt?.toMillis() });
 const byTime = (a, b) => a.updatedAt - b.updatedAt;
+const LISTS = ['responses', 'claims', 'private', 'tickets', 'people', 'tally', 'allocated']; // The mail script has the same list for polls that expire.
 
 // ---- Organiser
 
@@ -107,7 +108,7 @@ export async function savePoll(id, poll, settings) {
   batch.set(pollRef(db, id), data);
   batch.set(settingsRef(id), { ...settings, email: auth.currentUser.email });
   await batch.commit();
-  if (!isNew) await matchClaims(id, data.caps);
+  if (!isNew && data.type !== 'cascade') await matchClaims(id, data.caps);
   return id;
 }
 /**
@@ -150,13 +151,13 @@ async function deleteAll(refs) {
   }
 }
 export async function deletePoll(id) {
-  const lists = await Promise.all(['responses', 'claims', 'private'].map(n => fb.getDocs(sub(db, id, n))));
+  const lists = await Promise.all(LISTS.map(n => fb.getDocs(sub(db, id, n))));
   // The poll goes with the last of its answers, so that open pages never find a poll that is half gone.
   await deleteAll([...lists.flatMap(l => l.docs.map(d => d.ref)), pollRef(db, id)]);
 }
 export async function deleteResponse(id, rid) {
   const claims = await fb.getDocs(fb.query(sub(db, id, 'claims'), fb.where('rid', '==', rid)));
-  await deleteAll([...claims.docs.map(c => c.ref), fb.doc(db, 'polls', id, 'responses', rid)]);
+  await deleteAll([...claims.docs.map(c => c.ref), fb.doc(db, 'polls', id, 'tally', rid), fb.doc(db, 'polls', id, 'allocated', rid), fb.doc(db, 'polls', id, 'responses', rid)]);
 }
 export const saveAsOrganiser = (poll, rid, response) => writeResponse(db, poll, rid ?? `manual-${newId(12)}`, auth.currentUser.uid, response, false);
 
@@ -180,7 +181,7 @@ export async function getMyResponse(id) {
 }
 export const getVisibleResponses = async id => (await fb.getDocs(sub(guestDb, id, 'responses'))).docs.map(readResponse).sort(byTime);
 export async function getClaims(id, d = guestDb) {
-  return (await fb.getDocs(sub(d, id, 'claims'))).docs.map(c => ({ slot: c.id.split('__')[0], n: +c.id.split('__')[1], rid: c.data().rid, ref: c.ref }));
+  return (await fb.getDocs(sub(d, id, 'claims'))).docs.map(c => ({ slot: c.id.split('__')[0], n: +c.id.split('__')[1], who: c.id.split('__')[1], rid: c.data().rid, ref: c.ref }));
 }
 export async function submitResponse(poll, response) {
   await guestAuth.authStateReady();
@@ -191,12 +192,16 @@ export async function submitResponse(poll, response) {
   return writeResponse(guestDb, poll, u.uid, u.uid, response, true);
 }
 
+/** The dates that others marked, without names. The id of each is only used to leave out one's own. */
+export const getTally = async id => (await fb.getDocs(sub(guestDb, id, 'tally'))).docs.map(d => ({ id: d.id, answers: d.data().answers }));
+
 export class SlotFull extends Error {}
 
 async function writeResponse(d, poll, rid, uid, response, notify) {
   for (let attempt = 0; ; attempt++) {
     const batch = fb.writeBatch(d);
     batch.set(fb.doc(d, 'polls', poll.id, 'responses', rid), { ...response, uid, updatedAt: fb.serverTimestamp() });
+    if (poll.type === 'dates') batch.set(fb.doc(d, 'polls', poll.id, 'tally', rid), { answers: response.answers });
     let claiming = false;
     if (Object.keys(poll.caps ?? {}).length) {
       const claims = await getClaims(poll.id, d);
@@ -215,5 +220,83 @@ async function writeResponse(d, poll, rid, uid, response, notify) {
       // Someone else took the same place between reading and writing: look again.
       if (!claiming || attempt >= 4 || e.code !== 'permission-denied') throw e;
     }
+  }
+}
+
+// ---- Allocation of a preference ranking, only for the organiser
+
+const allocationRef = id => fb.doc(db, 'polls', id, 'private', 'allocation');
+export const getAllocation = async id => (await fb.getDoc(allocationRef(id))).data() ?? null;
+/** `share` holds the time of each respondent, as [response id, time id or null], when the organiser confirms the allocation or takes it back. */
+export async function saveAllocation(id, data, share = []) {
+  for (let i = 0; i < share.length; i += 200) { const b = fb.writeBatch(db); for (const [rid, slot] of share.slice(i, i + 200)) { const ref = fb.doc(db, 'polls', id, 'allocated', rid); slot ? b.set(ref, { slot }) : b.delete(ref); } await b.commit(); }
+  const b = fb.writeBatch(db); data ? b.set(allocationRef(id), data) : b.delete(allocationRef(id)); await b.commit();
+}
+/** The confirmed time of the person in this browser, as the id of the time. */
+export const getAllocated = async id => (await fb.getDoc(fb.doc(guestDb, 'polls', id, 'allocated', guestId()))).data()?.slot ?? null;
+
+// ---- Cascading bookings
+
+/** An ID as people may type it: capitals, spaces and hyphens do not count. */
+export const plainCode = code => String(code).normalize('NFKC').toUpperCase().replace(/[\s\p{Pd}]/gu, '');
+/** The name of the document that an ID opens. The ID itself is only stored in the organiser's private table. */
+export async function ticketId(id, code) {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${id}:${plainCode(code)}`));
+  return [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+export const getCascade = async id => (await fb.getDoc(fb.doc(db, 'polls', id, 'private', 'cascade'))).data() ?? null;
+/** The documents that a cascade writes for its respondents, by path, to save only what changed. */
+export async function getCascadeDocs(id) {
+  const out = new Map();
+  for (const name of ['tickets', 'people']) for (const d of (await fb.getDocs(sub(db, id, name))).docs) out.set(`${name}/${d.id}`, d.data());
+  return out;
+}
+/** `changes`: pairs of a path below the poll and its new contents, or null to delete it. With `poll`, those fields change in the last step. */
+export async function saveCascade(id, changes, poll = null) {
+  for (let i = 0; i < changes.length || (poll && !i); i += 200) {
+    const batch = fb.writeBatch(db);
+    for (const [path, data] of changes.slice(i, i + 200)) { const ref = fb.doc(db, 'polls', id, ...path.split('/')); data ? batch.set(ref, data) : batch.delete(ref); }
+    if (poll && i + 200 >= changes.length) batch.update(pollRef(db, id), { ...poll, updatedAt: Date.now() });
+    await batch.commit();
+  }
+}
+export async function saveCascadeResponse(id, rid, response) {
+  const batch = fb.writeBatch(db);
+  batch.set(fb.doc(db, 'polls', id, 'responses', rid), { comment: '', invite: '', ...response, uid: response.uid ?? auth.currentUser.uid, updatedAt: fb.serverTimestamp() });
+  await batch.commit();
+}
+export async function getTicket(id, code) {
+  const ticket = await ticketId(id, code), s = await fb.getDoc(fb.doc(guestDb, 'polls', id, 'tickets', ticket));
+  return s.exists() ? { ...s.data(), ticket } : null;
+}
+export const getPeople = async id => (await fb.getDocs(sub(guestDb, id, 'people'))).docs.map(d => ({ id: d.id, ...d.data() }));
+/** The response with this id if it came from this browser, null if there is none, and { other: true } if it came from elsewhere. */
+export async function getCascadeResponse(id, rid) {
+  await guestAuth.authStateReady();
+  try { const s = await fb.getDoc(fb.doc(guestDb, 'polls', id, 'responses', rid)); return s.exists() ? readResponse(s) : null; }
+  catch (e) { if (e.code !== 'permission-denied') throw e; return { other: true }; }
+}
+export async function guestReady() { await guestAuth.authStateReady(); return guestId() ?? (await fb.signInAnonymously(guestAuth)).user.uid; }
+export const guestKnown = async () => { await guestAuth.authStateReady(); return guestId(); };
+/** Sends a response. In the last stage it also holds the time for everyone who must be present, so that the database refuses a second booking. */
+export async function submitCascade(poll, rid, response) {
+  const uid = await guestReady(), slot = poll.books ? Object.keys(response.answers)[0] : null, ref = name => fb.doc(guestDb, 'polls', poll.id, 'claims', name);
+  for (let attempt = 0; ; attempt++) {
+    const batch = fb.writeBatch(guestDb), data = { comment: '', invite: '', ...response, uid, updatedAt: fb.serverTimestamp() };
+    if (poll.books) {
+      const claims = await getClaims(poll.id), mine = claims.filter(c => c.rid === rid), taken = new Map(claims.filter(c => c.slot === slot).map(c => [c.who, c.rid]));
+      const want = slot ? [...response.team] : [];
+      if (slot && poll.rooms) {
+        const had = mine.find(c => c.slot === slot && /^\d+$/.test(c.who))?.who, room = had ?? Array.from({ length: poll.rooms }, (_, i) => String(i)).find(n => !taken.has(n));
+        if (room === undefined) throw new SlotFull(slot);
+        want.push(room); data.room = +room;
+      }
+      if (want.some(w => taken.has(w) && taken.get(w) !== rid)) throw new SlotFull(slot);
+      for (const c of mine) if (c.slot !== slot || !want.includes(c.who)) batch.delete(c.ref);
+      for (const w of want) if (!taken.has(w)) batch.set(ref(`${slot}__${w}`), { uid, rid });
+    }
+    batch.set(fb.doc(guestDb, 'polls', poll.id, 'responses', rid), data);
+    batch.set(fb.doc(guestDb, 'queue', `${poll.id}_response_${uid}`), { pollId: poll.id, kind: 'response', at: fb.serverTimestamp(), rid });
+    try { return await batch.commit(); } catch (e) { if (!slot || attempt >= 3 || e.code !== 'permission-denied') throw e; }
   }
 }

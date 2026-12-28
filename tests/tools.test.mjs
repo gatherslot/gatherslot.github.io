@@ -1,0 +1,136 @@
+// The date finder, the allocation of a ranking and cascading bookings in Chromium, with the colours of every set checked for contrast.
+import test, { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { extname } from 'node:path';
+import { execFileSync } from 'node:child_process';
+const require = createRequire(import.meta.url);
+let chromium; try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim() + '/playwright')); }
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const shots = process.env.SHOTS; if (shots) mkdirSync(shots, { recursive: true });
+const who = process.env.WHO ?? 'tess'; let server, browser, base, org; const errors = [], poor = new Set();
+const page = async context => {
+  const c = context ?? await browser.newContext({ timezoneId: 'Europe/London', locale: 'en-GB', acceptDownloads: true, viewport: { width: 390, height: 800 } }), p = await c.newPage(); p.setDefaultTimeout(9000);
+  p.on('pageerror', e => errors.push(e.message)); p.on('console', m => { if (m.type() === 'error') errors.push(m.text()); }); p.on('dialog', d => d.accept()); return p;
+};
+const press = (p, name, o = {}) => p.getByRole('button', { name, ...o }).click(), see = (p, text) => p.getByText(text).first().waitFor();
+/** Everything that is too faint against what is behind it, at 4.5 to 1, or 3 to 1 for large text. */
+const faint = p => p.evaluate(() => {
+  const rgb = c => { const m = c.match(/[\d.]+/g).map(Number), k = c.startsWith('color(') ? 255 : 1; return [m[0] * k, m[1] * k, m[2] * k, m[3] ?? 1]; }, lum = c => { const [r, g, b] = c.slice(0, 3).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+  const out = [];
+  for (const e of document.querySelectorAll('main *, dialog *')) {
+    const text = [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()), mark = e.matches('.icon'); if (!text && !mark || !e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || e.closest(':disabled, .off, svg, option, .sets')) continue;
+    let under = [255, 255, 255], found = false; for (let x = e; x && !found; x = x.parentElement) { const b = rgb(getComputedStyle(x).backgroundColor); if (b[3] > .9) { under = b; found = true; } }
+    const s = getComputedStyle(e), a = lum(rgb(s.color)), b = lum(under), ratio = (Math.max(a, b) + .05) / (Math.min(a, b) + .05), size = parseFloat(s.fontSize), large = mark || size >= 24 || (size >= 18.66 && +s.fontWeight >= 700);
+    if (ratio < (large ? 3 : 4.5)) out.push(`${e.tagName}.${e.className} "${e.textContent.trim().slice(0, 24)}" ${ratio.toFixed(2)}`);
+  }
+  return out;
+});
+/** Looks at one page on a computer, a phone and a small phone, in light and dark, and in all colour sets. */
+async function check(p, name) {
+  for (const [w, height] of [[1200, 900], [390, 800], [320, 700]]) {
+    await p.setViewportSize({ width: w, height }); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} is wider than ${w}`);
+    if (shots) await p.screenshot({ path: `${shots}/t-${name}-${w}.png`, fullPage: true });
+  }
+  await p.setViewportSize({ width: 390, height: 800 });
+  await p.addStyleTag({ content: '* { transition: none !important; animation: none !important; }' });
+  const was = await p.evaluate(() => [document.documentElement.dataset.theme, document.documentElement.dataset.answers]);
+  for (const theme of ['light', 'dark']) for (const set of ['standard', ...await p.evaluate(() => [...new Set([...document.styleSheets].flatMap(s => [...s.cssRules]).flatMap(r => [...(r.selectorText ?? '').matchAll(/data-answers=["']?([\w-]+)/g)].map(m => m[1])))])]) {
+    await p.evaluate(([t, a]) => { document.documentElement.dataset.theme = t; document.documentElement.dataset.answers = a; dispatchEvent(new Event('themechange')); }, [theme, set]);
+    for (const x of await faint(p)) poor.add(`${name}, ${theme}, ${set}: ${x}`);
+    if (shots && theme === 'dark' && set === 'standard') await p.screenshot({ path: `${shots}/t-${name}-dark.png`, fullPage: true });
+  }
+  await p.evaluate(([t, a]) => { document.documentElement.dataset.theme = t; document.documentElement.dataset.answers = a; dispatchEvent(new Event('themechange')); }, was);
+}
+const start = async (title, type) => { await org.goto(`${base}?emulator=${who}#/new`); await org.reload(); await org.getByRole('radio', { name: type }).check(); await org.getByLabel('Title').fill(title); };
+const times = async list => { for (const [d, a, b] of list) { await org.getByLabel('Date', { exact: true }).fill(`2027-07-${d}`); await org.getByLabel('Start', { exact: true }).fill(a); await org.getByLabel('End', { exact: true }).fill(b); await press(org, 'Add time'); } };
+const save = async () => { await press(org, 'Save and get link'); return org.getByLabel('Link to share').inputValue(); };
+const row = (p, i) => p.locator('.slot.two').nth(i).locator('button');
+
+before(async () => {
+  server = createServer((q, r) => { try { const d = readFileSync('.' + q.url.split('?')[0].replace(/\/$/, '/index.html')); r.writeHead(200, { 'content-type': types[extname(q.url.split('?')[0]) || '.html'] ?? 'text/plain' }); r.end(d); } catch { r.writeHead(404); r.end(); } });
+  await new Promise(r => server.listen(0, '127.0.0.1', r)); base = `http://127.0.0.1:${server.address().port}/`; browser = await chromium.launch();
+  org = await page(); await org.goto(`${base}?emulator=${who}#/signin`); await org.getByRole('button', { name: /Sign in with Google/ }).click(); await org.getByRole('link', { name: 'New poll' }).waitFor();
+});
+after(async () => { await browser?.close(); server?.close(); });
+
+test('six cards of the same size, each with an example', async () => {
+  const p = await page(); await p.goto(base); await p.locator('.kind').first().waitFor();
+  for (const w of [1200, 390]) { await p.setViewportSize({ width: w, height: 800 }); const sizes = await p.locator('.kind').evaluateAll(l => l.map(e => { const b = e.getBoundingClientRect(); return `${Math.round(b.width)}x${Math.round(b.height)}`; })); assert.equal(sizes.length, 6); assert.equal(new Set(sizes).size, 1, sizes.join()); }
+  await p.setViewportSize({ width: 1200, height: 900 });
+  await p.getByRole('button', { name: /^Date finder/ }).click(); await see(p, 'Press a date once if you are available'); await check(p, 'home-dates'); await p.setViewportSize({ width: 1200, height: 900 });
+  await p.getByRole('button', { name: /^Cascading bookings/ }).click(); await see(p, 'what is left for the next person'); await check(p, 'home-cascade');
+  await p.getByRole('button', { name: 'Judge, Tue 11:00: available', exact: true }).click(); assert.ok(await p.getByRole('button', { name: 'Presenter, Tue 11:00', exact: true }).isDisabled());
+});
+test('date finder: mark, see numbers only, edit, results and chosen dates', async () => {
+  await start('Weekend away', /^Date finder/); assert.equal(await org.locator('[name=timezone]').isVisible(), false); await press(org, 'Save and get link'); await see(org, 'Fill in the first and last date.');
+  await org.getByLabel('First date').fill('2027-07-01'); await org.getByLabel('Last date').fill('2027-08-15'); await see(org, '46 dates on the calendar.'); await org.getByLabel('What respondents see of others').selectOption('count'); await check(org, 'dates-editor');
+  const url = await save(), day = (p, d) => p.getByRole('button', { name: new RegExp(`^\\w+ ${d} July:`) }), a = await page(), b = await page();
+  await a.goto(url); await see(a, 'Others with this link see how many people are available on each date, without names or comments.');
+  await press(a, 'Submit response'); await see(a, 'Mark at least one date first.');
+  for (const d of [9, 10, 11]) await day(a, d).click(); for (const d of [16, 16, 17, 17, 17]) await day(a, d).click();
+  assert.match(await day(a, 16).getAttribute('aria-label'), /not available/); assert.match(await day(a, 17).getAttribute('aria-label'), /no answer/);
+  await a.getByLabel('Your name').fill('Ann'); await a.getByLabel('Comment (optional)').fill('Not before noon'); await check(a, 'dates-form'); await press(a, 'Submit response');
+  await see(a, 'Response submitted'); await see(a, 'Fri 9 July to Sun 11 July'); await check(a, 'dates-sent');
+  await b.goto(url); assert.match(await day(b, 10).getAttribute('aria-label'), /1 other available/); assert.equal((await b.locator('main').innerText()).includes('Ann'), false);
+  for (const d of [10, 11]) await day(b, d).click(); await b.getByLabel('Your name').fill('Bo'); await press(b, 'Submit response'); await see(b, 'Response submitted');
+  await press(b, 'Edit response'); await day(b, 12).click(); await press(b, 'Submit response'); await see(b, 'Sat 10 July to Mon 12 July');
+  await press(b, 'Edit response'); await day(b, 20).click(); await press(b, 'Cancel'); assert.match(await day(b, 20).getAttribute('aria-label'), /no answer/);
+  await org.reload(); await see(org, 'Dates by availability'); assert.match(await org.locator('.date-card').first().innerText(), /Sat 10 July to Sun 11 July[\s\S]*2 of 2/); await check(org, 'dates-results');
+  const [file] = await Promise.all([org.waitForEvent('download'), press(org, 'Download CSV')]); assert.match(readFileSync(await file.path(), 'utf8'), /Available/);
+  await org.getByText('Announce the dates (optional)').click(); assert.equal(await org.getByLabel('First date').inputValue(), '2027-07-10'); await press(org, 'Save choice'); await org.locator('.announce .add-cal summary').waitFor();
+  await a.reload(); await see(a, 'Chosen dates'); await a.locator('.add-cal summary').click(); const links = await a.locator('.cal-menu a').evaluateAll(l => l.map(e => e.href));
+  assert.equal(links.length, 4); assert.match(links[0], /dates=20270710%2F20270712/); assert.match(links[3], /st=20270710&et=20270711/); await check(a, 'dates-chosen');
+});
+test('allocation: suggest, move, confirm, and a respondent sees only their own time', async () => {
+  await start('Reading group', /^Preference ranking/); await times([['05', '09:00', '10:00'], ['05', '14:00', '16:00'], ['06', '11:00', '12:00']]); const url = await save();
+  const rank = async (name, order, no = []) => { const p = await page(); await p.goto(url); for (const i of order) await p.locator('.choose-rank').nth(i).click(); for (const i of no) await p.locator('.cant').nth(i).click(); assert.equal(await p.getByText(/allocat/i).count(), 0); await p.getByLabel('Your name').fill(name); await press(p, 'Review response'); await press(p, 'Submit response'); await see(p, 'has been saved'); return p; };
+  const ann = await rank('Ann', [0, 1], [2]), bo = await rank('Bo', [0, 2]); await rank('Cy', [0], [1, 2]);
+  await org.reload(); await press(org, 'Allocate times'); assert.equal(await org.locator('.spaces input').count(), 3); for (let i = 0; i < 3; i++) { await org.locator('.spaces input').nth(i).fill('1'); await org.locator('.spaces input').nth(i).blur(); } await check(org, 'allocation-setup');
+  await press(org, 'Suggest an allocation'); await see(org, 'Everyone has a time.'); assert.match(await org.locator('.al-time').first().innerText(), /Cy/); await check(org, 'allocation-time');
+  await press(org, 'Describe the allocation methods'); await check(org, 'allocation-methods'); await press(org, 'Use First-choice maximisation'); await org.locator('dialog').waitFor({ state: 'detached' });
+  await press(org, 'By person'); await check(org, 'allocation-person'); await press(org, 'Table', { exact: true }); await org.getByText('Compare methods').click(); await check(org, 'allocation-table'); await press(org, 'By time');
+  await ann.reload(); await ann.locator('.choose-rank').first().waitFor(); assert.equal(await ann.getByText('Your allocated time').count(), 0);
+  await press(org, 'Confirm and show times'); await see(org, 'Visible to respondents'); await org.waitForTimeout(400); await ann.reload(); await see(ann, 'Your allocated time'); assert.match(await ann.locator('.final').innerText(), /Mon, 5 Jul 2027, 14:00/); await ann.locator('.add-cal summary').click(); assert.equal(await ann.locator('.cal-menu a').count(), 4); await check(ann, 'allocation-respondent');
+  await press(org, 'Move Ann', { exact: true }); await org.locator('dialog').getByRole('button', { name: /09:00/ }).click(); await see(org, 'is full'); await org.locator('dialog').getByRole('button', { name: /^Add a space/ }).click(); await see(org, 'Changed since you confirmed it');
+  await org.waitForTimeout(400); await org.reload(); await see(org, 'Changed since you confirmed it'); await see(org, 'Placed by you'); await rank('Di', [2]); await org.reload(); await see(org, 'Di responded after this allocation was made'); await press(org, 'Update the allocation'); await check(org, 'allocation-decision');
+  await press(org, 'Hide the times'); await org.waitForTimeout(400); await bo.reload(); await bo.locator('.choose-rank').first().waitFor(); assert.equal(await bo.getByText('Your allocated time').count(), 0);
+});
+test('cascading bookings with IDs, from the first stage to the schedule', async () => {
+  await start('Thesis presentations', /^Cascading bookings/); assert.equal(await org.locator('[name=deadline]').isVisible(), false); await times([['05', '09:00', '10:00'], ['05', '14:00', '15:00'], ['06', '11:00', '12:00']]); await check(org, 'cascade-editor'); await save().catch(() => {});
+  await org.getByLabel('Stage 1, category 1', { exact: true }).fill('Judge'); await press(org, 'Add a category to stage 1'); await org.getByLabel('Stage 1, category 2', { exact: true }).fill('Mentor'); await org.getByLabel('Stage 2, category 1', { exact: true }).fill('Presenter'); await check(org, 'cascade-setup');
+  await press(org, 'Open stage 1'); await see(org, 'Send this link to the respondents of stage 1'); const one = await org.getByLabel('Link to share').inputValue();
+  const mark = async (name, cat, yes) => { const p = await page(); await p.goto(one); await p.getByLabel('Your name').fill(name); await p.getByLabel('Your category').selectOption({ label: cat }); for (let i = 0; i < 3; i++) await row(p, i).nth(yes.includes(i) ? 0 : 1).click(); if (name === 'Jo') await check(p, 'cascade-first'); await press(p, 'Submit response'); await see(p, 'Response submitted'); return p; };
+  const jo = await mark('Jo', 'Judge', [0, 1]); await check(jo, 'cascade-first-sent'); assert.equal((await jo.locator('main').innerText()).toLowerCase().includes('stage'), false); await mark('Max', 'Mentor', [1, 2]);
+  await press(org, 'Refresh'); await see(org, 'Responses (2)'); await check(org, 'cascade-running'); await press(org, 'Close stage 1 and prepare stage 2'); await see(org, 'Check the responses so far');
+  await jo.reload(); await see(jo, 'Responses can no longer be changed here');
+  await org.getByLabel('Name, row 1', { exact: true }).fill('Pia'); await org.getByLabel('Judge, row 1', { exact: true }).selectOption({ label: 'Jo' }); await org.getByLabel('Mentor, row 1', { exact: true }).selectOption({ label: 'Max' });
+  await org.locator('.xs input[type=file]').setInputFiles({ name: 'list.csv', mimeType: 'text/csv', buffer: Buffer.from('Name,ID,Judge\nQuin,20451,Jo\nRae,20452,Jo\n') }); await see(org, '2 respondents added.'); await check(org, 'cascade-prepare');
+  const code = await org.getByLabel('ID, row 1', { exact: true }).inputValue(); assert.match(code, /^[A-HJ-NP-Z2-9]{8}$/); await org.getByLabel('Show respondents who they depend on').check(); await press(org, 'Open stage 2'); await see(org, 'Send this link to the respondents of stage 2'); const two = await org.getByLabel('Link to share').inputValue();
+  const p = await page(); await p.goto(two); await p.getByLabel('ID', { exact: true }).fill('WRONG123'); await press(p, 'Continue'); await see(p, 'This ID was not found.'); await check(p, 'cascade-id');
+  await p.getByLabel('ID', { exact: true }).fill(`${code.slice(0, 4).toLowerCase()} ${code.slice(4)}`); await press(p, 'Continue'); await see(p, '1 time is available to you.'); await see(p, 'Jo (judge) and Max (mentor)'); await see(p, 'Pia');
+  // An ID that can be guessed shows no name and nobody else.
+  const q = await page(); await q.goto(`${two}/20451`); await see(q, '2 times are available to you.'); assert.equal(/Quin|Jo\b/.test(await q.locator('main').innerText()), false); await q.locator('.tpick').nth(1).click();
+  await p.locator('.tpick').first().click(); await check(p, 'cascade-book'); await press(p, 'Submit response'); await see(p, 'Response submitted'); await p.locator('.add-cal summary').click(); assert.equal(await p.locator('.cal-menu a').count(), 4); await check(p, 'cascade-booked');
+  await q.getByText('Someone has just taken that time.').waitFor(); await see(q, '1 time is available to you.'); await q.locator('.tpick').first().click(); await press(q, 'Submit response'); await see(q, 'Response submitted');
+  // The same ID in another browser cannot open the response.
+  const other = await page(); await other.goto(`${two}/${code}`); await see(other, 'This ID has already been used'); assert.equal((await other.locator('main').innerText()).includes('Pia'), false);
+  const none = await page(); await none.goto(`${two}/20452`); await see(none, 'No time is available to you'); await check(none, 'cascade-none'); await press(none, 'Ask the organiser for another time'); await see(none, 'Request sent to the organiser');
+  await org.reload(); await see(org, 'Rae asked for another time'); assert.match(await org.locator('main').innerText(), /Pia/); await check(org, 'cascade-schedule');
+  const [file] = await Promise.all([org.waitForEvent('download'), press(org, 'Download IDs and links')]); assert.match(file.suggestedFilename(), /links\.xlsx$/);
+  // The organiser takes a booking back, and the time opens again for that ID in any browser.
+  await press(org, 'Remove the booking of Pia'); await org.waitForTimeout(1200); await other.reload(); await see(other, '1 time is available to you.');
+  await org.goto(`${base}?emulator=${who}#/`); await org.getByRole('button', { name: 'Delete Thesis presentations' }).click(); await see(org, 'Deleted.');
+});
+test('cascading bookings where respondents select who must be present', async () => {
+  await start('Clinic', /^Cascading bookings/); await times([['05', '09:00', '10:00'], ['06', '11:00', '12:00']]); await save().catch(() => {}); await org.getByLabel('Stage 1, category 1', { exact: true }).fill('Nurse'); await press(org, 'Open stage 1'); await see(org, 'stage 1'); const one = await org.getByLabel('Link to share').inputValue();
+  const a = await page(); await a.goto(one); await a.getByLabel('Your name').fill('Noor'); await see(a, 'may show your name and available times'); await row(a, 0).nth(0).click(); await press(a, 'Submit response'); await see(a, '1 time still needs an answer.'); await row(a, 1).nth(0).click(); await press(a, 'Submit response'); await see(a, 'Response submitted');
+  await press(org, 'Close stage 1 and prepare stage 2'); await see(org, 'Check the responses'); await org.getByLabel('Selected by the respondent').check(); await press(org, 'Open stage 2'); await see(org, 'Schedule'); const two = await org.getByLabel('Link to share').inputValue();
+  const b = await page(); await b.goto(two); await b.getByLabel('Your name').fill('Bo'); await b.getByLabel('Noor').check(); await check(b, 'cascade-select'); await press(b, 'Continue'); await b.locator('.tpick').first().click(); await press(b, 'Submit response'); await see(b, 'Response submitted');
+  await b.reload(); await see(b, 'Response submitted'); await press(b, 'Edit response'); await press(b, 'Continue'); await b.locator('.tpick').nth(1).click(); await press(b, 'Submit response'); await see(b, 'Tue, 6 Jul 2027');
+  const c = await page(); await c.goto(two); await c.getByLabel('Your name').fill('Cy'); await c.getByLabel('Noor').check(); await press(c, 'Continue'); await see(c, '1 time is available to you.');
+  await org.reload(); await see(org, 'Bo'); await press(org, 'Close stage 2'); await see(org, 'Reopen stage 1'); await c.reload(); await see(c, 'This form is not open');
+});
+test('no errors on any page, and all text stands out from its background', () => { assert.deepEqual(errors.filter(e => !/status of 40[03]/.test(e)), []); assert.deepEqual([...poor], []); });

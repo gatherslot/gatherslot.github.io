@@ -125,10 +125,10 @@ test('a poll set in another time zone keeps its clock times', async () => {
 test('organiser adds, edits and removes a person, then chooses a time', async () => {
   await org.getByRole('button', { name: 'Add a person' }).click(); await org.locator('dialog .slot').first().getByRole('button', { name: 'Yes', exact: true }).click(); await org.locator('dialog input').fill('Di'); await org.locator('dialog').getByRole('button', { name: 'Save' }).click();
   await org.getByText('3 responses', { exact: true }).waitFor(); await org.getByRole('button', { name: 'Remove Di' }).click(); await org.getByText('2 responses', { exact: true }).waitFor();
-  await org.getByText('Announce a time (optional)').click(); await org.locator('.choose input').first().check(); await org.getByRole('button', { name: 'Save choice' }).click(); await org.getByRole('button', { name: 'Calendar file' }).waitFor();
+  await org.getByText('Announce a time (optional)').click(); await org.locator('.choose input').first().check(); await org.getByRole('button', { name: 'Save choice' }).click(); await org.getByText('Add to calendar', { exact: true }).first().waitFor();
   await org.getByText('Open for answers').waitFor(); // Choosing a time leaves the poll open.
   const p = await page(); await p.goto(link); await p.getByText('Chosen time').waitFor(); await shot(p, '5-chosen');
-  const [d] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Calendar file' }).click()]); assert.match(readFileSync(await d.path(), 'utf8'), /BEGIN:VEVENT/);
+  const [d] = await Promise.all([p.waitForEvent('download'), p.getByText('Add to calendar', { exact: true }).click().then(() => p.getByText('Apple or other calendar (file)').click())]); assert.match(readFileSync(await d.path(), 'utf8'), /BEGIN:VEVENT/);
   assert.equal(await p.getByLabel('Your name').count(), 1);
 });
 test('organiser opens and closes the poll from the overview, now or on a date', async () => {
@@ -234,7 +234,7 @@ test('another organiser cannot open the results, and delete removes the poll', a
   const p = await page(); await p.goto(link); await p.getByText('does not lead to a poll').waitFor();
 });
 test('the home page has an example of each type of poll', async () => {
-  const NAMES = ['Group poll', 'Preference ranking', 'Sign-up sheet', 'Booking page'];
+  const NAMES = ['Group poll', 'Date finder', 'Preference ranking', 'Sign-up sheet', 'Booking page', 'Cascading bookings'];
   for (const [width, height] of [[1200, 900], [390, 800], [320, 700]]) {
     const c = await browser.newContext({ viewport: { width, height }, hasTouch: width < 760, timezoneId: 'Europe/London', locale: 'en-GB' }), p = await c.newPage(); p.setDefaultTimeout(10000); p.on('pageerror', e => errors.push(e.message));
     await p.goto(base); await p.locator('.landing .slot').first().waitFor();
@@ -252,19 +252,19 @@ test('the home page has an example of each type of poll', async () => {
     };
     await check(NAMES[0]); const top = await at(), wide = await sizes(); assert.equal(new Set(wide).size, 1); assert.equal(await p.getByRole('button', { name: 'Sign in with Google' }).count(), 0);
     await p.locator('.example').getByRole('button', { name: 'Grid', exact: true }).click(); assert.equal(await p.locator('.example .cell').count(), 5);
-    await go(NAMES[1]); assert.equal(await p.locator('.example .rank-row').count(), 4); assert.deepEqual(await sizes(), wide); if (!phone) assert.equal(await at(), top);
-    await go(NAMES[2]); if (!phone) assert.equal(await at(), top);
+    await go(NAMES[2]); assert.equal(await p.locator('.example .rank-row').count(), 4); assert.deepEqual(await sizes(), wide); if (!phone) assert.equal(await at(), top);
+    await go(NAMES[3]); if (!phone) assert.equal(await at(), top);
     assert.deepEqual((await p.locator('.example .pick').allInnerTexts()).map(t => t.trim().replace(/\s+/g, ' ')), ['Selected 4 of 8 left', 'Full', '2 of 10 left', '11 of 40 left']); await p.locator('.example .pick').nth(2).click(); assert.match(await p.locator('.example .pick').nth(2).innerText(), /1 of 10 left/);
-    await go(NAMES[3]); await p.locator('.example .pick').nth(2).click(); assert.deepEqual((await p.locator('.example .pick').allInnerTexts()).map(t => t.trim()), ['Full', 'Free', 'Selected', 'Full', 'Free']);
+    await go(NAMES[4]); await p.locator('.example .pick').nth(2).click(); assert.deepEqual((await p.locator('.example .pick').allInnerTexts()).map(t => t.trim()), ['Full', 'Free', 'Selected', 'Full', 'Free']);
     if (phone) {
       // Swiping to a card does the same as pressing it.
       const cdp = await c.newCDPSession(p), swipe = async (place, dx, held) => { await p.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(250); const b = await p.locator(place).boundingBox(), y = b.y + b.height / 2; let x = b.x + b.width / 2 - dx / 2; const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points }); await touch('touchStart', [{ x, y }]); for (let i = 0; i < 8; i++) { x += dx / 8; await touch('touchMove', [{ x, y }]); await p.waitForTimeout(16); } if (held) await held(); await touch('touchEnd', []); };
-      await swipe('.kinds', 150); await check(NAMES[2]); await swipe('.kinds', 230, async () => {
+      await swipe('.kinds', 150); await check(NAMES[3]); await swipe('.kinds', 230, async () => {
         // The card changes while the finger is still on the screen.
-        await p.waitForTimeout(50); assert.equal(await p.locator('.kind[aria-pressed=true] b').innerText(), NAMES[1]); assert.equal(await p.locator('.example .rank-row').count(), 4);
-      }); await check(NAMES[1]); await swipe('.kinds', -150); await check(NAMES[2]); await swipe('.kinds', -150); await check(NAMES[3]);
-      await p.setViewportSize({ width: 1000, height: 800 }); await tab(NAMES[2]).click(); await p.setViewportSize({ width, height }); await check(NAMES[2]);
-    } else await go(NAMES[2]);
+        await p.waitForTimeout(50); assert.equal(await p.locator('.kind[aria-pressed=true] b').innerText(), NAMES[2]); assert.equal(await p.locator('.example .rank-row').count(), 4);
+      }); await check(NAMES[2]); await swipe('.kinds', -150); await check(NAMES[3]); await swipe('.kinds', -150); await check(NAMES[4]);
+      await p.setViewportSize({ width: 1000, height: 800 }); await tab(NAMES[3]).click(); await p.setViewportSize({ width, height }); await check(NAMES[3]);
+    } else await go(NAMES[3]);
     assert.match(await p.locator('.example .pick').nth(2).innerText(), /Selected/);
     await p.getByRole('link', { name: 'Sign in to set up a poll' }).click(); await p.getByRole('button', { name: 'Sign in with Google' }).waitFor(); assert.equal(await p.locator('.landing').count(), 0); await shot(p, `h-${width}-sign-in`);
     // The sign-in options are in the middle of the page at every width.

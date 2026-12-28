@@ -1,6 +1,7 @@
 // Pure functions for slots, results and exports. No DOM and no database, so they can be unit tested.
 export const HOUR = 3600e3, DAY = 24 * HOUR;
 export const ANSWERS = { y: 'Yes', m: 'If need be', n: 'No' };
+export const DATES = { y: 'Available', n: 'Not available' };
 export const CANT = 'Can’t attend';
 export const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -191,13 +192,13 @@ export const isOpen = (poll, now = Date.now()) => !poll.closed && (!poll.deadlin
 export function resultRows(poll, responses, tz) {
   if (poll.type === 'rank') return rankRows(poll, responses, tz);
   const slots = sortSlots(poll.slots), t = tally(slots, responses);
-  const word = poll.type === 'poll' ? ANSWERS : { y: 'Booked' };
+  const word = poll.type === 'poll' ? ANSWERS : poll.type === 'dates' ? DATES : { y: 'Booked' };
   const rows = [
-    ['Name', ...slots.map(s => fmtSlot(s, tz) + (s.label ? ` (${s.label})` : '')), 'Comment', 'Last updated'],
+    ['Name', ...slots.map(s => (poll.type === 'dates' ? fmtDay(s, tz) : fmtSlot(s, tz)) + (s.label ? ` (${s.label})` : '')), 'Comment', 'Last updated'],
     ...responses.map(r => [r.name, ...slots.map(s => word[r.answers?.[s.id]] ?? ''), r.comment ?? '', r.updatedAt ? fmtMoment(r.updatedAt, tz) : '']),
   ];
   const total = (label, k) => rows.push([label, ...slots.map(s => t.get(s.id)[k]), '', '']);
-  if (poll.type === 'poll') { total('Total yes', 'y'); total('Total if need be', 'm'); total('Total no', 'n'); } else total('Total booked', 'y');
+  if (poll.type === 'poll') { total('Total yes', 'y'); total('Total if need be', 'm'); total('Total no', 'n'); } else if (poll.type === 'dates') { total('Total available', 'y'); total('Total not available', 'n'); } else total('Total booked', 'y');
   return rows;
 }
 
@@ -222,6 +223,8 @@ export const toCsv = rows => '\ufeff' + rows.map(r => r.map(c => {
 }).join(',')).join('\r\n');
 
 const icsTime = ms => new Date(ms).toISOString().replace(/[-:]|\.\d{3}/g, '');
+/** Yahoo reads every time as local time, so it gets the time on the clock of this device. */
+const localTime = ms => icsTime(toWall(ms, localZone())).slice(0, -1);
 const icsDate = ms => icsTime(ms).slice(0, 8);
 const icsText = t => String(t).replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1');
 function fold(line) {
@@ -247,13 +250,26 @@ export function toIcs(poll, slots, url, now = Date.now()) {
   }
   return [...lines, 'END:VCALENDAR', ''].map(fold).join('\r\n');
 }
-export function googleCalendarUrl(poll, s, url) {
-  const t = s.allDay ? icsDate : icsTime;
-  return 'https://calendar.google.com/calendar/render?' + new URLSearchParams({
-    action: 'TEMPLATE', text: poll.title, dates: `${t(s.start)}/${t(s.end)}`,
-    details: [poll.description, url].filter(Boolean).join('\n\n'), location: poll.location ?? '',
-  });
+/** Links that open someone's own calendar with the event filled in. `guests` are email addresses, which only an organiser has. Nothing is sent until they save it there. */
+export function calendarLinks(poll, s, url, guests = []) {
+  const t = s.allDay ? icsDate : icsTime, text = poll.title + (s.label ? ` (${s.label})` : ''), details = [poll.description, url].filter(Boolean).join('\n\n'), place = poll.location ?? '';
+  const iso = ms => (s.allDay ? new Date(ms).toISOString().slice(0, 10) : new Date(ms).toISOString().replace('.000', ''));
+  const outlook = host => `https://${host}/calendar/0/deeplink/compose?${new URLSearchParams({ path: '/calendar/action/compose', rru: 'addevent', subject: text, startdt: iso(s.start), enddt: iso(s.end), ...(s.allDay ? { allday: 'true' } : {}), body: details, location: place, ...(guests.length ? { to: guests.join(',') } : {}) }).toString().replaceAll('+', '%20')}`;
+  return [
+    ['Google Calendar', 'https://calendar.google.com/calendar/render?' + new URLSearchParams({ action: 'TEMPLATE', text, dates: `${t(s.start)}/${t(s.end)}`, details, location: place, ...(guests.length ? { add: guests.join(',') } : {}) })],
+    ['Outlook.com or Hotmail', outlook('outlook.live.com')],
+    ['Outlook for work or school', outlook('outlook.office.com')],
+    ['Yahoo Calendar', 'https://calendar.yahoo.com/?' + new URLSearchParams({ v: '60', title: text, ...(s.allDay ? { st: icsDate(s.start), et: icsDate(s.end - DAY) } : { st: localTime(s.start), et: localTime(s.end) }), desc: details, in_loc: place, ...(guests.length ? { inv_list: guests.join(',') } : {}) })],
+  ];
 }
+
+/** Whole days in a row as one period, so that a weekend is one event and one line. */
+export function periods(slots) {
+  const out = [];
+  for (const s of sortSlots(slots)) { const last = out.at(-1); if (s.allDay && last?.allDay && last.end === s.start) last.end = s.end; else out.push({ ...s }); }
+  return out;
+}
+export const fmtPeriod = (s, tz) => (s.allDay ? (s.end - s.start > DAY ? `${fmtDay(s, tz)} to ${fmtDay({ start: s.end - DAY, allDay: true }, tz)}` : fmtDay(s, tz)) : fmtSlot(s, tz));
 
 const EMAIL = /[^\s,;<>"'()@]+@[^\s,;<>"'()@]+\.[^\s,;<>"'()@.]+/g;
 export const findEmails = text => [...new Set(text.toLowerCase().match(EMAIL) ?? [])];

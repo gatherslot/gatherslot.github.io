@@ -6,17 +6,23 @@ import { emailTable } from './emails.js';
 import { answerCalendar, board, icon } from './board.js';
 import { forDark, isDark, shade, swatches, themeSwitch } from './display.js';
 import { LAYOUTS, rankBoard, rankCell, rankDemo, rankResults, rankSummary } from './rank.js';
+import { OTHERS, bestDates, dateCalendar, dateExample, dateRange, dateResults, dateSummary } from './dates.js';
+import { allocation } from './allocation.js';
+import { cascadeExample, cascadeManager, cascadePage, freshCascade } from './cascade.js';
+import { addToCalendar, calendarList } from './addtocalendar.js';
 import { RETENTION_DAYS, SIGN_IN } from './config.js';
 
 const main = document.getElementById('main'), top = document.getElementById('top'), foot = document.getElementById('foot');
 const COLOUR = '#2340a8', links = h('div.links');
 const TYPES = {
   poll: ['Group poll', 'Everyone marks the times that suit them.'],
-  rank: ['Preference ranking', 'People put the times in order, best first, and can say why. Use it when most times are possible and you want to know which one people like best.'],
+  dates: ['Date finder', 'People mark whole days on a calendar as available or not available. Use it for a trip, a visit or any event of one or more days.'],
+  rank: ['Preference ranking', 'People put the times in order, best first, and can say why. Use it when most times are possible and you want to know which one people like best. Once people have responded, you can also give each person one of the times.'],
   signup: ['Sign-up sheet', 'People put their name to one or more sessions. Places can be limited.'],
   booking: ['Booking page', 'Each time can be booked once. Works for one-to-one meetings.'],
+  cascade: ['Cascading bookings', 'People respond in two or more stages, and each stage offers only the times that the earlier ones leave. Use it when a booking depends on others, such as a presentation that needs a judge and a mentor.'],
 };
-const FIRST_STEP = { poll: 'Availability', rank: 'Preference ranking', signup: 'Session selection', booking: 'Time selection' };
+const FIRST_STEP = { poll: 'Availability', rank: 'Preference ranking', signup: 'Session selection', booking: 'Time selection', dates: 'Availability' };
 /** Shows a respondent both steps, with the current one marked. */
 const stages = (now, type) => h('ol.stages', { 'aria-label': 'Steps' }, [FIRST_STEP[type], 'Review and submission'].map((name, i) => h('li', i === now ? { 'aria-current': 'step' } : {}, h('small', `Step ${i + 1} of 2`), h('b', name))));
 const CHOOSE = { signup: 'Choose every session you want to join.', booking: 'Choose the time you want to book.' };
@@ -92,6 +98,10 @@ function kindPicture(k) {
   const shapes = {
     poll: () => [...'ssmnssmsn'].map((c, i) => r(1 + i % 3 * 21, 1 + Math.floor(i / 3) * 13.5, 18, 11, c)),
     rank: () => [r(1, 16, 19, 23, 'm'), r(21.5, 3, 19, 36, 's'), r(42, 24, 19, 15, 'l')],
+    // Three periods that overlap on one date.
+    dates: () => [r(1, 9, 30, 9, 'l'), r(11, 20, 40, 9, 'm'), r(21, 31, 40, 8, 'l'), r(21, 3, 10, 36, 's')],
+    // Each stage starts where the one before it leaves off.
+    cascade: () => [r(1, 2, 26, 11, 'l'), r(18, 14.5, 26, 11, 'm'), r(35, 27, 26, 11, 's')],
     // Three people have signed up and there is a place left.
     signup: () => [person(1, 's'), person(17, 's'), person(33, 's'), person(49, 'o')],
     // A calendar page with one time taken.
@@ -108,12 +118,14 @@ function landing() {
   const examples = {
     poll: ['Find a time that suits the whole group.',
       { slots: [slot(0, 9, 10, 'a'), slot(0, 14, 16, 'b'), slot(1, 11, 12, 'c'), slot(3, 9, 10, 'd'), slot(3, 14, 16, 'e')] }, { a: 'y', b: 'm', d: 'n' }],
+    dates: ['Find the dates when most people are free.', {}, {}],
     rank: ['See which time your group likes best.',
       { rankBy: 'sort', slots: [slot(0, 9, 10, 'a'), slot(0, 14, 16, 'b'), slot(1, 11, 12, 'c'), slot(3, 9, 10, 'd')] }, { b: 1, d: 2, a: 3, c: 'n' }],
     signup: ['Let people sign up for your sessions.',
       { slots: [session(0, 18, 19, 'Beginners', 8), session(0, 19, 20, 'Improvers', 6), session(2, 18, 20, 'Open practice', 10), session(4, 19, 21, 'Show evening', 40)] }, { Beginners: 'y' }],
     booking: ['Let everyone book a time of their own.',
       { slots: [slot(0, 9, 10, 'a'), slot(0, 10, 11, 'b'), slot(0, 11, 12, 'c'), slot(1, 14, 15, 'd'), slot(1, 15, 16, 'e')].map(s => ({ ...s, places: 1 })) }, { b: 'y' }],
+    cascade: ['Book times that depend on others.', {}, {}],
   };
   const left = { signup: s => free[s.id], booking: s => (['a', 'd'].includes(s.id) ? 0 : 1) }, box = h('div.example');
   const kinds = Object.keys(examples), tabs = kinds.map(k => h('button.kind', { type: 'button', 'data-type': k, onclick: () => { turn(k); swiping = false; settle(); reach(calm.matches ? 'instant' : 'smooth'); } }, kindPicture(k), h('b', TYPES[k][0]), h('span', examples[k][0])));
@@ -139,6 +151,8 @@ function landing() {
     if (ranking) { given = ranking.read(); ranking = null; }
     tabs.forEach(t => t.setAttribute('aria-pressed', String(t.dataset.type === k)));
     const [, rest, answers] = examples[k], poll = { type: k, ...rest };
+    if (k === 'dates') return box.replaceChildren(h('div.palette', swatches), ...dateExample());
+    if (k === 'cascade') return box.replaceChildren(h('div.palette', swatches), cascadeExample());
     if (k === 'rank') ranking = rankBoard(poll, given.answers, given.reasons, { tz, colours: swatches });
     box.replaceChildren(...[CHOOSE[k] && h('p.lead', CHOOSE[k]),
       (ranking ?? board(poll, answers, { tz, left: left[k], views: k === 'poll', colours: k === 'poll' && swatches })).el].filter(Boolean));
@@ -254,6 +268,7 @@ async function editor(mode, id) {
     zonesFor = day;
   }
 
+  const range = dateRange(poll.type === 'dates' ? poll.slots : [], dirty);
   const emails = emailTable(settings.invitees.map(i => i.email), dirty);
   const rankings = h('fieldset.rankings', { hidden: poll.type !== 'rank' }, h('legend', 'Ranking layout'),
     h('p.quiet', 'All five lead to the same kind of results. Press “Try it” for a demo with example times, where you can rank them yourself and see what you would get.',
@@ -262,28 +277,34 @@ async function editor(mode, id) {
       const radio = h('input', { type: 'radio', name: 'rankBy', value: k, checked: (poll.rankBy ?? 'list') === k });
       return h('div.ranking-choice', h('label', radio, h('span', h('b', name), h('small', what))), h('button', { type: 'button', 'aria-label': `Try ${name}`, onclick: () => rankDemo(k, () => { radio.checked = true; dirty(); }) }, 'Try it'));
     }));
+  // Some fields belong to some types only.
+  const parts = [], onlyFor = (when, ...nodes) => { const el = h('div', nodes); parts.push([when, el]); return el; };
+  function fit() { rankings.hidden = poll.type !== 'rank'; for (const [when, el] of parts) el.hidden = !when(poll.type); }
   const form = h('form', { oninput: dirty, onsubmit: e => e.preventDefault() },
     h('fieldset.types', h('legend', 'Type'), Object.entries(TYPES).map(([k, [name, what]]) => h('label',
-      h('input', { type: 'radio', name: 'type', value: k, checked: poll.type === k, disabled: mode === 'edit' && poll.type !== k, onchange: () => { poll.type = k; rankings.hidden = k !== 'rank'; drawSlots(); } }), h('span', h('b', name), h('small', what))))), rankings,
+      h('input', { type: 'radio', name: 'type', value: k, checked: poll.type === k, disabled: mode === 'edit' && poll.type !== k, onchange: () => { poll.type = k; fit(); drawSlots(); } }), h('span', h('b', name), h('small', what))))), rankings,
     field('Title', h('input', { name: 'title', value: poll.title, maxlength: 150, required: true })),
-    h('h2', 'Times'),
+    onlyFor(k => k === 'cascade', h('p.note', 'You set up the stages after saving, on the page of the poll. First add all the times that could be booked.')),
+    onlyFor(k => k === 'dates', h('h2', 'Dates'), range.el),
+    onlyFor(k => k !== 'dates', h('h2', 'Times'),
     h('p.quiet', 'Drag on the calendar to add a time. Drag a time to move it, or its lower edge to change its length.'),
     field('Time zone', zoneSelect, mode === 'edit' ? 'Changing this moves every time, so existing answers no longer apply' : 'Everyone sees the poll in this time zone and can convert it to their own'),
     mode === 'edit' && h('p.quiet', 'The link stays the same. Answers are kept for times that do not change, and a moved time counts as a new one.'),
     moved > 0 && h('p.note', `The original dates have passed, so every time was moved ${moved} ${moved === 1 ? 'week' : 'weeks'} later.`),
-    cal.el, h('div.typed', typed.d, typed.a, 'to', typed.b, h('button', { type: 'button', onclick: addTyped }, 'Add time')), slotList,
+    cal.el, h('div.typed', typed.d, typed.a, 'to', typed.b, h('button', { type: 'button', onclick: addTyped }, 'Add time')), slotList),
     h('h2', 'Details'),
     field('Description', h('textarea', { name: 'description', rows: 3, maxlength: 3000, value: poll.description })),
     field('Place or meeting link', h('input', { name: 'location', value: poll.location, maxlength: 500 }), 'A room, address, or a Meet, Zoom, Teams or Webex link'),
     field('Organiser name', h('input', { name: 'organiser', value: poll.organiser ?? db.user().displayName ?? '', maxlength: 100 }), 'Shown to everyone with the link'),
-    h('h2', 'Responses'),
+    onlyFor(k => k !== 'cascade', h('h2', 'Responses'),
     field('Closing date', h('input', { type: 'datetime-local', name: 'deadline', value: poll.deadline ? S.toField(poll.deadline, tz) : '' }), 'The poll stops taking answers then. It is in the poll’s time zone and can stay empty.'),
-    check('Let respondents see each other’s names and answers', poll.showResponses, 'showResponses'),
-    check('Allow comments', poll.comments, 'comments'),
+    onlyFor(k => k !== 'dates', check('Let respondents see each other’s names and answers', poll.showResponses, 'showResponses')),
+    onlyFor(k => k === 'dates', field('What respondents see of others', h('select', { name: 'others' }, Object.entries(OTHERS).map(([k, t]) => h('option', { value: k, selected: (poll.others ?? 'none') === k }, t))), 'The page tells respondents what others can see before they submit.')),
+    check('Allow comments', poll.comments, 'comments')),
     h('h2', 'Email'),
     check(`Email me at ${db.user().email} about new and changed responses, and when the closing date passes`, settings.notify, 'notify'),
-    h('div.field', h('span', 'Invite by email'), h('small', 'Optional. Press Enter for the next row, or paste a whole list. Invitations go out as soon as you save. People who were already invited do not get a second one. The results page shows who has not answered. Respondents never see this list.'), emails.el),
-    check('Remind invited people who have not answered, one to two days before the closing date', settings.reminders, 'reminders'),
+    onlyFor(k => k !== 'cascade', h('div.field', h('span', 'Invite by email'), h('small', 'Optional. Press Enter for the next row, or paste a whole list. Invitations go out as soon as you save. People who were already invited do not get a second one. The results page shows who has not answered. Respondents never see this list.'), emails.el),
+    check('Remind invited people who have not answered, one to two days before the closing date', settings.reminders, 'reminders')),
     h('details', h('summary', 'Logo, colour and Zapier'),
       field('Colour', h('input', { type: 'color', name: 'colour', value: poll.colour })),
       field('Logo', h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', onchange: pickLogo })), logoBox,
@@ -293,26 +314,28 @@ async function editor(mode, id) {
   async function save() {
     const f = Object.fromEntries(new FormData(form));
     if (!f.title.trim()) { form.elements.title.focus(); return toast('Add a title.'); }
-    if (!poll.slots.length) { cal.el.scrollIntoView({ block: 'center' }); return toast('Add at least one time.'); }
-    if (poll.slots.length > 1000) return toast('A poll can hold up to 1 000 times.');
+    const dates = poll.type === 'dates' ? range.read() : null; if (poll.type === 'dates' && !dates) return;
+    if (!dates && !poll.slots.length) { cal.el.scrollIntoView({ block: 'center' }); return toast('Add at least one time.'); }
+    if (!dates && poll.slots.length > 1000) return toast('A poll can hold up to 1 000 times.');
     if (f.webhook && !f.webhook.startsWith('https://hooks.zapier.com/')) return toast('The Zapier address must start with https://hooks.zapier.com/');
-    const { list, wrong } = emails.read();
+    const { list, wrong } = poll.type === 'cascade' ? { list: [] } : emails.read();
     if (wrong) { wrong.focus(); return toast(`“${wrong.value.trim()}” is not a complete email address.`); }
     const invitees = S.parseInvitees(list.join('\n'), settings.invitees);
-    const deadline = !f.deadline ? null : source?.deadline && tz === source.timezone && f.deadline === S.toField(source.deadline, tz) ? source.deadline : S.fromField(f.deadline, tz);
-    const slots = S.reconcileIds(original, poll.slots.map(toReal)).map(s => ({
+    const cascade = poll.type === 'cascade', deadline = !f.deadline || cascade ? null : source?.deadline && tz === source.timezone && f.deadline === S.toField(source.deadline, tz) ? source.deadline : S.fromField(f.deadline, tz);
+    const slots = (dates ?? S.reconcileIds(original, poll.slots.map(toReal))).map(s => ({
       id: s.id, start: s.start, end: s.end, allDay: !!s.allDay,
       label: poll.type === 'signup' ? (s.label ?? '').trim() : '', places: poll.type === 'booking' ? 1 : poll.type === 'signup' ? s.places ?? null : null,
     }));
     const same = mode === 'edit' && source.deadline === deadline;
     const data = {
-      type: poll.type, ...(poll.type === 'rank' ? { rankBy: f.rankBy } : {}), title: f.title.trim(), description: f.description.trim(), location: f.location.trim(), organiser: f.organiser.trim(),
-      slots, deadline, showResponses: !!f.showResponses, comments: !!f.comments, colour: f.colour, logo, timezone: tz, site: location.origin + location.pathname,
+      type: poll.type, ...(poll.type === 'rank' ? { rankBy: f.rankBy } : poll.type === 'dates' ? { others: f.others } : {}), title: f.title.trim(), description: f.description.trim(), location: f.location.trim(), organiser: f.organiser.trim(),
+      slots, deadline, showResponses: dates ? f.others === 'names' : !!f.showResponses && !cascade, comments: !!f.comments, colour: f.colour, logo, timezone: tz, site: location.origin + location.pathname,
       closed: mode === 'edit' ? source.closed : false,
       finalIds: mode === 'edit' ? source.finalIds.filter(x => slots.some(s => s.id === x)) : [],
       remindAt: !f.reminders || !invitees.length ? 0 : same && settings.reminders && settings.invitees.length ? source.remindAt : S.reminderTime(deadline),
       deadlineMailAt: same ? source.deadlineMailAt : deadline ?? 0,
     };
+    if (cascade) Object.assign(data, mode === 'edit' ? Object.fromEntries(['stages', 'stage', 'closed', 'byId', 'books', 'people', 'rooms'].map(k => [k, source[k]])) : freshCascade(copying ? source.stages : null));
     if (mode === 'edit') data.createdAt = source.createdAt;
     const saved = await db.savePoll(mode === 'edit' ? id : null, data, { notify: !!f.notify, reminders: !!f.reminders, webhook: f.webhook, invitees });
     leaveCheck = null;
@@ -325,7 +348,7 @@ async function editor(mode, id) {
     }
     toast(text); go(`#/m/${saved}`);
   }
-  drawLogo(); drawSlots();
+  fit(); drawLogo(); drawSlots();
   show(mode === 'edit' ? 'Edit' : 'New poll', h('h1', { edit: 'Edit poll', copy: 'Duplicate poll', new: 'New poll' }[mode]), form);
   if (copying) { dirty(); form.elements.title.select(); }
 }
@@ -344,12 +367,34 @@ async function shrink(file) {
 
 // ---------------------------------------------------------------- Results
 
+/** Downloads rows as an Excel file. The first row and column are bold. */
+async function sheetFile(name, rows, widths, options = {}) {
+  const { default: write } = await import('../vendor/xlsx.js');
+  const cell = (v, head) => ({ value: v, type: typeof v === 'number' ? Number : String, ...(head ? { fontWeight: 'bold', wrap: true } : {}) });
+  const blob = await write(rows.map((r, i) => r.map((v, j) => (v === '' ? null : cell(v, i === 0 || j === 0)))), { columns: rows[0].map((_, i) => ({ width: widths?.[i] ?? 20 })), stickyRowsCount: 1, ...options }).toBlob();
+  download(`${name}.xlsx`, blob, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+}
+const fileName = poll => poll.title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'poll';
+const manageHead = poll => [h('p.crumb', h('a', { href: '#/' }, 'My polls')),
+  h('div.head', h('h1', poll.title), h('div.acts', h('a.btn', { href: `#/edit/${poll.id}` }, poll.type === 'dates' ? 'Edit dates and details' : 'Edit times and details'), h('a.btn', { href: `#/copy/${poll.id}` }, 'Duplicate'), deleteButton(poll)))];
+
+async function manageCascade(poll, responses) {
+  const [priv, docs, claims] = await Promise.all([db.getCascade(poll.id), db.getCascadeDocs(poll.id), db.getClaims(poll.id)]);
+  const m = cascadeManager({ poll, responses, priv, docs, claims, tz: poll.timezone, redo: () => manage(poll.id), linkFor, copy, file: fileName(poll), xlsx: (name, rows, widths) => sheetFile(name, rows, widths).catch(e => toast(explain(e))) });
+  show(poll.title, ...manageHead(poll), h('p', `${TYPES.cascade[0]}. Times are in ${S.zoneName(poll.timezone, poll.slots)}.`), m.el, h('p.quiet.expiry', `This poll is deleted automatically ${RETENTION_DAYS} days after its last date.`));
+  let first = true, wait = 0;
+  const renew = async () => { clearTimeout(wait); if (location.hash !== `#/m/${poll.id}`) return; if (m.held()) { wait = setTimeout(renew, 1000); return; } await m.done(); manage(poll.id).catch(e => console.warn(e)); };
+  if (!poll.books) stopLive(); else follow(poll.id, () => { if (first) first = false; else renew(); });
+  const end = stopLive; stopLive = () => { stopLive = () => {}; clearTimeout(wait); end(); m.done(); };
+}
+
 async function manage(id, seen = null) {
   if (!db.user()) return needSignIn();
   const [poll, settings, responses, sent] = await Promise.all([db.getOwnPoll(id), db.getSettings(id), db.getResponses(id), db.getMailLog(id)]);
   if (!poll || poll.ownerUid !== db.user().uid) return missing();
-  const tz = poll.timezone, url = linkFor(id), slots = S.sortSlots(poll.slots), isPoll = poll.type === 'poll', isRank = poll.type === 'rank', scores = isRank ? S.rankScores(poll, responses) : [];
+  const tz = poll.timezone, url = linkFor(id), slots = S.sortSlots(poll.slots), isPoll = poll.type === 'poll', isRank = poll.type === 'rank', isDates = poll.type === 'dates', scores = isRank ? S.rankScores(poll, responses) : [];
   const totals = S.tally(slots, responses), best = S.ranked(slots, responses), topScore = responses.length ? best[0].y + best[0].m : 0;
+  if (poll.type === 'cascade') return manageCascade(poll, responses);
   const redo = () => manage(id);
   /** Loads the page anew when someone books or cancels, but not while the organiser is busy in a field or a dialog. */
   function live() {
@@ -365,7 +410,7 @@ async function manage(id, seen = null) {
     });
   }
   const patch = (changes, text) => act(async () => { await db.patchPoll(id, changes); toast(text); await redo(); });
-  const file = poll.title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'poll';
+  const file = fileName(poll);
   const answered = new Set(responses.map(r => r.invite).filter(Boolean));
   const waiting = settings.invitees.filter(i => !answered.has(i.token));
 
@@ -380,13 +425,14 @@ async function manage(id, seen = null) {
     const a = r.answers[s.id]; return h(a ? `td.${a}` : 'td', { title: a && isPoll ? S.ANSWERS[a] : '' }, a ? [icon(a), isPoll ? S.ANSWERS[a] : 'Booked'] : '–');
   }), h('td.comment', r.comment), h('td.acts',
     h('button.link', { 'aria-label': `Edit ${r.name}`, onclick: () => editPerson(r) }, 'Edit'),
-    h('button.link', { 'aria-label': `Remove ${r.name}`, onclick: act(async () => { if (confirm(`Remove ${r.name} and their answers?`)) { await db.deleteResponse(id, r.id); await redo(); } }) }, 'Remove')))))));
+    h('button.link', { 'aria-label': `Remove ${r.name}`, onclick: act(() => removePerson(r)) }, 'Remove')))))));
 
+  const removePerson = async r => { if (confirm(`Remove ${r.name} and their answers?`)) try { await db.deleteResponse(id, r.id); await redo(); } catch (e) { toast(explain(e)); } };
   async function editPerson(r) {
     const answers = { ...(r?.answers ?? {}) }, name = h('input', { value: r?.name ?? '', maxlength: 80, required: true }), comment = h('textarea', { rows: 2, maxlength: 1000, value: r?.comment ?? '' });
     const claims = await db.getClaims(id);
     const left = s => (s.places ? s.places - claims.filter(c => c.slot === s.id && c.rid !== r?.id).length : null);
-    const b = isRank ? rankBoard(poll, answers, r?.reasons, { tz }) : board(poll, answers, { tz, left });
+    const b = isDates ? dateCalendar(poll, answers, { colours: null }) : isRank ? rankBoard(poll, answers, r?.reasons, { tz }) : board(poll, answers, { tz, left });
     const box = h('dialog', { onclose: () => box.remove() }, h('h2', r ? `Edit ${r.name}` : 'Add a person'), field('Name', name),
       b.el, field('Comment', comment),
       h('div.acts', h('button.primary', { onclick: act(async () => {
@@ -397,17 +443,24 @@ async function manage(id, seen = null) {
     document.body.append(box); box.showModal();
   }
 
-  const exportXlsx = act(async () => {
-    const { default: write } = await import('../vendor/xlsx.js');
-    const cell = (v, head) => ({ value: v, type: typeof v === 'number' ? Number : String, ...(head ? { fontWeight: 'bold', wrap: true } : {}) });
-    const rows = S.resultRows(poll, responses, tz).map((r, i) => r.map((v, j) => (v === '' ? null : cell(v, i === 0 || j === 0))));
+  const exportXlsx = act(() => {
     // Real Excel rules, so the colour follows when someone changes an answer in the file.
     const rule = (word, backgroundColor, textColor) => ({ cellRange: { from: { row: 2, column: 2 }, to: { row: responses.length + 1, column: slots.length + 1 } }, condition: { operator: '=', value: word }, style: { backgroundColor, textColor } });
     const conditionalFormatting = isRank ? [...Array.from({ length: Math.min(8, S.placesIn(poll)) }, (_, i) => rule(i + 1, ...shade(i + 1, S.placesIn(poll), 'light', 'standard'))), rule(S.CANT, '#f6bfb6', '#6d1a10')]
+      : isDates ? [rule(S.DATES.y, '#a9dcb1', '#0f4524'), rule(S.DATES.n, '#f6bfb6', '#6d1a10')]
       : [rule(isPoll ? S.ANSWERS.y : 'Booked', '#a9dcb1', '#0f4524'), ...(isPoll ? [rule(S.ANSWERS.m, '#fbdc85', '#523900'), rule(S.ANSWERS.n, '#f6bfb6', '#6d1a10')] : [])];
-    const blob = await write(rows, { conditionalFormatting, columns: rows[0].map(() => ({ width: 20 })), stickyRowsCount: 1, stickyColumnsCount: 1 }).toBlob();
-    download(`${file}.xlsx`, blob, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    return sheetFile(file, S.resultRows(poll, responses, tz), null, { conditionalFormatting, stickyColumnsCount: 1 });
   });
+  const allocated = isRank && responses.length > 0 ? allocation({ poll, responses, tz, saved: await db.getAllocation(id), file, invitees: settings.invitees, url,
+    save: (data, share) => db.saveAllocation(id, data, share), xlsx: (name, rows) => sheetFile(name, rows).catch(e => toast(explain(e))) }) : null;
+  // In a date finder the choice is a first and a last date, filled in with the best ones.
+  const finalDates = slots.filter(s => poll.finalIds.includes(s.id)), value = t => new Date(t).toISOString().slice(0, 10), top5 = isDates && responses.length ? bestDates(poll, responses)[0]?.slots : null, start = finalDates.length ? finalDates : top5 ?? slots.slice(0, 1);
+  const dateField = (label, s) => h('input', { type: 'date', 'aria-label': label, value: value(s.start), min: value(slots[0].start), max: value(slots.at(-1).start) }), firstDay = isDates && dateField('First date', start[0]), lastDay = isDates && dateField('Last date', start.at(-1));
+  const saveChoice = list => act(async () => {
+    if (isDates && list !== null) { list = slots.filter(s => value(s.start) >= firstDay.value && value(s.start) <= lastDay.value).map(s => s.id); if (!list.length) return toast('Choose dates from the calendar of this poll, with the first one before the last.'); }
+    await db.patchPoll(id, { finalIds: list ?? [] }); toast(list?.length ? `The chosen ${isDates ? 'dates are' : 'time is'} on the shared page.` : 'Choice cleared.'); await redo();
+  });
+  const chosenEvents = S.periods(slots.filter(s => poll.finalIds.includes(s.id)));
   const chosen = new Set(poll.finalIds);
 
   // Opening and closing, now or on a date. Choosing a time never changes this.
@@ -428,29 +481,30 @@ async function manage(id, seen = null) {
         open && h('button', { onclick: until('Closing date saved.', true) }, 'Save date'),
         open && poll.deadline && h('button.link', { onclick: act(async () => { await db.openUntil(poll, settings, null); toast('Closing date removed.'); await redo(); }) }, 'Remove date')));
   }
+  const booked = isPoll || isRank || isDates ? [] : responses.map(r => ({ name: r.name, slots: slots.filter(s => r.answers[s.id]), email: settings.invitees.find(i => i.token === r.invite)?.email })).filter(x => x.slots.length);
   const mail = (kind, text) => act(async () => { await db.requestMail(id, kind); toast(text); });
 
   show(poll.title,
-    h('p.crumb', h('a', { href: '#/' }, 'My polls')),
-    h('div.head', h('h1', poll.title), h('div.acts', h('a.btn', { href: `#/edit/${id}` }, 'Edit times and details'), h('a.btn', { href: `#/copy/${id}` }, 'Duplicate'), deleteButton(poll))),
-    h('p', `${TYPES[poll.type][0]}. ${poll.showResponses ? 'Respondents can see each other’s answers.' : 'Only you can see the answers.'}${isRank ? ` People rank with “${LAYOUTS[poll.rankBy].name}”.` : ''} Times are in ${S.zoneName(tz, poll.slots)}.`),
+    ...manageHead(poll),
+    h('p', `${TYPES[poll.type][0]}. ${poll.others === 'count' ? 'Respondents see how many others are available, without names.' : poll.showResponses ? 'Respondents can see each other’s answers.' : 'Only you can see the answers.'}${isRank ? ` People rank with “${LAYOUTS[poll.rankBy].name}”.` : ''}${isDates ? '' : ` Times are in ${S.zoneName(tz, poll.slots)}.`}`),
     h('div.share', h('input', { value: url, readonly: true, 'aria-label': 'Link to share', onfocus: e => e.target.select() }), h('button.primary', { onclick: copy(url) }, 'Copy link'), h('a.btn', { href: url, target: '_blank' }, 'Open')),
-    h('div.acts',
+    !isDates && h('div.acts',
       h('button', { onclick: patch({ showResponses: !poll.showResponses }, poll.showResponses ? 'Answers are now hidden.' : 'Answers are now visible to respondents.') }, poll.showResponses ? 'Hide answers from respondents' : 'Show answers to respondents')),
     status(),
     h('div.head', h('h2', responses.length === 1 ? '1 response' : `${responses.length} responses`), h('div.acts',
       h('button', { onclick: () => editPerson(null) }, 'Add a person'),
       h('button', { disabled: !responses.length, onclick: () => download(`${file}.csv`, S.toCsv(S.resultRows(poll, responses, tz)), 'text/csv;charset=utf-8') }, 'Download CSV'),
       h('button', { disabled: !responses.length, onclick: exportXlsx }, 'Download Excel'), h('button', { onclick: act(redo) }, 'Refresh'))),
-    isRank && responses.length > 0 && [rankResults(poll, responses, tz), h('h2', 'Individual rankings')],
+    isRank && responses.length > 0 && [rankResults(poll, responses, tz), allocated, h('h2', 'Individual rankings')],
     (isPoll || isRank) && responses.length > 0 && h('div.palette', swatches),
-    responses.length ? table : h('p', 'No responses yet. Share the link to start collecting them.'),
-    (isPoll || isRank) && h('details.announce', { open: poll.finalIds.length > 0 }, h('summary', 'Announce a time (optional)'),
-      h('p.quiet', 'Ordered from best to worst. A chosen time appears on the shared page with calendar buttons. The poll stays open or closed as it is.'),
-      h('ul.choose', (isRank ? scores : best).map(({ slot, y, m, n, points, firsts, no }) => h('li', h('label.check', h('input', { type: 'checkbox', checked: chosen.has(slot.id), onchange: e => (e.target.checked ? chosen.add(slot.id) : chosen.delete(slot.id)) }), h('span', S.fmtSlot(slot, tz))), h('small', isRank ? `${points} points, ${firsts} first, ${no} can’t attend` : `${y} yes, ${m} if need be, ${n} no`)))),
-      h('div.acts', h('button.primary', { onclick: act(async () => { await db.patchPoll(id, { finalIds: [...chosen] }); toast(chosen.size ? 'The chosen time is on the shared page.' : 'Choice cleared.'); await redo(); }) }, 'Save choice'),
+    responses.length ? (isDates ? dateResults(poll, responses, { edit: editPerson, remove: removePerson, colours: swatches }) : table) : h('p', 'No responses yet. Share the link to start collecting them.'),
+    (isPoll || isRank || isDates) && h('details.announce', { open: poll.finalIds.length > 0 }, h('summary', isDates ? 'Announce the dates (optional)' : 'Announce a time (optional)'),
+      h('p.quiet', isDates ? 'The chosen dates appear on the shared page, where people can add them to their calendar. The poll stays open or closed as it is.' : 'Ordered from best to worst. A chosen time appears on the shared page, where people can add it to their calendar. The poll stays open or closed as it is.'),
+      isDates ? h('div.two', h('label.field', h('span', 'First date'), h('span.inbox', firstDay)), h('label.field', h('span', 'Last date'), h('span.inbox', lastDay))) : h('ul.choose', (isRank ? scores : best).map(({ slot, y, m, n, points, firsts, no }) => h('li', h('label.check', h('input', { type: 'checkbox', checked: chosen.has(slot.id), onchange: e => (e.target.checked ? chosen.add(slot.id) : chosen.delete(slot.id)) }), h('span', S.fmtSlot(slot, tz))), h('small', isRank ? `${points} points, ${firsts} first, ${no} can’t attend` : `${y} yes, ${m} if need be, ${n} no`)))),
+      h('div.acts', h('button.primary', { onclick: e => saveChoice([...chosen])(e) }, 'Save choice'), isDates && poll.finalIds.length > 0 && h('button', { onclick: saveChoice(null) }, 'Remove choice'),
         poll.finalIds.length > 0 && settings.invitees.length > 0 && h('button', { onclick: mail('final', 'The chosen time will be emailed within a minute or two.') }, 'Email the choice to invited people'),
-        poll.finalIds.length > 0 && h('button', { onclick: () => download(`${file}.ics`, S.toIcs(poll, slots.filter(s => poll.finalIds.includes(s.id)), url), 'text/calendar') }, 'Calendar file'))),
+        poll.finalIds.length > 0 && addToCalendar(poll, chosenEvents, url, { guests: settings.invitees.map(i => i.email) }))),
+    booked.length > 0 && calendarList(poll, booked, url, { file }),
     settings.invitees.length > 0 && [h('div.head', h('h2', `Invited: ${settings.invitees.length - waiting.length} of ${settings.invitees.length} answered`), h('div.acts',
       settings.invitees.some(i => !sent[i.token]) && h('button', { onclick: mail('invite', 'Invitations will go out within a minute or two.') }, 'Send invitations'),
       h('button', { disabled: !waiting.length, onclick: mail('reminder', 'Reminders will go out within a minute or two.') }, 'Remind those waiting'))),
@@ -464,10 +518,14 @@ async function manage(id, seen = null) {
 
 const clean = (answers, poll) => Object.fromEntries(poll.slots.filter(s => answers[s.id]).map(s => [s.id, answers[s.id]]));
 
-async function respond(id, token = '') {
+async function respond(id, token = '', code = '') {
   const poll = await db.getPoll(id);
   if (!poll) return missing('This link does not lead to a poll. It may have been deleted, or part of the link may be missing.');
   chrome(poll);
+  const intro = [h('h1', poll.title), poll.organiser && h('p.quiet', `Organised by ${poll.organiser}`), poll.description && h('p.desc', poll.description),
+    poll.location && h('p', 'Place: ', /^https?:\/\/\S+$/.test(poll.location) ? h('a', { href: poll.location, target: '_blank', rel: 'noopener noreferrer' }, poll.location) : poll.location)];
+  if (poll.type === 'cascade') return cascadePage({ poll, sid: token, code, intro, show: (...nodes) => show(poll.title, ...nodes), follow, linkFor });
+  if (poll.type === 'dates') return respondDates(poll, token, intro);
   const limited = Object.keys(poll.caps ?? {}).length > 0;
   let [mine, claims, others] = await Promise.all([db.getMyResponse(id), limited ? db.getClaims(id) : [], poll.showResponses ? db.getVisibleResponses(id) : []]);
   let tz = poll.timezone;
@@ -480,8 +538,8 @@ async function respond(id, token = '') {
   const isRank = poll.type === 'rank', booking = !isRank && poll.type !== 'poll';
   let readTz = tz; const closedRanking = h('div'), drawClosed = () => closedRanking.replaceChildren(mine ? rankSummary(poll, mine.answers, mine.reasons, readTz) : h('ul.slots', S.sortSlots(poll.slots).map(s => h('li', S.fmtSlot(s, readTz)))));
   const b = isRank && !open ? { el: closedRanking, setZone: z => { readTz = z; drawClosed(); } } : isRank ? rankBoard(poll, answers, mine?.reasons, { tz, colours: swatches }) : board(poll, answers, { tz, left, readonly: !open, isNew: () => !!mine, views: true, colours: poll.type === 'poll' ? swatches : null });
-  const calendarButtons = list => [h('button', { type: 'button', onclick: () => download('gatherslot.ics', S.toIcs(poll, list, linkFor(id)), 'text/calendar') }, 'Calendar file'),
-    list.length === 1 && h('a.btn', { href: S.googleCalendarUrl(poll, list[0], linkFor(id)), target: '_blank', rel: 'noopener' }, 'Google Calendar')];
+  const calendarButtons = list => addToCalendar(poll, list, linkFor(id), { tz });
+  const givenId = isRank && mine ? await db.getAllocated(id) : null, given = poll.slots.find(s => s.id === givenId), allocatedBox = h('div');
 
   if (isRank && !open) drawClosed();
   const read = () => (isRank ? b.read() : { answers: clean(answers, poll) }), overview = a => (isRank ? rankSummary(poll, a.answers, a.reasons, tz) : answerCalendar(poll, a.answers, tz));
@@ -491,8 +549,10 @@ async function respond(id, token = '') {
     zone.replaceChildren(h('span', 'Times are in ', h('b', S.zoneName(tz, poll.slots))),
       ...(S.sameClock(poll.slots, own, poll.timezone) ? [] : [h('button', { type: 'button', onclick: () => { tz = other; b.setZone(tz); draw(); } }, tz === own ? `Back to ${S.zoneName(other, poll.slots)}` : `Convert to my time: ${S.zoneName(other, poll.slots)}`)]),
       ...(poll.deadline && open ? [h('span', `Answer by ${S.fmtMoment(poll.deadline, tz)}`)] : []));
-    const f = S.sortSlots(poll.slots.filter(s => poll.finalIds.includes(s.id)));
-    finals.replaceChildren(...(f.length ? [h('section.final', h('h2', 'Chosen time'), f.map(s => h('p', h('b', S.fmtSlot(s, tz)), h('span.acts', calendarButtons([s])))))] : []));
+    const f = S.periods(poll.slots.filter(s => poll.finalIds.includes(s.id)));
+    finals.replaceChildren(...(f.length ? [h('section.final', h('h2', 'Chosen time'), f.map(s => h('p', h('b', S.fmtPeriod(s, tz)), calendarButtons([s]))))] : []));
+    // Only after the organiser has confirmed the allocation, and only for the browser that responded.
+    allocatedBox.replaceChildren(...(given ? [h('section.final', h('h2', 'Your allocated time'), h('p', h('b', S.fmtSlot(given, tz)), calendarButtons([given])), h('small', 'Only you and the organiser can see this.'))] : []));
     if (!poll.showResponses) return;
     const slots = S.sortSlots(poll.slots), isPoll = poll.type === 'poll';
     seen.replaceChildren(h('h2', others.length === 1 ? '1 response so far' : `${others.length} responses so far`), others.length ? h('div.scroll', h('table.grid', h('thead', h('tr', h('th', 'Name'), slots.map(s => h('th', h('span', S.fmtDay(s, tz)), h('b', S.fmtTime(s, tz)))), h('th', 'Comment'))),
@@ -528,7 +588,7 @@ async function respond(id, token = '') {
     const booked = !booking ? [] : S.sortSlots(poll.slots.filter(s => a.answers[s.id]));
     show(poll.title, h('h1', mine ? 'Response updated' : 'Response submitted'),
       h('p.lead', `Thank you, ${name.value.trim()}. Your response to “${poll.title}” has been saved.`),
-      booked.length > 0 && h('p.acts', calendarButtons(booked)),
+      booked.length > 0 && calendarButtons(booked),
       overview(a),
       h('p', 'To change it, open the same link again in this browser.'), h('button', { onclick: act(() => respond(id, token)) }, 'Edit response'));
     main.focus({ preventScroll: true }); scrollTo(0, 0);
@@ -536,10 +596,8 @@ async function respond(id, token = '') {
 
   draw();
   const nodes = [
-    h('h1', poll.title), poll.organiser && h('p.quiet', `Organised by ${poll.organiser}`),
-    poll.description && h('p.desc', poll.description),
-    poll.location && h('p', 'Place: ', /^https?:\/\/\S+$/.test(poll.location) ? h('a', { href: poll.location, target: '_blank', rel: 'noopener noreferrer' }, poll.location) : poll.location),
-    finals, !open && h('p.note', 'This poll is closed and no longer takes answers.'),
+    ...intro,
+    allocatedBox, finals, !open && h('p.note', 'This poll is closed and no longer takes answers.'),
     zone,
     open && stages(0, poll.type),
     open && booking && h('p.lead', CHOOSE[poll.type]),
@@ -564,6 +622,37 @@ async function respond(id, token = '') {
   });
 }
 
+/** The date finder shows its calendar from the start and keeps it on the page after a response. */
+async function respondDates(poll, token, intro) {
+  const id = poll.id, open = S.isOpen(poll), named = poll.others === 'names', what = { none: 'Only the organiser can see your name, dates and comment.', count: 'The organiser can see your name, dates and comment. Others with this link see how many people are available on each date, without names or comments.', names: 'Everyone with this link can see your name, dates and comment.' }[poll.others];
+  const load = async mine => { if (poll.others === 'none') return null; const me = db.guestId(); return (await (named ? db.getVisibleResponses(id) : db.getTally(id))).filter(o => !mine || o.id !== me); };
+  let mine = await db.getMyResponse(id), others = await load(mine), editing = open && !mine;
+  const answers = { ...(mine?.answers ?? {}) }, days = S.sortSlots(poll.slots), chosen = S.periods(poll.slots.filter(s => poll.finalIds.includes(s.id)));
+  const name = h('input', { value: mine?.name ?? '', maxlength: 80, autocomplete: 'name', required: true }), comment = h('textarea', { rows: 2, maxlength: 1000, value: mine?.comment ?? '' });
+  const submit = act(async () => {
+    if (!days.some(s => answers[s.id])) return toast('Mark at least one date first.');
+    if (!name.value.trim()) { name.focus(); return toast('Add your name.'); }
+    await db.submitResponse(poll, { name: name.value.trim(), answers: clean(answers, poll), comment: comment.value.trim(), invite: mine?.invite || token });
+    mine = await db.getMyResponse(id); others = await load(mine).catch(() => others); editing = false; draw(); scrollTo(0, 0);
+  });
+  const cancel = () => { for (const k in answers) delete answers[k]; Object.assign(answers, mine.answers); name.value = mine.name; comment.value = mine.comment; editing = false; draw(); };
+  function draw() {
+    const comments = named ? (others ?? []).filter(o => o.comment) : [];
+    show(poll.title, ...intro,
+      chosen.length > 0 && h('section.final', h('h2', 'Chosen dates'), chosen.map(p => h('p', h('b', S.fmtPeriod(p, poll.timezone)), addToCalendar(poll, [p], linkFor(id))))),
+      !open && h('p.note', 'This poll is closed and no longer takes answers.'),
+      open && poll.deadline && h('p', `Answer by ${S.fmtMoment(poll.deadline, S.localZone())}`),
+      !editing && mine && h('div.al-issue.ok', h('b', 'Response submitted'), h('p', `${mine.name}, this is your response. ${open ? 'To change it, open the same link again in this browser.' : ''}`), open && h('div.acts', h('button', { type: 'button', onclick: () => { editing = true; draw(); } }, 'Edit response'))),
+      editing && h('p.lead', 'Press a date once if you are available and twice if you are not available. A third press clears it.'),
+      dateCalendar(poll, answers, { readonly: !editing, others, colours: swatches }).el,
+      !editing && mine && [dateSummary(poll, mine.answers), mine.comment && h('p.desc', h('b', 'Comment: '), mine.comment)],
+      editing && h('form.answer', { onsubmit: e => e.preventDefault() }, field('Your name', name), poll.comments && field('Comment (optional)', comment), h('p.quiet', `You can leave a date empty if you do not know yet. ${what}`),
+        h('div.acts', h('button.primary.big', { type: 'button', onclick: submit }, 'Submit response'), mine && h('button.big', { type: 'button', onclick: cancel }, 'Cancel'))),
+      comments.length > 0 && [h('h2', 'Comments'), comments.map(o => h('p.desc', h('b', `${o.name}: `), o.comment))]);
+  }
+  stopLive(); draw();
+}
+
 // ---------------------------------------------------------------- Other pages and routing
 
 const missing = (text = 'This poll was not found, or it belongs to a different account.') => show('Not found', h('h1', 'Poll not found'), h('p', text));
@@ -581,11 +670,15 @@ function confirmPage() {
 const privacy = () => show('Privacy', h('div.prose', h('h1', 'Privacy'),
   h('p', 'GatherSlot is a personal, non-commercial project. It has no adverts or tracking. The person who runs the site sees daily totals, such as how many people organise or answer polls.'),
   h('h2', 'If you answer a poll'),
-  h('p', 'The site stores your name, answers, optional comment and any reasons you add. The organiser can see them. Other respondents can see them only if the organiser allows it, and the page says so before you send. A random identifier in your browser lets you change your answer later. Your choice of light or dark and of answer colours stays in your browser.'),
+  h('p', 'The site stores your name, answers, optional comment and any reasons you add. The organiser can see them. Other respondents can see them, or only the number of people for each date, if the organiser allows it. The page says so before you send. A random identifier in your browser lets you change your answer later. Your choice of light or dark and of answer colours stays in your browser.'),
+  h('h2', 'If a time depends on others'),
+  h('p', 'In cascading bookings, your available times decide which times are offered to people who need you to be present. The organiser can let them see your name and available times. If you receive an ID, it opens only the times offered to you, and the site stores it where only the organiser can read it. Nobody can look up a list of IDs. A response can be opened only in the browser that sent it, and not by someone else with the same ID. An ID that the organiser chose, such as a student number, can be easier to guess, so the page then shows no name.'),
   h('h2', 'If you organise a poll'),
   h('p', 'The site stores an account identifier, your email address, your name if Google, Microsoft or GitHub shares it, and the poll. If you use a password, Google Firebase keeps it in scrambled form, and the organiser of this site cannot see it. With Google, Microsoft or GitHub, your password never reaches this site. Your email address and your list of invited people are not visible to respondents. Invited people see your address when an invitation is sent.'),
+  h('p', 'A spreadsheet that you upload is read in your browser. The file itself is not sent anywhere, and only the names, IDs and categories in the table are stored. An allocation is visible only to you until you confirm it. Each respondent then sees only their own time.'),
+  h('h2', 'Calendars'), h('p', '“Add to calendar” opens Google, Outlook or Yahoo with the title, time, place, description and link of the poll filled in, so that company receives them. The calendar file stays on your device. If an organiser adds guests, the calendar sends the invitations, and guests may see the addresses of others.'),
   h('h2', 'Links'), h('p', 'Every poll has a long random link and is not listed anywhere. Anyone who receives the link can open the poll.'),
-  h('h2', 'Storage and deletion'), h('p', `Data is stored in Google Firebase. The organiser can delete a poll or a single response at any time. Polls are otherwise deleted about ${RETENTION_DAYS} days after their last date or deadline.`)));
+  h('h2', 'Storage and deletion'), h('p', `Data is stored in Google Firebase. The organiser can delete a poll or a single response at any time, which also deletes the IDs and allocations that belong to it. Polls are otherwise deleted about ${RETENTION_DAYS} days after their last date or deadline.`)));
 
 let current = location.hash;
 // ---------------------------------------------------------------- Links in account emails
@@ -621,7 +714,7 @@ const loader = main.querySelector('.loader').cloneNode(true);
 async function route() {
   if (leaveCheck && location.hash !== current && !leaveCheck()) { history.replaceState(null, '', current || '#/'); return; }
   stopLive(); leaveCheck = null; current = location.hash;
-  const [, page = '', id, token] = location.hash.split('/');
+  const [, page = '', id, token, code] = location.hash.split('/');
   // Left alone if it is already there, so that the animation does not start again.
   if (!main.querySelector('.loader')) main.replaceChildren(loader.cloneNode(true));
   try {
@@ -629,7 +722,7 @@ async function route() {
     if (action && page) endAction();
     if (action) await actionPage();
     else if (page !== 'p' && page !== 'privacy' && db.user() && !db.confirmed() && !await db.checkConfirmed()) confirmPage();
-    else await ({ '': home, signin: signInPage, new: () => editor('new'), edit: () => editor('edit', id), copy: () => editor('copy', id), m: () => manage(id), p: () => respond(id, token), privacy }[page] ?? missing)();
+    else await ({ '': home, signin: signInPage, new: () => editor('new'), edit: () => editor('edit', id), copy: () => editor('copy', id), m: () => manage(id), p: () => respond(id, token, code), privacy }[page] ?? missing)();
   } catch (e) { console.error(e); show('Problem', h('h1', 'Page could not be loaded'), h('p', explain(e)), h('button', { onclick: route }, 'Try again')); }
   scrollTo(0, 0);
 }

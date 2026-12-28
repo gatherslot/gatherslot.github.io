@@ -8,6 +8,6 @@ if (['localhost', '127.0.0.1'].includes(location.hostname) && new URLSearchParam
 
 /** Calls `changed` with all taken places, now and after every change. Returns a function that stops it. */
 export const watchClaims = (id, changed) => fb.onSnapshot(fb.collection(db, 'polls', id, 'claims'),
-  s => changed(s.docs.map(d => ({ slot: d.id.split('__')[0], n: +d.id.split('__')[1], rid: d.data().rid }))),
+  s => changed(s.docs.map(d => ({ slot: d.id.split('__')[0], n: +d.id.split('__')[1], who: d.id.split('__')[1], rid: d.data().rid }))),
   // Without live updates everything still works: places are checked again on sending.
   e => console.warn('No live updates:', e.code));

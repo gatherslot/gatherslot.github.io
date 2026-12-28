@@ -1,6 +1,6 @@
 # GatherSlot
 
-Group availability polls, preference rankings, sign-up sheets and booking pages with no set limit on respondents. The site is static and runs on GitHub Pages. Data is stored in Firebase Firestore.
+Group availability polls, date finders, preference rankings, sign-up sheets, booking pages and cascading bookings with no set limit on respondents. The site is static and runs on GitHub Pages. Data is stored in Firebase Firestore.
 
 Organisers sign in with Google, Microsoft, GitHub or an email address and password. Respondents open a link and give a name, without an account.
 
@@ -83,6 +83,39 @@ In a preference ranking, people put the times in order, best first. They can add
 
 With five times, a first choice gives 5 points, a second choice 4, and so on. In a top three this is 3, 2 and 1. “Can’t attend” and no preference give no points. Ties go to the time that most people can attend, then to the earliest.
 
+### Allocation
+
+Once people have responded to a preference ranking, the organiser can give each person one of the times. The poll can stay open. Each time can have a number of spaces, or no limit, in which case everyone receives their first choice.
+
+| Method | What it does |
+| --- | --- |
+| Optimal overall allocation | Keeps everyone as close to their first choice as possible |
+| First-choice maximisation | As many first choices as possible, then second choices, and so on |
+| Equitable allocation | Keeps the lowest choice that anyone receives as high as possible |
+| Order of response | Each person's highest choice that still has space, earliest response first |
+| Random order | The same in an order drawn at random |
+
+The first three solve a minimum-cost maximum-flow problem with successive shortest paths (`js/assign.js`). They always give a time to as many people as possible, and differ only in the cost of each choice. The organiser can move people, and they keep that time when the allocation is updated. Respondents see nothing until the organiser confirms. Each respondent then sees only their own time.
+
+## Date finder
+
+People mark whole days as available or not available on a calendar of at most 184 days. The organiser chooses whether respondents see nothing of others, the number of people for each date, or names. The results combine neighbouring dates with the same answers.
+
+## Cascading bookings
+
+For bookings that depend on other people, such as a presentation that needs a judge and a mentor. There are two or more stages. Each stage offers only the times that the people in earlier stages leave, and in the last stage each respondent books one time.
+
+1. Add the possible times and save. Name the categories of each stage on the page of the poll, and open stage 1.
+2. Send the link of that stage. Respondents mark their availability. Close the stage and check the responses.
+3. Fill in the next stage by typing, by pasting cells or with an `.xlsx` or `.csv` file. Each respondent gets an ID and the people they depend on. The organiser can also let respondents select those people themselves.
+4. Open the stage and send the link, or a personal link for each ID. The times on offer follow every change that the organiser makes. Keep the page of the poll open for a moment after a change, because it works out what each ID opens.
+
+The database refuses two bookings at one time for the same person. It checks the first six people of each booking, and the page of the organiser checks all of them.
+
+## Calendars
+
+“Add to calendar” appears for a booked, chosen or allocated time. It opens Google Calendar, Outlook.com (also Hotmail), Outlook for work or school, or Yahoo with the event filled in. The calendar file suits Apple and other calendars. An organiser gets the same button with the people invited by email as guests, and their own calendar then sends the invitations. GatherSlot sends nothing, and an event does not change if the poll changes later.
+
 ## Display
 
 The footer has a switch for light and dark. A button above the answers steps through the answer colours: the standard set, and one for each type of colour blindness. Without a choice, the page follows the device's light or dark setting. Both choices stay in the browser. The colours are at the top of `css/style.css`. Emails and downloads always use the standard colours.
@@ -100,6 +133,11 @@ The footer has a switch for light and dark. A button above the answers steps thr
 - Poll links hold a 22-character random id. The database refuses to list polls to anyone but their organiser.
 - Answers are hidden from other respondents unless the organiser shows them. This is enforced in `firestore.rules`, not only in the page.
 - Organisers without a Google account must confirm their email address before they can save a poll or have emails sent. `firestore.rules` enforces this.
+- In a date finder that shows numbers, the names and comments of others are not sent to the page. Numbers come from separate documents without names.
+- In cascading bookings, an ID opens one document whose name is a hash of the ID. Only the organiser can list these documents or read the table of names and IDs. Automatic IDs have eight random characters. An organiser's own IDs, such as student numbers, can be guessed, so the page then shows no name.
+- A response made with an ID can be opened only in the browser that sent it. The organiser can clear it.
+- Names and times of earlier respondents are readable only while a stage is open in which people select who must be present. Respondents are told about this before they submit.
+- An uploaded spreadsheet is read in the browser and is not stored. An allocation is readable only by the organiser, and each confirmed time only by its respondent.
 - Invited email addresses are readable only by the organiser and the mail script.
 - Polls are deleted 90 days after their last date or closing date. The mail script does this, so step 3 is needed for it.
 - The Firebase values in `js/config.js` are public identifiers, not secrets. Never commit a service account key.

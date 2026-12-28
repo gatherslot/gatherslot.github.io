@@ -111,7 +111,7 @@ function tellOrganiser(pollId, poll, settings, items) {
   if (!settings.notify) return true;
   if (MailApp.getRemainingDailyQuota() < 1) return false;
   var names = items.slice(0, 50).map(function (q) {
-    var r = read('polls/' + pollId + '/responses/' + q.path.split('_').pop());
+    var r = read('polls/' + pollId + '/responses/' + (q.data.rid || q.path.split('_').pop()));
     return r ? '- ' + line(r.data.name) : null;
   }).filter(Boolean);
   var n = items.length;
@@ -179,7 +179,7 @@ function sendDeadlineNotices() {
 
 function deleteExpired() {
   find('polls', 'expireAt', Date.now(), 20).forEach(function (p) {
-    ['responses', 'claims', 'private'].forEach(function (c) { list(p.path + '/' + c).forEach(function (d) { remove(d.path); }); });
+    ['responses', 'claims', 'private', 'tickets', 'people', 'tally', 'allocated'].forEach(function (c) { list(p.path + '/' + c).forEach(function (d) { remove(d.path); }); });
     remove(p.path);
   });
 }

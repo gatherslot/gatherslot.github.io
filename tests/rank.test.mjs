@@ -112,7 +112,7 @@ test('results, downloads and a person added by the organiser', async () => {
   const get = async n => { const [f] = await Promise.all([org.waitForEvent('download'), org.getByRole('button', { name: n }).click()]); return f.path(); };
   const csv = readFileSync(await get('Download CSV'), 'utf8'); assert.match(csv, /Lu,2,3,Can’t attend,1,,Dentist,In the building already,/); assert.match(csv, /Reason: Tue, 6 Jul 2027/); assert.match(csv, /\r\nPoints,/);
   const xml = execFileSync('unzip', ['-p', await get('Download Excel')], { encoding: 'utf8', maxBuffer: 1e8 }); assert.equal((xml.match(/<cfRule /g) ?? []).length, 6); assert.match(xml, /<formula>1<\/formula>/);
-  await shot(org, 'r7-results'); await org.getByText('Announce a time (optional)').click(); await org.locator('.choose input').first().check(); await org.getByRole('button', { name: 'Save choice' }).click(); await org.getByRole('button', { name: 'Calendar file' }).waitFor();
+  await shot(org, 'r7-results'); await org.getByText('Announce a time (optional)').click(); await org.locator('.choose input').first().check(); await org.getByRole('button', { name: 'Save choice' }).click(); await org.getByText('Add to calendar', { exact: true }).first().waitFor();
   await org.getByRole('button', { name: 'Show answers to respondents' }).click(); await org.getByRole('button', { name: 'Hide answers' }).waitFor(); await org.getByRole('button', { name: 'Close now' }).click(); await org.getByText('Closed', { exact: true }).waitFor();
   const p = await page(phone); await p.goto(link); await p.getByText('This poll is closed').waitFor(); await p.getByText('Dentist').waitFor(); assert.equal(await p.locator('.choose-rank').count(), 0); await fits(p);
 });
