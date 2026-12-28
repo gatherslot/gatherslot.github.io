@@ -22,8 +22,11 @@ service cloud.firestore {
 
       function validPoll(d) {
         return d.ownerUid == request.auth.uid
-          && d.type in ['poll', 'signup', 'booking', 'rank']
+          && d.type in ['poll', 'signup', 'booking', 'rank', 'dates', 'cascade']
+          && (d.type != 'dates' || (d.others in ['none', 'count', 'names'] && d.showResponses == (d.others == 'names')))
+          && (d.type != 'cascade' || validCascade(d))
           && (d.type != 'rank' || d.rankBy in ['list', 'sort', 'board', 'calendar', 'podium'])
+          && (!('waitlist' in d) || d.waitlist in ['', 'first', 'choose']) && (!('proposals' in d) || d.proposals is bool)
           && d.title is string && d.title.size() > 0 && d.title.size() <= 150
           && d.description is string && d.description.size() <= 3000
           && d.location is string && d.location.size() <= 500
@@ -39,6 +42,13 @@ service cloud.firestore {
           && (d.logo == '' || d.logo.matches('^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$'));
       }
 
+      // `stage` is the one that is open. It either works with IDs or lets people choose whom they need, and the last one books times.
+      function validCascade(d) {
+        return d.stages is list && d.stages.size() >= 2 && d.stages.size() <= 12
+          && d.stage is string && d.closed == (d.stage == '') && !d.showResponses
+          && d.byId is bool && d.books is bool && d.people is bool && d.rooms is int && d.rooms >= 0 && d.rooms <= 500;
+      }
+
       match /private/settings {
         allow read, delete: if owns(id);
         allow write: if isOrganiser()
@@ -48,18 +58,96 @@ service cloud.firestore {
       }
       // Written only by the mail script.
       match /private/mail { allow read, delete: if owns(id); }
+      // The allocation of a preference ranking, and the names, IDs and choices behind cascading bookings.
+      match /private/allocation { allow read, write: if owns(id); }
+      match /private/cascade { allow read, write: if owns(id); }
       match /private/{any} { allow list: if owns(id); }
 
-      match /responses/{rid} {
-        allow get: if (signedIn() && rid == request.auth.uid) || poll(id).showResponses || owns(id);
-        allow list: if poll(id).showResponses || owns(id);
-        allow create, update: if signedIn() && validResponse(request.resource.data)
+      // What one ID opens: the times available to that person. The name of the document is a hash of the ID,
+      // so it can only be opened by someone who has the ID, and nobody but the organiser can list them.
+      match /tickets/{ticket} {
+        allow get: if true;
+        allow list, write: if owns(id);
+      }
+      // The names and available times of earlier respondents, only while people choose for themselves who must be present.
+      match /people/{pid} {
+        allow read: if poll(id).get('people', false) == true || owns(id);
+        allow write: if owns(id);
+      }
+      // The confirmed time of one respondent, for that respondent only.
+      match /allocated/{rid} {
+        allow get: if (signedIn() && rid == request.auth.uid) || owns(id);
+        allow list, write: if owns(id);
+      }
+      // Who waits for a full time, first come first, named slotId__responseId. It holds no names.
+      match /waiting/{entry} {
+        allow read: if true;
+        allow create: if signedIn() && request.resource.data.keys().hasOnly(['uid', 'rid', 'at'])
+          && request.resource.data.uid == request.auth.uid && request.resource.data.at == request.time
+          && entry == entry.split('__')[0] + '__' + request.resource.data.rid
+          && poll(id).get('waitlist', '') in ['first', 'choose'] && entry.split('__')[0] in poll(id).caps
+          && getAfter(/databases/$(database)/documents/polls/$(id)/responses/$(request.resource.data.rid)).data.answers[entry.split('__')[0]] == 'w'
+          && ((request.resource.data.rid == request.auth.uid && isOpen(poll(id))) || owns(id));
+        // Marked once by the person who passes a place on, together with that place, so that nobody gets two.
+        allow update: if signedIn() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['given']) && !('given' in resource.data)
+          && request.resource.data.given is string && request.resource.data.given.split('__')[0] == entry.split('__')[0]
+          && getAfter(/databases/$(database)/documents/polls/$(id)/claims/$(request.resource.data.given)).data.rid == resource.data.rid
+          && get(/databases/$(database)/documents/polls/$(id)/claims/$(request.resource.data.given)).data.rid != resource.data.rid;
+        allow delete: if signedIn() && ((resource.data.rid == request.auth.uid && isOpen(poll(id))) || owns(id));
+      }
+      // Other times that respondents propose in a group poll, at most 20 from one browser. Everyone with the link can see them.
+      match /proposals/{name} {
+        allow read: if true;
+        allow create: if signedIn() && poll(id).type == 'poll' && poll(id).get('proposals', false) == true && isOpen(poll(id))
+          && name.matches('^[A-Za-z0-9]+_1?[0-9]$') && name.split('_')[0] == request.auth.uid && validProposal(request.resource.data);
+        allow delete: if signedIn() && ((resource.data.uid == request.auth.uid && isOpen(poll(id))) || owns(id));
+        function validProposal(d) {
+          return d.keys().hasOnly(['uid', 'name', 'slot', 'start', 'end', 'allDay', 'weekly', 'note', 'at'])
+            && d.uid == request.auth.uid && d.at == request.time
+            && d.name == getAfter(/databases/$(database)/documents/polls/$(id)/responses/$(request.auth.uid)).data.name
+            && d.slot is string && d.slot.matches('^[A-Za-z0-9]{8}$') && d.start is int && d.end is int && d.end > d.start && d.end - d.start <= 5270400000
+            && d.start > request.time.toMillis() - 172800000 && d.start < request.time.toMillis() + 157680000000
+            && d.allDay is bool && d.weekly is bool && d.note is string && d.note.size() <= 300;
+        }
+      }
+      // The marked dates of a date finder without a name or comment, for polls that show numbers only.
+      match /tally/{rid} {
+        allow read: if (poll(id).type == 'dates' && poll(id).others != 'none') || owns(id);
+        allow create, update: if signedIn() && request.resource.data.keys().hasOnly(['answers'])
+          && request.resource.data.answers == getAfter(/databases/$(database)/documents/polls/$(id)/responses/$(rid)).data.answers
           && ((rid == request.auth.uid && isOpen(poll(id))) || owns(id));
         allow delete: if owns(id);
+      }
+
+      match /responses/{rid} {
+        allow get: if (signedIn() && (rid == request.auth.uid || (resource != null && resource.data.uid == request.auth.uid)))
+          || (resource == null && poll(id).type == 'cascade') || poll(id).showResponses || owns(id);
+        allow list: if poll(id).showResponses || owns(id);
+        allow create, update: if signedIn() && validResponse(request.resource.data)
+          && ((poll(id).type != 'cascade' && rid == request.auth.uid && isOpen(poll(id))) || owns(id)
+            || (poll(id).type == 'cascade' && isOpen(poll(id)) && mayCascade(poll(id), request.resource.data)));
+        allow delete: if owns(id);
+
+        // Only in the stage that is open, only for one's own ID, and only with the times that this ID opens.
+        function mayCascade(p, d) {
+          return d.uid == request.auth.uid && d.stage == p.stage && (resource == null || resource.data.uid == request.auth.uid)
+            && (p.byId ? holds(get(/databases/$(database)/documents/polls/$(id)/tickets/$(d.ticket)).data, d) : rid == request.auth.uid + '_' + d.stage)
+            && (!p.books || d.answers.size() == 0 || (d.answers.size() == 1 && booked(d.answers.keys()[0], p, d)));
+        }
+        function holds(t, d) { return t.pid == rid && t.stage == d.stage && d.team == t.needs && d.answers.keys().hasOnly(t.slots); }
+        // A booking holds a place for everyone who must be present. The first six are checked here, and the organiser's page checks all of them.
+        function booked(slot, p, d) {
+          return (p.rooms == 0 || held(slot, string(d.room)))
+            && (d.team.size() < 1 || held(slot, d.team[0])) && (d.team.size() < 2 || held(slot, d.team[1])) && (d.team.size() < 3 || held(slot, d.team[2]))
+            && (d.team.size() < 4 || held(slot, d.team[3])) && (d.team.size() < 5 || held(slot, d.team[4])) && (d.team.size() < 6 || held(slot, d.team[5]));
+        }
+        function held(slot, who) { return getAfter(/databases/$(database)/documents/polls/$(id)/claims/$(slot + '__' + who)).data.rid == rid; }
 
         function validResponse(d) {
-          return d.keys().hasOnly(['uid', 'name', 'answers', 'reasons', 'comment', 'invite', 'updatedAt'])
-            && d.uid == request.auth.uid
+          return d.keys().hasOnly(['uid', 'name', 'answers', 'reasons', 'comment', 'invite', 'updatedAt', 'stage', 'cat', 'team', 'ticket', 'room', 'ask'])
+            // An organiser who corrects a response leaves it with the browser that sent it.
+            && (d.uid == request.auth.uid || (resource != null && d.uid == resource.data.uid && owns(id)))
+            && (!('team' in d) || (d.team is list && d.team.size() <= 40)) && d.get('cat', '').size() <= 40 && d.get('ticket', '').size() <= 64
             && d.name is string && d.name.size() > 0 && d.name.size() <= 80
             && d.answers is map && d.answers.size() <= 1000
             && (!('reasons' in d) || (d.reasons is map && d.reasons.size() <= 1000))
@@ -73,12 +161,25 @@ service cloud.firestore {
       match /claims/{claim} {
         allow read: if true;
         allow create: if signedIn() && request.resource.data.keys().hasOnly(['uid', 'rid'])
+          && request.resource.data.uid == request.auth.uid && poll(id).type == 'cascade'
+          && (owns(id) || (isOpen(poll(id)) && poll(id).books && mayHold(getAfter(/databases/$(database)/documents/polls/$(id)/responses/$(request.resource.data.rid)).data)));
+        // In cascading bookings a place is held by everyone who must be present, and by the booking itself if their number is limited.
+        function mayHold(d) {
+          return d.uid == request.auth.uid && claim.split('__')[0] in d.answers
+            && (claim.split('__')[1] in d.team || (claim.split('__')[1].matches('^[0-9]{1,3}$') && int(claim.split('__')[1]) < poll(id).rooms));
+        }
+        allow create: if signedIn() && request.resource.data.keys().hasOnly(['uid', 'rid'])
           && request.resource.data.uid == request.auth.uid
           && claim.matches('^[A-Za-z0-9]+__[0-9]{1,4}$')
           && claim.split('__')[0] in poll(id).caps
           && int(claim.split('__')[1]) < poll(id).caps[claim.split('__')[0]]
           && ((request.resource.data.rid == request.auth.uid && isOpen(poll(id))) || owns(id));
-        allow delete: if signedIn() && ((resource.data.rid == request.auth.uid && isOpen(poll(id))) || owns(id));
+        // Someone who gives up a place passes it on to a person who waits for the same time.
+        allow update: if signedIn() && poll(id).get('waitlist', '') == 'first' && request.resource.data.keys().hasOnly(['uid', 'rid'])
+          && ((resource.data.rid == request.auth.uid && isOpen(poll(id))) || owns(id)) && passes(request.resource.data);
+        function waits(rid) { return /databases/$(database)/documents/polls/$(id)/waiting/$(claim.split('__')[0] + '__' + rid); }
+        function passes(d) { return get(waits(d.rid)).data.uid == d.uid && !('given' in get(waits(d.rid)).data) && getAfter(waits(d.rid)).data.given == claim; }
+        allow delete: if signedIn() && ((resource.data.uid == request.auth.uid && isOpen(poll(id))) || (resource.data.rid == request.auth.uid && isOpen(poll(id))) || owns(id));
       }
     }
 
@@ -97,11 +198,13 @@ service cloud.firestore {
         && request.auth.token.firebase.sign_in_provider in ['microsoft.com', 'github.com', 'password']
         && request.auth.token.email is string && request.auth.token.email_verified != true;
       allow create, update: if signedIn()
-        && request.resource.data.keys().hasOnly(['pollId', 'kind', 'at'])
+        && request.resource.data.keys().hasOnly(['pollId', 'kind', 'at', 'rid'])
         && request.resource.data.at == request.time
         && qid == request.resource.data.pollId + '_' + request.resource.data.kind + '_' + request.auth.uid
         && ((request.resource.data.kind == 'response'
               && existsAfter(/databases/$(database)/documents/polls/$(request.resource.data.pollId)/responses/$(request.auth.uid)))
+            || (request.resource.data.kind == 'response' && 'rid' in request.resource.data
+              && getAfter(/databases/$(database)/documents/polls/$(request.resource.data.pollId)/responses/$(request.resource.data.rid)).data.uid == request.auth.uid)
             || (request.resource.data.kind in ['invite', 'reminder', 'final'] && owns(request.resource.data.pollId)));
     }
   }

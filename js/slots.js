@@ -1,7 +1,8 @@
 // Pure functions for slots, results and exports. No DOM and no database, so they can be unit tested.
 export const HOUR = 3600e3, DAY = 24 * HOUR;
 export const ANSWERS = { y: 'Yes', m: 'If need be', n: 'No' };
-export const CANT = 'Can’t attend';
+export const DATES = { y: 'Available', n: 'Not available' };
+export const CANT = 'Can’t attend', WAITING = 'Waiting list';
 export const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 export function newId(length = 8) {
@@ -86,7 +87,23 @@ export function fmtTime(slot, tz) {
   const over = dayKey(slot, tz) !== dayKey({ start: slot.end - 1 }, tz);
   return `${fmtClock(slot.start, tz)} to ${fmtClock(slot.end, tz)}${over ? ' (next day)' : ''}`;
 }
-export const fmtSlot = (slot, tz) => `${fmtDay(slot, tz)}, ${fmtTime(slot, tz)}`;
+/** A proposal can cover several whole days, or come back every week. */
+export const isLong = s => !!s.allDay && s.end - s.start > DAY;
+const weekday = (s, tz) => fmt(s.start, zoneOf(s, tz), { weekday: 'long' });
+export const fmtSlot = (slot, tz) => (isLong(slot) ? `${fmtDay(slot, tz)} to ${fmtDay({ start: slot.end - DAY, allDay: true }, tz)}`
+  : slot.weekly ? `Every ${weekday(slot, tz)}, ${fmtTime(slot, tz)}, from ${fmtDay(slot, tz)}` : `${fmtDay(slot, tz)}, ${fmtTime(slot, tz)}`);
+/** What a list or calendar has to say beside the first day of such a time. Any other time keeps its own label. */
+export const labelOf = (s, tz) => {
+  const day = t => fmt(t, 'UTC', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
+  return isLong(s) ? `${day(s.start)} to ${day(s.end - DAY)}` : s.weekly ? `Every ${weekday(s, tz)}` : s.label ?? '';
+};
+/** The label for the title of an event and for downloads, where the time itself already says the rest. */
+const ownLabel = s => (isLong(s) || s.weekly ? '' : s.label ?? '');
+/** The times of a group poll together with those that respondents proposed. */
+export function withProposals(poll, proposals, tz = poll.timezone) {
+  const ids = new Set(poll.slots.map(s => s.id));
+  return { ...poll, slots: [...poll.slots, ...proposals.filter(p => !ids.has(p.id) && ids.add(p.id))].map(s => ({ ...s, label: labelOf(s, tz) })) };
+}
 export const fmtMoment = (ms, tz) => fmt(ms, tz, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
 export function groupByDay(slots, tz) {
@@ -155,7 +172,7 @@ export function weekLayout(slots, tz) {
 
 export function tally(slots, responses) {
   return new Map(slots.map(s => {
-    const t = { y: 0, m: 0, n: 0, none: 0 };
+    const t = { y: 0, m: 0, n: 0, w: 0, none: 0 };
     for (const r of responses) t[r.answers?.[s.id] ?? 'none']++;
     return [s.id, t];
   }));
@@ -186,18 +203,41 @@ export function rankScores(poll, responses) {
   return [...scores.values()].sort((a, b) => b.points - a.points || a.no - b.no || a.slot.start - b.slot.start);
 }
 
+// ---- Waiting lists. The answer w means that someone waits for a time. Who has a place is always decided by the held places.
+
+const holds = (claims, slot, rid) => claims.some(c => c.slot === slot && c.rid === rid);
+/** Everyone who still waits for a time, first come first. */
+export const queueOf = (slot, claims, waiting) => waiting.filter(w => w.slot === slot && !holds(claims, slot, w.rid)).sort((a, b) => a.at - b.at || (a.rid < b.rid ? -1 : 1));
+/** The places that one person can still take, or null without a limit. A free place goes to those who wait before anyone new. */
+export function spacesLeft(poll, s, claims, waiting = [], rid = null) {
+  if (!s.places) return null;
+  const free = Math.max(0, s.places - claims.filter(c => c.slot === s.id && c.rid !== rid).length);
+  const queue = holds(claims, s.id, rid) || !poll.waitlist ? [] : queueOf(s.id, claims, waiting), mine = queue.findIndex(w => w.rid === rid);
+  // If the organiser chooses, nobody takes a space while there is a list, not even the person at the top.
+  return !queue.length ? free : poll.waitlist === 'first' ? Math.max(0, free - (mine < 0 ? queue.length : mine)) : 0;
+}
+/** Free places and the people they go to, in the order in which they joined the list. */
+export const dueSpaces = (poll, claims, waiting) => poll.slots.filter(s => s.places).flatMap(s => queueOf(s.id, claims, waiting).slice(0, Math.max(0, s.places - claims.filter(c => c.slot === s.id).length)));
+/** A response as it stands now: someone who waited and got a place has a normal answer. */
+export function settled(poll, response, claims) {
+  if (!response || !Object.values(response.answers ?? {}).includes('w')) return response;
+  const answers = { ...response.answers };
+  for (const s of poll.slots) if (answers[s.id] === 'w') { if (!s.places || holds(claims, s.id, response.id)) answers[s.id] = 'y'; else if (!poll.waitlist) delete answers[s.id]; }
+  return { ...response, answers };
+}
+
 export const isOpen = (poll, now = Date.now()) => !poll.closed && (!poll.deadline || now < poll.deadline);
 
 export function resultRows(poll, responses, tz) {
   if (poll.type === 'rank') return rankRows(poll, responses, tz);
   const slots = sortSlots(poll.slots), t = tally(slots, responses);
-  const word = poll.type === 'poll' ? ANSWERS : { y: 'Booked' };
+  const word = poll.type === 'poll' ? ANSWERS : poll.type === 'dates' ? DATES : { y: 'Booked', w: WAITING };
   const rows = [
-    ['Name', ...slots.map(s => fmtSlot(s, tz) + (s.label ? ` (${s.label})` : '')), 'Comment', 'Last updated'],
+    ['Name', ...slots.map(s => (poll.type === 'dates' ? fmtDay(s, tz) : fmtSlot(s, tz)) + (ownLabel(s) ? ` (${s.label})` : '')), 'Comment', 'Last updated'],
     ...responses.map(r => [r.name, ...slots.map(s => word[r.answers?.[s.id]] ?? ''), r.comment ?? '', r.updatedAt ? fmtMoment(r.updatedAt, tz) : '']),
   ];
   const total = (label, k) => rows.push([label, ...slots.map(s => t.get(s.id)[k]), '', '']);
-  if (poll.type === 'poll') { total('Total yes', 'y'); total('Total if need be', 'm'); total('Total no', 'n'); } else total('Total booked', 'y');
+  if (poll.type === 'poll') { total('Total yes', 'y'); total('Total if need be', 'm'); total('Total no', 'n'); } else if (poll.type === 'dates') { total('Total available', 'y'); total('Total not available', 'n'); } else { total('Total booked', 'y'); if (poll.waitlist) total('Total waiting', 'w'); }
   return rows;
 }
 
@@ -222,7 +262,11 @@ export const toCsv = rows => '\ufeff' + rows.map(r => r.map(c => {
 }).join(',')).join('\r\n');
 
 const icsTime = ms => new Date(ms).toISOString().replace(/[-:]|\.\d{3}/g, '');
+/** Yahoo reads every time as local time, so it gets the time on the clock of this device. */
+const localTime = ms => icsTime(toWall(ms, localZone())).slice(0, -1);
 const icsDate = ms => icsTime(ms).slice(0, 8);
+/** A weekly event is written in the time zone of the poll, so that it stays at the same hour when the clocks change. */
+const inZone = (ms, tz) => `TZID=${tz}:${icsTime(toWall(ms, tz)).slice(0, -1)}`;
 const icsText = t => String(t).replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1');
 function fold(line) {
   // Lines are limited to 75 bytes, and a character must not be split.
@@ -238,22 +282,36 @@ export function toIcs(poll, slots, url, now = Date.now()) {
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//GatherSlot//EN', 'METHOD:PUBLISH'];
   for (const s of slots) {
     lines.push('BEGIN:VEVENT', `UID:${poll.id}-${s.id}@gatherslot`, `DTSTAMP:${icsTime(now)}`,
-      s.allDay ? `DTSTART;VALUE=DATE:${icsDate(s.start)}` : `DTSTART:${icsTime(s.start)}`,
-      s.allDay ? `DTEND;VALUE=DATE:${icsDate(s.end)}` : `DTEND:${icsTime(s.end)}`,
-      `SUMMARY:${icsText(poll.title + (s.label ? ` (${s.label})` : ''))}`,
+      s.allDay ? `DTSTART;VALUE=DATE:${icsDate(s.start)}` : s.weekly ? `DTSTART;${inZone(s.start, poll.timezone)}` : `DTSTART:${icsTime(s.start)}`,
+      s.allDay ? `DTEND;VALUE=DATE:${icsDate(s.end)}` : s.weekly ? `DTEND;${inZone(s.end, poll.timezone)}` : `DTEND:${icsTime(s.end)}`,
+      ...(s.weekly ? ['RRULE:FREQ=WEEKLY'] : []),
+      `SUMMARY:${icsText(poll.title + (ownLabel(s) ? ` (${s.label})` : ''))}`,
       `DESCRIPTION:${icsText([poll.description, url].filter(Boolean).join('\n\n'))}`);
     if (poll.location) lines.push(`LOCATION:${icsText(poll.location)}`);
     lines.push('END:VEVENT');
   }
   return [...lines, 'END:VCALENDAR', ''].map(fold).join('\r\n');
 }
-export function googleCalendarUrl(poll, s, url) {
-  const t = s.allDay ? icsDate : icsTime;
-  return 'https://calendar.google.com/calendar/render?' + new URLSearchParams({
-    action: 'TEMPLATE', text: poll.title, dates: `${t(s.start)}/${t(s.end)}`,
-    details: [poll.description, url].filter(Boolean).join('\n\n'), location: poll.location ?? '',
-  });
+/** Links that open someone's own calendar with the event filled in. `guests` are email addresses, which only an organiser has. Nothing is sent until they save it there. */
+export function calendarLinks(poll, s, url, guests = []) {
+  const t = s.allDay ? icsDate : icsTime, text = poll.title + (ownLabel(s) ? ` (${s.label})` : ''), details = [poll.description, url].filter(Boolean).join('\n\n'), place = poll.location ?? '';
+  const iso = ms => (s.allDay ? new Date(ms).toISOString().slice(0, 10) : new Date(ms).toISOString().replace('.000', ''));
+  const outlook = host => `https://${host}/calendar/0/deeplink/compose?${new URLSearchParams({ path: '/calendar/action/compose', rru: 'addevent', subject: text, startdt: iso(s.start), enddt: iso(s.end), ...(s.allDay ? { allday: 'true' } : {}), body: details, location: place, ...(guests.length ? { to: guests.join(',') } : {}) }).toString().replaceAll('+', '%20')}`;
+  return [
+    ['Google Calendar', 'https://calendar.google.com/calendar/render?' + new URLSearchParams({ action: 'TEMPLATE', text, dates: `${t(s.start)}/${t(s.end)}`, details, location: place, ...(s.weekly ? { recur: 'RRULE:FREQ=WEEKLY', ctz: poll.timezone } : {}), ...(guests.length ? { add: guests.join(',') } : {}) })],
+    ['Outlook.com or Hotmail', outlook('outlook.live.com')],
+    ['Outlook for work or school', outlook('outlook.office.com')],
+    ['Yahoo Calendar', 'https://calendar.yahoo.com/?' + new URLSearchParams({ v: '60', title: text, ...(s.allDay ? { st: icsDate(s.start), et: icsDate(s.end - DAY) } : { st: localTime(s.start), et: localTime(s.end) }), desc: details, in_loc: place, ...(guests.length ? { inv_list: guests.join(',') } : {}) })],
+  ];
 }
+
+/** Whole days in a row as one period, so that a weekend is one event and one line. */
+export function periods(slots) {
+  const out = [];
+  for (const s of sortSlots(slots)) { const last = out.at(-1); if (s.allDay && last?.allDay && !s.weekly && !last.weekly && last.end === s.start) last.end = s.end; else out.push({ ...s }); }
+  return out;
+}
+export const fmtPeriod = (s, tz) => (s.allDay ? (s.end - s.start > DAY ? `${fmtDay(s, tz)} to ${fmtDay({ start: s.end - DAY, allDay: true }, tz)}` : fmtDay(s, tz)) : fmtSlot(s, tz));
 
 const EMAIL = /[^\s,;<>"'()@]+@[^\s,;<>"'()@]+\.[^\s,;<>"'()@.]+/g;
 export const findEmails = text => [...new Set(text.toLowerCase().match(EMAIL) ?? [])];

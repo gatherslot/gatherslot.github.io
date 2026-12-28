@@ -19,8 +19,8 @@ const page = async (o = { viewport: { width: 1200, height: 900 } }) => {
 const shot = (p, n, fullPage = true) => shots && p.screenshot({ path: `${shots}/${n}.png`, fullPage });
 const settled = p => p.waitForFunction(() => !document.getAnimations().some(a => a.effect.target?.dataset?.card));
 const fits = async p => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'wider than the screen');
-const send = async (p, name) => { await p.getByLabel('Your name').fill(name); await p.getByRole('button', { name: 'Check my answer' }).click(); await p.getByRole('heading', { name: `Is this right, ${name}?` }).waitFor(); };
-const confirm = async p => { await p.getByRole('button', { name: 'Yes, send my answer' }).click(); await p.getByText('has been saved').waitFor(); };
+const send = async (p, name) => { await p.getByLabel('Your name').fill(name); await p.getByRole('button', { name: 'Review response' }).click(); await p.getByRole('heading', { name: 'Review your response' }).waitFor(); };
+const confirm = async p => { await p.getByRole('button', { name: 'Submit response' }).click(); await p.getByText('has been saved').waitFor(); };
 const layout = async name => { await org.getByRole('link', { name: 'Edit times and details' }).click(); await org.getByRole('radio', { name: new RegExp(`^${name}`) }).check(); await org.getByRole('button', { name: 'Save changes' }).click(); await org.getByText(`People rank with “${name}”`).waitFor(); };
 const row = name => org.locator('.grid tbody tr', { hasText: name }).locator('td').evaluateAll(l => l.slice(0, 5).map(e => e.querySelector('b').textContent));
 const middle = async l => { const b = await l.boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
@@ -45,7 +45,7 @@ test('organiser tries the demo and sets up a ranking', async () => {
     if (name === 'Ranking board') { await d.locator('.card.open .card-time').nth(3).click(); await settled(org); await shot(org, 'r1-demo-used', false); }
     // A card in the hand has to show above the dialog, and pressing or dropping it works there too.
     if (name === 'Sortable list') { const a = await middle(d.locator('.sort-item .dots6').nth(2)), z = await middle(d.locator('.sort-item .dots6').nth(0)); await org.mouse.move(a.x, a.y); await org.mouse.down(); await org.mouse.move(z.x, z.y - 12, { steps: 12 }); await org.waitForTimeout(150); assert.equal(await d.locator('.ghost').count(), 1); await org.mouse.up(); await settled(org); assert.equal(await d.locator('.sort-item').first().getAttribute('data-id'), 'c'); }
-    await d.getByRole('button', { name: 'What you get' }).click(); assert.equal(await d.locator('.score li').count(), 5); assert.equal(await d.locator('tbody tr').count(), name === 'Ranking board' || name === 'Sortable list' ? 4 : 3); if (name === 'Ranking board') await shot(org, 'r1-demo-results', false);
+    await d.getByRole('button', { name: 'Organiser view' }).click(); assert.equal(await d.locator('.score li').count(), 5); assert.equal(await d.locator('tbody tr').count(), name === 'Ranking board' || name === 'Sortable list' ? 4 : 3); if (name === 'Ranking board') await shot(org, 'r1-demo-results', false);
     if (name === 'Top three') await d.getByRole('button', { name: 'Close' }).click(); else await d.getByRole('button', { name: /^Use / }).click(); await d.waitFor({ state: 'detached' });
   }
   assert.ok(await org.getByRole('radio', { name: /^Numbered calendar/ }).isChecked()); await org.getByRole('radio', { name: /^Numbered list/ }).check();
@@ -55,7 +55,7 @@ test('organiser tries the demo and sets up a ranking', async () => {
 });
 test('numbered list, and changing an answer later', async () => {
   const p = await page(phone), time = i => p.locator('.choose-rank').nth(i), nums = async () => (await p.locator('.rank-row .place').allInnerTexts()).join(); await p.goto(link); await time(0).waitFor(); await shot(p, 'r2-list-empty'); await fits(p);
-  await p.getByRole('button', { name: 'Check my answer' }).click(); await p.getByText('Rank at least one time first.').waitFor();
+  await p.getByRole('button', { name: 'Review response' }).click(); await p.getByText('Rank at least one time first.').waitFor();
   for (const i of [3, 1, 0]) await time(i).tap(); assert.equal(await nums(), '3,2,,1,'); await time(1).tap(); assert.equal(await nums(), '2,,,1,'); await time(1).tap(); assert.equal(await nums(), '2,3,,1,');
   await p.locator('.cant').nth(2).tap(); await p.getByRole('button', { name: /^Add a reason for Tuesday/ }).tap(); await p.keyboard.type('Dentist'); await p.getByRole('button', { name: /^Add a reason for Wednesday/ }).tap(); await p.keyboard.type('In the building already');
   // Colours: the first choice is the strongest, and it follows the answer colours at once.
@@ -112,7 +112,7 @@ test('results, downloads and a person added by the organiser', async () => {
   const get = async n => { const [f] = await Promise.all([org.waitForEvent('download'), org.getByRole('button', { name: n }).click()]); return f.path(); };
   const csv = readFileSync(await get('Download CSV'), 'utf8'); assert.match(csv, /Lu,2,3,Can’t attend,1,,Dentist,In the building already,/); assert.match(csv, /Reason: Tue, 6 Jul 2027/); assert.match(csv, /\r\nPoints,/);
   const xml = execFileSync('unzip', ['-p', await get('Download Excel')], { encoding: 'utf8', maxBuffer: 1e8 }); assert.equal((xml.match(/<cfRule /g) ?? []).length, 6); assert.match(xml, /<formula>1<\/formula>/);
-  await shot(org, 'r7-results'); await org.getByText('Announce a time (optional)').click(); await org.locator('.choose input').first().check(); await org.getByRole('button', { name: 'Save choice' }).click(); await org.getByRole('button', { name: 'Calendar file' }).waitFor();
+  await shot(org, 'r7-results'); await org.getByText('Announce a time (optional)').click(); await org.locator('.choose input').first().check(); await org.getByRole('button', { name: 'Save choice' }).click(); await org.getByText('Add to calendar', { exact: true }).first().waitFor();
   await org.getByRole('button', { name: 'Show answers to respondents' }).click(); await org.getByRole('button', { name: 'Hide answers' }).waitFor(); await org.getByRole('button', { name: 'Close now' }).click(); await org.getByText('Closed', { exact: true }).waitFor();
   const p = await page(phone); await p.goto(link); await p.getByText('This poll is closed').waitFor(); await p.getByText('Dentist').waitFor(); assert.equal(await p.locator('.choose-rank').count(), 0); await fits(p);
 });

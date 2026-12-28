@@ -105,3 +105,72 @@ test('organiser deletes 450 responses in batches', async () => {
   for (let i = 0; i < 450; i += 200) { const b = writeBatch(ann); s.docs.slice(i, i + 200).forEach(d => b.delete(d.ref)); await yes(b.commit()); }
   await yes(deleteDoc(doc(ann, 'polls', id))); await no(deleteDoc(doc(eve, 'polls', P)));
 });
+
+// ---- Date finder, allocation and cascading bookings
+
+const D = 'datesdatesdatesdates01', C = 'cascadecascadecascad01', put = (db, items) => { const b = writeBatch(db); for (const [path, data] of items) data ? b.set(doc(db, 'polls', ...path.split('/')), data) : b.delete(doc(db, 'polls', ...path.split('/'))); return b.commit(); };
+test('a date finder shows numbers without names, and nothing if the organiser hides them', async () => {
+  const dates = (others, x = {}) => poll({ type: 'dates', others, showResponses: others === 'names', ...x });
+  await no(setDoc(doc(ann, 'polls', D), dates('count', { showResponses: true }))); await no(setDoc(doc(ann, 'polls', D), dates('all'))); await seed(D, dates('count'));
+  await yes(put(g1, [[`${D}/responses/g1`, answer('g1', { name: 'Gina' })], [`${D}/tally/g1`, { answers: { s1: 'y' } }]]));
+  // The number must match the response, belong to the sender and hold nothing else.
+  await no(put(g1, [[`${D}/tally/g1`, { answers: { s1: 'n' } }]])); await no(put(g1, [[`${D}/tally/g1`, { answers: { s1: 'y' }, name: 'Gina' }]])); await no(put(g2, [[`${D}/tally/g1`, { answers: { s1: 'y' } }]])); await no(put(g2, [[`${D}/tally/g2`, { answers: { s1: 'y' } }]]));
+  await yes(getDocs(collection(g2, 'polls', D, 'tally'))); await no(getDocs(collection(g2, 'polls', D, 'responses'))); await no(getDoc(doc(g2, 'polls', D, 'responses', 'g1')));
+  await seed(D, dates('none')); await no(getDocs(collection(g2, 'polls', D, 'tally'))); await yes(getDocs(collection(ann, 'polls', D, 'tally')));
+});
+test('an allocation is private, and a confirmed time is for one respondent only', async () => {
+  await yes(put(ann, [[`${P}/private/allocation`, { method: 'fit' }], [`${P}/allocated/g1`, { slot: 's1' }]]));
+  await yes(getDoc(doc(g1, 'polls', P, 'allocated', 'g1'))); await yes(getDoc(doc(g2, 'polls', P, 'allocated', 'g2')));
+  for (const db of [g2, eve, anyone]) { await no(getDoc(doc(db, 'polls', P, 'allocated', 'g1'))); await no(getDocs(collection(db, 'polls', P, 'allocated'))); await no(getDoc(doc(db, 'polls', P, 'private', 'allocation'))); }
+  await no(put(g1, [[`${P}/allocated/g1`, { slot: 's2' }]])); await no(put(eve, [[`${P}/private/allocation`, { method: 'draw' }]]));
+});
+const cascade = (x = {}) => poll({ type: 'cascade', slots: ['s1', 's2', 's3'].map(id => ({ id, start: now, end: now + 1 })), stages: [{ id: 'a', cats: [{ id: 'k', name: '' }] }, { id: 'b', cats: [{ id: 'q', name: '' }] }], stage: 'b', byId: true, books: true, people: false, rooms: 0, ...x });
+const ticket = (pid, x = {}) => ({ pid, stage: 'b', cat: 'q', slots: ['s1', 's2'], needs: ['j1', 'j2'], name: '', with: [], ...x });
+const book = (uid, pid, slot, x = {}) => answer(uid, { answers: { [slot]: 'y' }, stage: 'b', cat: 'q', team: ['j1', 'j2'], ticket: `h-${pid}`, ...x });
+const held = (uid, pid, slot, who = ['j1', 'j2']) => who.map(w => [`${C}/claims/${slot}__${w}`, { uid, rid: pid }]);
+test('an ID opens one ticket, and the list of IDs stays with the organiser', async () => {
+  await no(setDoc(doc(ann, 'polls', C), cascade({ stage: '', closed: false }))); await no(setDoc(doc(ann, 'polls', C), cascade({ showResponses: true }))); await no(setDoc(doc(ann, 'polls', C), cascade({ stages: [{ id: 'a' }] }))); await yes(setDoc(doc(ann, 'polls', C), cascade()));
+  await yes(put(ann, [[`${C}/private/cascade`, { rows: [] }], ...['p1', 'p2', 'p3'].map(p => [`${C}/tickets/h-${p}`, ticket(p)]), [`${C}/people/j1`, { name: 'Jo', cat: '', slots: ['s1'], needs: [] }]]));
+  await yes(getDoc(doc(g1, 'polls', C, 'tickets', 'h-p1')));
+  for (const db of [g1, eve, anyone]) { await no(getDocs(collection(db, 'polls', C, 'tickets'))); await no(getDoc(doc(db, 'polls', C, 'private', 'cascade'))); await no(getDocs(collection(db, 'polls', C, 'people'))); await no(getDoc(doc(db, 'polls', C, 'people', 'j1'))); await no(put(db, [[`${C}/tickets/h-p1`, ticket('p1', { slots: ['s3'] })]])); }
+});
+test('a booking keeps to the ticket and holds everyone who must be present', async () => {
+  const send = (db, uid, pid, slot, x = {}, claims = held(uid, pid, slot)) => put(db, [[`${C}/responses/${pid}`, book(uid, pid, slot, x)], ...claims]);
+  await no(send(g1, 'g1', 'p1', 's3')); await no(send(g1, 'g1', 'p1', 's1', {}, held('g1', 'p1', 's1', ['j1']))); await no(send(g1, 'g1', 'p1', 's1', { team: ['j1'] }, held('g1', 'p1', 's1', ['j1']))); await no(send(g1, 'g1', 'p2', 's1', { ticket: 'h-p1' })); await no(send(g1, 'g1', 'p1', 's1', { stage: 'a' })); await no(send(g1, 'g1', 'p1', 's1', { ticket: 'h-none' }));
+  await no(send(g1, 'g1', 'p1', 's1', { answers: { s1: 'y', s2: 'y' } })); await no(put(g1, held('g1', 'p1', 's1'))); // Places cannot be held without a booking.
+  await yes(send(g1, 'g1', 'p1', 's1'));
+  await no(send(g2, 'g2', 'p2', 's1')); await yes(send(g2, 'g2', 'p2', 's2')); // The same two people cannot be booked twice at one time.
+  // Someone else with the same ID can neither open nor change the booking, nor release its time.
+  await yes(getDoc(doc(g1, 'polls', C, 'responses', 'p1'))); await no(getDoc(doc(g2, 'polls', C, 'responses', 'p1'))); await no(send(g2, 'g2', 'p1', 's1')); await no(put(g2, [[`${C}/claims/s1__j1`, null]])); await no(put(g2, [[`${C}/claims/s1__j9`, { uid: 'g2', rid: 'p2' }]]));
+  await yes(getDoc(doc(g2, 'polls', C, 'responses', 'p3'))); // A page may ask whether an ID was used.
+  await yes(put(g1, [[`${C}/responses/p1`, book('g1', 'p1', 's1', { comment: 'late' })]])); // The sender can change it.
+  await yes(put(ann, [[`${C}/responses/p1`, null], [`${C}/claims/s1__j1`, null], [`${C}/claims/s1__j2`, null]])); await yes(send(g2, 'g2', 'p1', 's1'));
+  await updateDoc(doc(ann, 'polls', C), { closed: true, stage: '' }); await no(send(g1, 'g1', 'p3', 's1'));
+});
+test('a limit on bookings at the same time holds, and people can choose who must be present', async () => {
+  await setDoc(doc(ann, 'polls', C), cascade({ byId: false, people: true, rooms: 1 })); await yes(getDocs(collection(g1, 'polls', C, 'people')));
+  const send = (db, uid, slot, room, team = ['j1']) => put(db, [[`${C}/responses/${uid}_b`, answer(uid, { answers: { [slot]: 'y' }, stage: 'b', cat: 'q', team, room })], ...held(uid, `${uid}_b`, slot, [...team, String(room)])]);
+  await no(send(g1, 'g1', 's3', 1)); await yes(send(g1, 'g1', 's3', 0)); await no(send(g2, 'g2', 's3', 0, ['j2'])); await no(put(g2, [[`${C}/responses/g1_b`, answer('g2', { answers: {}, stage: 'b', team: [] })]]));
+  await yes(getDoc(doc(g1, 'polls', C, 'responses', 'g1_b'))); await no(getDoc(doc(g2, 'polls', C, 'responses', 'g1_b')));
+});
+test('waiting lists: own entry only, no names, and a space passes on only to someone waiting', async () => {
+  const id = 'wait'.padEnd(22, '0'), at = (db, ...x) => doc(db, 'polls', id, ...x), g3 = env.authenticatedContext('g3', { firebase: { sign_in_provider: 'anonymous' } }).firestore();
+  await no(setDoc(doc(ann, 'polls', id), poll({ type: 'signup', waitlist: 'other' }))); await yes(setDoc(doc(ann, 'polls', id), poll({ type: 'signup', waitlist: 'first', caps: { s1: 1 } })));
+  const join = (db, uid, x = {}, rid = uid) => { const b = writeBatch(db); b.set(at(db, 'responses', rid), answer(uid, { answers: { s1: 'w' } })); b.set(at(db, 'waiting', `s1__${rid}`), { uid, rid, at: serverTimestamp(), ...x }); return b.commit(); };
+  { const b = writeBatch(g1); b.set(at(g1, 'responses', 'g1'), answer('g1')); b.set(at(g1, 'claims', 's1__0'), { uid: 'g1', rid: 'g1' }); await yes(b.commit()); }
+  await no(join(g2, 'g2', { name: 'N' })); await no(join(g2, 'g2', { at: new Date(now - 1e6) })); await no(join(g2, 'g3')); await no(setDoc(at(g3, 'waiting', 's1__g3'), { uid: 'g3', rid: 'g3', at: serverTimestamp() }));
+  await yes(join(g2, 'g2')); await yes(getDocs(collection(anyone, 'polls', id, 'waiting'))); await no(deleteDoc(at(g3, 'waiting', 's1__g2'))); await no(updateDoc(at(g2, 'waiting', 's1__g2'), { at: serverTimestamp() }));
+  const pass = (db, to, mark = true) => { const b = writeBatch(db); b.update(at(db, 'claims', 's1__0'), { uid: to, rid: to }); if (mark) b.update(at(db, 'waiting', `s1__${to}`), { given: 's1__0' }); return b.commit(); };
+  await no(pass(g2, 'g2')); await no(pass(g3, 'g2')); await no(pass(g1, 'g2', false)); await no(pass(g1, 'g3', false)); await no(updateDoc(at(g1, 'waiting', 's1__g2'), { given: 's1__0' }));
+  await yes(pass(g1, 'g2')); await no(pass(g1, 'g2'));
+  await yes(updateDoc(doc(ann, 'polls', id), { waitlist: '' })); await no(join(g3, 'g3'));
+});
+test('proposals: only where allowed, only under one’s own name, and removable by their author and the organiser', async () => {
+  const id = 'prop'.padEnd(22, '0'), at = (db, ...x) => doc(db, 'polls', id, ...x), put = (db, name, x = {}) => setDoc(at(db, 'proposals', name), { uid: 'g1', name: 'N', slot: 'abcdefgh', start: now + 1e8, end: now + 2e8, allDay: false, weekly: false, note: '', at: serverTimestamp(), ...x });
+  await yes(setDoc(doc(ann, 'polls', id), poll({ proposals: false }))); await yes(setDoc(at(g1, 'responses', 'g1'), answer('g1'))); await no(put(g1, 'g1_0'));
+  await yes(updateDoc(doc(ann, 'polls', id), { proposals: true }));
+  for (const x of [{ name: 'Someone else' }, { uid: 'g2' }, { slot: 's1' }, { end: now }, { note: 'x'.repeat(301) }, { extra: 1 }, { start: 5, end: 9 }]) await no(put(g1, 'g1_0', x));
+  await no(put(g1, 'g2_0')); await no(put(g1, 'g1_20')); await no(put(g2, 'g2_0', { uid: 'g2' })); await yes(put(g1, 'g1_0')); await yes(put(g1, 'g1_19')); await no(put(g1, 'g1_0', { note: 'changed' }));
+  await yes(getDocs(collection(anyone, 'polls', id, 'proposals'))); await no(deleteDoc(at(g2, 'proposals', 'g1_0'))); await yes(deleteDoc(at(g1, 'proposals', 'g1_0'))); await yes(deleteDoc(at(ann, 'proposals', 'g1_19')));
+  await yes(updateDoc(doc(ann, 'polls', id), { closed: true })); await no(put(g1, 'g1_1'));
+});

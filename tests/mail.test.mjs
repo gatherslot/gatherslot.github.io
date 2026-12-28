@@ -61,6 +61,10 @@ test('chosen time and passed deadline', () => {
   assert.match(mails.find(m => m.to === 'b@x.org').body, /has chosen a time[\s\S]*\(Europe\/London, GMT\+[01]\)/);
   assert.equal(ctx.zone(Date.UTC(2027, 0, 10), 'Asia/Kolkata'), 'Asia/Kolkata, GMT+5:30'); assert.equal(ctx.zone(Date.UTC(2027, 0, 10), 'America/New_York'), 'America/New York, GMT-5');
 });
+test('a booking made with an ID is named in the notification, whichever browser sent it', () => {
+  set('p5', { type: 'cascade' }); ctx.write('polls/p5/responses/k7', { name: 'Pia', uid: 'g1' }); ctx.write('queue/p5_response_g1', { pollId: 'p5', kind: 'response', at: Date.now(), rid: 'k7' });
+  assert.deepEqual(run(), ['ann@example.com']); assert.match(mails[0].body, /- Pia/);
+});
 test('large lists have no cap of their own and continue when Google allows more', () => {
   const invitees = Array.from({ length: 130 }, (_, i) => ({ email: `u${i}@x.org`, token: `t${i}` }));
   set('p2', { ownerUid: 'bulk', site: 'https://kurtmarais.github.io/gatherslot/', finalIds: ['s1'] }, { invitees });
@@ -78,7 +82,8 @@ test('names and titles cannot add code or links to an email', () => {
 test('links never point to an address outside the list', () => { assert.equal(ctx.site({ site: 'https://evil.example/' }), 'https://gatherslot.github.io/'); });
 test('expired polls are deleted with everything in them', () => {
   set('p3', { expireAt: now - 1 }); ctx.write('polls/p3/responses/a', { name: 'A' }); ctx.write('polls/p3/claims/s1__0', { rid: 'a' });
-  run(); for (const p of ['', '/responses/a', '/claims/s1__0', '/private/settings']) assert.equal(ctx.read(`polls/p3${p}`), null);
+  for (const l of ['tickets', 'people', 'tally', 'allocated']) ctx.write(`polls/p3/${l}/a`, { name: 'A' });
+  run(); for (const p of ['', '/responses/a', '/claims/s1__0', '/private/settings', '/tickets/a', '/people/a', '/tally/a', '/allocated/a']) assert.equal(ctx.read(`polls/p3${p}`), null);
   assert.ok(ctx.read('polls/p1'));
 });
 test('a new organiser gets a designed confirmation email, unless little of the allowance is left', () => {

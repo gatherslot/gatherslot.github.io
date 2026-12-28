@@ -46,7 +46,7 @@ test('ranking and totals', () => {
   const sl = [slot('a', '2027-01-04T09:00', '2027-01-04T10:00'), slot('b', '2027-01-05T09:00', '2027-01-05T10:00')];
   const r = [{ answers: { a: 'm', b: 'y' } }, { answers: { a: 'y', b: 'y' } }, { answers: { a: 'n' } }];
   assert.equal(S.ranked(sl, r)[0].slot.id, 'b');
-  assert.deepEqual(S.tally(sl, r).get('a'), { y: 1, m: 1, n: 1, none: 0 });
+  assert.deepEqual(S.tally(sl, r).get('a'), { y: 1, m: 1, n: 1, w: 0, none: 0 });
 });
 test('CSV quotes, line breaks and formula injection', () => {
   const csv = S.toCsv([['=HYPERLINK("x")', 'a,b', 'c\nd', 3]]);
@@ -103,4 +103,45 @@ test('grid: for times on more than one day, one table per week, in any zone', ()
   assert.equal(S.dayGrid([on('04', 10), { ...on('04', 10), id: 'twin' }, on('05', 10)], 'UTC'), null);
   assert.deepEqual(ids(S.dayGrid([on('04', 10, { label: 'A' }), { ...on('04', 10, { label: 'B' }), id: 'b' }, on('05', 10, { label: 'A' })], 'UTC')[0]), ['04-10 05-10', 'b -']);
   assert.equal(S.dayGrid([on('04', 22), on('05', 22)], 'Asia/Tokyo')[0].days[0].key, '2027-01-05');
+});
+
+test('allocation: every method gives as many people as possible a time, and each keeps its promise', async () => {
+  const { METHODS, assign, byTurn } = await import('../js/assign.js'); let q = 7; const rand = n => (q = q * 48271 % 2147483647) % n;
+  const every = (people, spaces) => { const out = []; const go = (i, got, room) => { if (i === people.length) return out.push([...got]); go(i + 1, [...got, null], room); room.forEach((n, j) => { if (n && people[i][j]) go(i + 1, [...got, j], room.with(j, n - 1)); }); }; go(0, [], spaces); return out; };
+  for (let round = 0; round < 60; round++) {
+    const m = 2 + rand(3), people = Array.from({ length: 2 + rand(3) }, () => { const l = Array.from({ length: m }, (_, j) => j).sort(() => rand(2) - .5), r = Array(m).fill(null); l.slice(0, 1 + rand(m)).forEach((j, i) => { r[j] = i + 1; }); return r; }), spaces = Array.from({ length: m }, () => rand(3));
+    const ranks = got => got.map((j, i) => (j === null ? 0 : people[i][j])).filter(Boolean), all = every(people, spaces), most = Math.max(...all.map(g => ranks(g).length)), full = all.filter(g => ranks(g).length === most);
+    const cost = g => ranks(g).reduce((a, r) => a + (r - 1) ** 2, 0), counts = g => Array.from({ length: m }, (_, k) => String(ranks(g).filter(r => r === k + 1).length)).join(), low = g => Math.max(0, ...ranks(g));
+    for (const k in METHODS) { const g = assign(people, spaces, k, 5); g.forEach((j, i) => assert.ok(j === null || people[i][j])); spaces.forEach((n, j) => assert.ok(g.filter(x => x === j).length <= n)); if (!byTurn(k)) assert.equal(ranks(g).length, most, k); }
+    assert.equal(cost(assign(people, spaces, 'fit')), Math.min(...full.map(cost))); assert.equal(counts(assign(people, spaces, 'first')), full.map(counts).sort().at(-1)); assert.equal(low(assign(people, spaces, 'fair')), Math.min(...full.map(low)));
+  }
+  // Large polls stay exact, where ordinary numbers would lose the last digits.
+  const many = Array.from({ length: 120 }, (_, i) => Array.from({ length: 30 }, (_, j) => (i + j) % 30 + 1)), got = assign(many, Array(30).fill(4), 'first'); assert.ok(got.every((j, i) => many[i][j] === 1));
+  assert.deepEqual(assign([[1], [1]], [Infinity], 'fit'), [0, 0]);
+});
+test('dates in a row become one period, and calendar links carry the right times', async () => {
+  const D = await import('../js/slots.js'), U = d => Date.UTC(2027, 6, d), day = d => ({ id: `d${d}`, start: U(d), end: U(d + 1), allDay: true });
+  assert.deepEqual(D.periods([day(3), day(1), day(2), day(5)]).map(p => [p.start, p.end]), [[U(1), U(4)], [U(5), U(6)]]);
+  const poll = { title: 'Trip & tour', description: '', location: 'Bo+Co', timezone: 'UTC' }, [google, outlook, work, yahoo] = D.calendarLinks(poll, D.periods([day(1), day(2)])[0], 'https://x.test/#/p/1', ['a+b@example.com']).map(l => new URL(l[1]).searchParams);
+  assert.equal(google.get('dates'), '20270701/20270703'); assert.equal(google.get('add'), 'a+b@example.com'); assert.equal(outlook.get('enddt'), '2027-07-03'); assert.equal(outlook.get('to'), 'a+b@example.com'); assert.equal(work.get('subject'), 'Trip & tour'); assert.equal(yahoo.get('et'), '20270702'); assert.equal(yahoo.get('inv_list'), 'a+b@example.com');
+  // Yahoo takes times as they are on the clock of the device.
+  const at = { id: 'a', start: Date.UTC(2027, 6, 1, 9), end: Date.UTC(2027, 6, 1, 10) }, y = new URL(D.calendarLinks(poll, at, '')[3][1]).searchParams, z = new Date(at.start), two = n => String(n).padStart(2, '0'); assert.equal(y.get('st'), `202707${two(z.getDate())}T${two(z.getHours())}0000`);
+});
+test('spreadsheets are read with commas, semicolons or tabs, and quotation marks', async () => {
+  const { parse } = await import('../js/spreadsheet.js'); assert.deepEqual(parse('\ufeffName;ID\r\n"Lee; Jo";7\r\n;\r\n'), [['Name', 'ID'], ['Lee; Jo', '7']]); assert.deepEqual(parse('a\t"b ""c"""\n', '\t'), [['a', 'b "c"']]);
+});
+test('waiting list: free spaces go to those who wait, in order', () => {
+  const s = { ...slot('a', '2027-01-04T09:00', '2027-01-04T10:00'), places: 2 }, poll = { waitlist: 'first', slots: [s] }, c = (n, rid) => ({ slot: 'a', n, rid }), w = (rid, at) => ({ slot: 'a', rid, at }), wait = [w('z', 2), w('y', 1)];
+  assert.deepEqual(S.queueOf('a', [], wait).map(x => x.rid), ['y', 'z']);
+  assert.equal(S.spacesLeft(poll, s, [c(0, 'a')], wait, 'new'), 0); assert.equal(S.spacesLeft(poll, s, [c(0, 'a')], wait, 'y'), 1); assert.equal(S.spacesLeft(poll, s, [c(0, 'a')], wait, 'z'), 0);
+  assert.equal(S.spacesLeft({ ...poll, waitlist: 'choose' }, s, [], wait, 'new'), 0); assert.equal(S.spacesLeft({ ...poll, waitlist: '' }, s, [c(0, 'a')], wait, 'new'), 1); assert.equal(S.spacesLeft(poll, { ...s, places: null }, [], wait), null);
+  assert.deepEqual(S.dueSpaces(poll, [c(0, 'a')], wait).map(x => x.rid), ['y']);
+  assert.equal(S.settled(poll, { id: 'y', answers: { a: 'w' } }, [c(1, 'y')]).answers.a, 'y'); assert.equal(S.settled(poll, { id: 'z', answers: { a: 'w' } }, [c(1, 'y')]).answers.a, 'w');
+});
+test('proposals read well and weekly ones repeat in calendars', () => {
+  const days = { id: 'd', allDay: true, start: Date.UTC(2027, 6, 9), end: Date.UTC(2027, 6, 12) }, week = { ...slot('w', '2027-07-06T18:00', '2027-07-06T19:00'), weekly: true }, poll = { id: 'p', title: 'T', timezone: 'Europe/London', slots: [] };
+  assert.match(S.fmtSlot(days, 'UTC'), /9 Jul 2027 to .*11 Jul 2027/); assert.match(S.fmtSlot(week, 'UTC'), /^Every Tuesday, 16:00 to 17:00, from/); assert.equal(S.labelOf(days, 'UTC'), 'Fri 9 Jul to Sun 11 Jul');
+  const ics = S.toIcs(poll, [week], 'https://x/'); assert.match(ics, /RRULE:FREQ=WEEKLY/); assert.match(ics, /DTSTART;TZID=Europe\/London:20270706T/);
+  assert.match(S.calendarLinks(poll, week, 'https://x/')[0][1], /recur=RRULE/);
+  assert.deepEqual(S.withProposals({ ...poll, slots: [week] }, [week, days]).slots.map(s => s.id), ['w', 'd']);
 });

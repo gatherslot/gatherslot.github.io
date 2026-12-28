@@ -1,0 +1,108 @@
+// Waiting lists and proposed alternatives in Chromium, with the colours of every set checked for contrast.
+import test, { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { extname } from 'node:path';
+import { execFileSync } from 'node:child_process';
+const require = createRequire(import.meta.url);
+let chromium; try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim() + '/playwright')); }
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const shots = process.env.SHOTS; if (shots) mkdirSync(shots, { recursive: true });
+const who = process.env.WHO ?? 'tess'; let server, browser, base, org; const errors = [], poor = new Set();
+const page = async context => {
+  const c = context ?? await browser.newContext({ timezoneId: 'Europe/London', locale: 'en-GB', acceptDownloads: true, viewport: { width: 390, height: 800 } }), p = await c.newPage(); p.setDefaultTimeout(9000);
+  p.on('pageerror', e => errors.push(e.message)); p.on('console', m => { if (m.type() === 'error') errors.push(m.text()); }); p.on('dialog', d => d.accept()); return p;
+};
+const press = (p, name, o = {}) => p.getByRole('button', { name, ...o }).click(), see = (p, text) => p.getByText(text).first().waitFor();
+/** Everything that is too faint against what is behind it, at 4.5 to 1, or 3 to 1 for large text. */
+const faint = p => p.evaluate(() => {
+  const rgb = c => { const m = c.match(/[\d.]+/g).map(Number), k = c.startsWith('color(') ? 255 : 1; return [m[0] * k, m[1] * k, m[2] * k, m[3] ?? 1]; }, lum = c => { const [r, g, b] = c.slice(0, 3).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+  const out = [];
+  for (const e of document.querySelectorAll('main *, dialog *')) {
+    const text = [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()), mark = e.matches('.icon'); if (!text && !mark || !e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || e.closest(':disabled, .off, svg, option, .sets')) continue;
+    let under = [255, 255, 255], found = false; for (let x = e; x && !found; x = x.parentElement) { const b = rgb(getComputedStyle(x).backgroundColor); if (b[3] > .9) { under = b; found = true; } }
+    const s = getComputedStyle(e), a = lum(rgb(s.color)), b = lum(under), ratio = (Math.max(a, b) + .05) / (Math.min(a, b) + .05), size = parseFloat(s.fontSize), large = mark || size >= 24 || (size >= 18.66 && +s.fontWeight >= 700);
+    if (ratio < (large ? 3 : 4.5)) out.push(`${e.tagName}.${e.className} "${e.textContent.trim().slice(0, 24)}" ${ratio.toFixed(2)}`);
+  }
+  return out;
+});
+/** Looks at one page on a computer, a phone and a small phone, in light and dark, and in all colour sets. */
+async function check(p, name) {
+  for (const [w, height] of [[1200, 900], [390, 800], [320, 700]]) {
+    await p.setViewportSize({ width: w, height }); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} is wider than ${w}`);
+    if (shots) await p.screenshot({ path: `${shots}/t-${name}-${w}.png`, fullPage: true });
+  }
+  await p.setViewportSize({ width: 390, height: 800 });
+  await p.addStyleTag({ content: '* { transition: none !important; animation: none !important; }' });
+  const was = await p.evaluate(() => [document.documentElement.dataset.theme, document.documentElement.dataset.answers]);
+  for (const theme of ['light', 'dark']) for (const set of ['standard', ...await p.evaluate(() => [...new Set([...document.styleSheets].flatMap(s => [...s.cssRules]).flatMap(r => [...(r.selectorText ?? '').matchAll(/data-answers=["']?([\w-]+)/g)].map(m => m[1])))])]) {
+    await p.evaluate(([t, a]) => { document.documentElement.dataset.theme = t; document.documentElement.dataset.answers = a; dispatchEvent(new Event('themechange')); }, [theme, set]);
+    for (const x of await faint(p)) poor.add(`${name}, ${theme}, ${set}: ${x}`);
+    if (shots && theme === 'dark' && set === 'standard') await p.screenshot({ path: `${shots}/t-${name}-dark.png`, fullPage: true });
+  }
+  await p.evaluate(([t, a]) => { document.documentElement.dataset.theme = t; document.documentElement.dataset.answers = a; dispatchEvent(new Event('themechange')); }, was);
+}
+const start = async (title, type) => { await org.goto(`${base}?emulator=${who}#/new`); await org.reload(); await org.getByRole('radio', { name: type }).check(); await org.getByLabel('Title').fill(title); };
+const times = async list => { for (const [d, a, b] of list) { await org.getByLabel('Date', { exact: true }).fill(`2027-07-${d}`); await org.getByLabel('Start', { exact: true }).fill(a); await org.getByLabel('End', { exact: true }).fill(b); await press(org, 'Add time'); } };
+const save = async () => { await press(org, 'Save and get link'); return org.getByLabel('Link to share').inputValue(); };
+const row = (p, i) => p.locator('.slot.two').nth(i).locator('button');
+
+before(async () => {
+  server = createServer((q, r) => { try { const d = readFileSync('.' + q.url.split('?')[0].replace(/\/$/, '/index.html')); r.writeHead(200, { 'content-type': types[extname(q.url.split('?')[0]) || '.html'] ?? 'text/plain' }); r.end(d); } catch { r.writeHead(404); r.end(); } });
+  await new Promise(r => server.listen(0, '127.0.0.1', r)); base = `http://127.0.0.1:${server.address().port}/`; browser = await chromium.launch();
+  org = await page(); await org.goto(`${base}?emulator=${who}#/signin`); await org.getByRole('button', { name: /Sign in with Google/ }).click(); await org.getByRole('link', { name: 'New poll' }).waitFor();
+});
+after(async () => { await browser?.close(); server?.close(); });
+
+const answer = async (p, name) => { await p.getByLabel('Your name').fill(name); await press(p, 'Review response'); await press(p, 'Submit response'); };
+const signup = async (title, mode) => { await start(title, /^Sign-up sheet/); await times([['09', '18:00', '19:00'], ['16', '18:00', '19:00']]); await org.getByLabel(/^Places for/).first().fill('1'); await org.getByLabel('When a time is full').selectOption(mode); return save(); };
+
+test('waiting list: the first person in line gets a space, and newcomers do not', async () => {
+  const url = await signup('Choir', 'first'), [a, b, c, d] = [await page(), await page(), await page(), await page()], first = p => p.locator('.slot').first(), join = p => p.getByRole('button', { name: /Join the waiting list/ });
+  await a.goto(url); await first(a).locator('button').click(); await answer(a, 'Ann'); await see(a, 'Add to calendar');
+  await b.goto(url); await see(b, 'Join waiting list'); await check(b, 'wait-full'); await join(b).click(); await see(b, '1st in line'); await answer(b, 'Ben'); await see(b, 'You are on the waiting list'); await check(b, 'wait-sent');
+  await c.goto(url); await join(c).click(); await see(c, '2nd in line'); await check(c, 'wait-second'); await answer(c, 'Cleo'); await see(c, 'You are on the waiting list');
+  await d.goto(url); assert.match(await join(d).getAttribute('aria-label'), /2 waiting/);
+  await org.reload(); await see(org, '1 of 1 taken, 2 waiting'); await see(org, 'Waiting, 2nd'); await check(org, 'wait-manage');
+  // Ann gives up the space. It goes to Ben at once, and the page that is still open for a newcomer never offers it.
+  await a.goto(url); await a.reload(); await first(a).locator('button').click(); await a.locator('.slot').nth(1).locator('button').click(); await press(a, 'Review response'); await press(a, 'Submit response'); await see(a, 'Response updated');
+  await b.goto(url); await b.reload(); await see(b, 'A space opened for you'); await check(b, 'wait-opened'); assert.match(await join(d).getAttribute('aria-label'), /1 waiting/);
+  await c.goto(url); await c.reload(); await see(c, '1st in line');
+  await org.reload(); await see(org, '1 of 1 taken, 1 waiting');
+  // Removing a respondent also frees a space for the next person.
+  await press(org, 'Remove Ben'); await org.getByRole('button', { name: 'Remove Ben' }).waitFor({ state: 'detached' }); await org.getByText('1 of 1 taken', { exact: true }).waitFor(); await c.reload(); await see(c, 'A space opened for you');
+});
+test('waiting list: the organiser chooses', async () => {
+  const url = await signup('Workshop', 'choose'), [a, b, c] = [await page(), await page(), await page()], first = p => p.locator('.slot').first();
+  await a.goto(url); await first(a).locator('button').click(); await answer(a, 'Ann'); await see(a, 'Add to calendar');
+  for (const [p, n] of [[b, 'Ben'], [c, 'Cleo']]) { await p.goto(url); await p.getByRole('button', { name: /Join the waiting list/ }).click(); await answer(p, n); await see(p, 'The organiser chooses who gets a free space.'); }
+  await org.reload(); await see(org, 'Waiting, 2nd'); assert.equal(await org.getByRole('button', { name: /^Give / }).count(), 0);
+  await press(org, 'Remove Ann'); await org.getByRole('button', { name: /^Give Cleo/ }).waitFor(); await check(org, 'wait-choose'); await press(org, /^Give Cleo/); await see(org, 'Cleo has the space now.');
+  await c.reload(); await see(c, 'A space opened for you'); await b.reload(); await see(b, '1st in line');
+});
+test('a booking page has the same waiting list', async () => {
+  await start('Consultation', /^Booking page/); await times([['09', '10:00', '11:00']]); await org.getByLabel('When a time is full').selectOption('first'); const url = await save(), a = await page(), b = await page();
+  await a.goto(url); await a.locator('.slot button').first().click(); await answer(a, 'Ann'); await see(a, 'Add to calendar');
+  await a.locator('.add-cal summary').first().click(); assert.equal(await a.locator('.cal-menu img').evaluateAll(l => l.filter(i => i.complete && i.naturalWidth).length), 5); await check(a, 'calendar-menu');
+  await b.goto(url); await press(b, 'Calendar'); await b.locator('button.ev').first().click(); await check(b, 'wait-calendar'); await b.getByRole('button', { name: /Join the waiting list/ }).click(); await answer(b, 'Ben'); await see(b, 'You are on the waiting list');
+});
+test('proposals: every kind, answered by others, added by the organiser', async () => {
+  await start('Team dinner', /^Group poll/); await times([['09', '19:00', '21:00'], ['10', '19:00', '21:00']]); await org.getByLabel('Allow respondents to propose alternatives').selectOption('yes'); await check(org, 'propose-editor');
+  const url = await save(), a = await page(), b = await page(); await a.goto(url); await press(a, 'Yes to all').catch(() => {}); for (let i = 0; i < 2; i++) await a.locator('.slot').nth(i).locator('button').first().click();
+  const open = () => press(a, 'Propose an alternative'), kind = n => a.getByRole('group', { name: 'Kind of time' }).getByRole('button', { name: n }).click();
+  await open(); await a.getByLabel('Date', { exact: true }).fill('2027-07-09'); await a.getByLabel('Start', { exact: true }).fill('19:00'); await a.getByLabel('End', { exact: true }).fill('21:00'); await press(a, 'Add proposal'); await see(a, 'This time is already in the poll.');
+  await a.getByLabel('Start', { exact: true }).fill('20:00'); await a.getByLabel('End', { exact: true }).fill('22:00'); await a.getByLabel('Comment on this proposal (optional)').fill('After work'); await check(a, 'propose-form'); await press(a, 'Add proposal'); await see(a, 'Proposed by you, not submitted yet');
+  await open(); await kind('Days'); await a.getByLabel('First day').fill('2027-07-16'); await a.getByLabel('Last day').fill('2027-07-18'); await press(a, 'Add proposal'); await see(a, 'Fri 16 Jul to Sun 18 Jul');
+  await open(); await kind('Weekly'); await a.locator('.propose-form select').selectOption({ label: 'Tuesday' }); await press(a, 'Add proposal'); await see(a, 'Every Tuesday');
+  await open(); await kind('Custom'); await a.getByRole('button', { name: /^\w+ 20 July/ }).click(); await a.getByRole('button', { name: /^\w+ 22 July/ }).click(); await check(a, 'propose-custom'); await press(a, 'Add 2 proposals'); assert.equal(await a.locator('.by').count(), 5);
+  await a.getByRole('button', { name: /^Remove the proposal/ }).last().click(); assert.equal(await a.locator('.by').count(), 4); await check(a, 'propose-board'); await answer(a, 'Ann'); await a.getByText(/^Your (response|answer)/).first().waitFor().catch(() => {});
+  await b.goto(url); await see(b, 'Proposed by Ann'); await see(b, 'After work'); assert.equal(await b.getByRole('button', { name: /^Remove the proposal/ }).count(), 0);
+  for (let i = 0; i < await b.locator('.slot').count(); i++) await b.locator('.slot').nth(i).locator('button').nth(i ? 1 : 0).click(); await answer(b, 'Ben');
+  await org.reload(); await see(org, 'Proposed alternatives'); await see(org, 'Proposed by Ann. 1 yes, 1 if need be, 0 no.'); await check(org, 'propose-manage');
+  await org.getByRole('button', { name: /^Remove Every Tuesday/ }).click(); await org.getByText('Every Tuesday').first().waitFor({ state: 'detached' });
+  await org.getByRole('button', { name: /^Add Fri.*16 Jul/ }).click(); await see(org, 'Added to the poll.'); await org.waitForFunction(() => document.querySelectorAll('.proposed li').length === 2); assert.equal(await org.locator('.proposed li').count(), 2);
+  await b.reload(); await b.getByText('Fri 16 Jul to Sun 18 Jul').first().waitFor(); assert.equal(await b.locator('.by').count(), 2);
+});
+test('no errors on any page, and all text stands out from its background', () => { assert.deepEqual(errors.filter(e => !/status of 40[03]/.test(e)), []); assert.deepEqual([...poor], []); });

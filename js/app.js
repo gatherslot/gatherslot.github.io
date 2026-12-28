@@ -6,16 +6,27 @@ import { emailTable } from './emails.js';
 import { answerCalendar, board, icon } from './board.js';
 import { forDark, isDark, shade, swatches, themeSwitch } from './display.js';
 import { LAYOUTS, rankBoard, rankCell, rankDemo, rankResults, rankSummary } from './rank.js';
+import { OTHERS, bestDates, dateCalendar, dateExample, dateRange, dateResults, dateSummary } from './dates.js';
+import { allocation } from './allocation.js';
+import { cascadeExample, cascadeManager, cascadePage, freshCascade } from './cascade.js';
+import { addToCalendar, calendarList } from './addtocalendar.js';
+import { proposalForm, proposalLine } from './proposals.js';
 import { RETENTION_DAYS, SIGN_IN } from './config.js';
 
 const main = document.getElementById('main'), top = document.getElementById('top'), foot = document.getElementById('foot');
 const COLOUR = '#2340a8', links = h('div.links');
 const TYPES = {
   poll: ['Group poll', 'Everyone marks the times that suit them.'],
-  rank: ['Preference ranking', 'People put the times in order, best first, and can say why. Use it when most times are possible and you want to know which one people like best.'],
+  dates: ['Date finder', 'People mark whole days on a calendar as available or not available. Use it for a trip, a visit or any event of one or more days.'],
+  rank: ['Preference ranking', 'People put the times in order, best first, and can say why. Use it when most times are possible and you want to know which one people like best. Once people have responded, you can also give each person one of the times.'],
   signup: ['Sign-up sheet', 'People put their name to one or more sessions. Places can be limited.'],
   booking: ['Booking page', 'Each time can be booked once. Works for one-to-one meetings.'],
+  cascade: ['Cascading bookings', 'People respond in two or more stages, and each stage offers only the times that the earlier ones leave. Use it when a booking depends on others, such as a presentation that needs a judge and a mentor.'],
 };
+const WAITLIST = { '': 'No waiting list', first: 'Waiting list: a free space goes to the first person waiting', choose: 'Waiting list: I choose who gets a free space' };
+const FIRST_STEP = { poll: 'Availability', rank: 'Preference ranking', signup: 'Session selection', booking: 'Time selection', dates: 'Availability' };
+/** Shows a respondent both steps, with the current one marked. */
+const stages = (now, type) => h('ol.stages', { 'aria-label': 'Steps' }, [FIRST_STEP[type], 'Review and submission'].map((name, i) => h('li', i === now ? { 'aria-current': 'step' } : {}, h('small', `Step ${i + 1} of 2`), h('b', name))));
 const CHOOSE = { signup: 'Choose every session you want to join.', booking: 'Choose the time you want to book.' };
 const linkFor = (id, token) => `${location.origin}${location.pathname}${location.search}#/p/${id}${token ? `/${token}` : ''}`;
 const go = hash => { if (location.hash === hash) route(); else location.hash = hash; };
@@ -25,10 +36,10 @@ const check = (label, checked, name) => h('label.check', h('input', { type: 'che
 const copy = (text, what = 'Link copied.') => act(async () => { await navigator.clipboard.writeText(text); toast(what); });
 let stopLive = () => {}; // Ends the live updates of the page that is open.
 /** Follows the taken places of a poll for as long as this page is open. */
-function follow(id, changed) {
+function follow(id, changed, waitlist = false) {
   let on = true, end = () => {};
   stopLive(); stopLive = () => { on = false; end(); };
-  import('./live.js').then(m => { if (on) end = m.watchClaims(id, list => { if (on) changed(list); }); }).catch(e => console.warn('No live updates:', e));
+  import('./live.js').then(m => { if (on) end = m.watchClaims(id, (list, waiting) => { if (on) changed(list, waiting); }, waitlist); }).catch(e => console.warn('No live updates:', e));
 }
 let leaveCheck = null; // Set by the editor while there are unsaved changes.
 
@@ -89,6 +100,10 @@ function kindPicture(k) {
   const shapes = {
     poll: () => [...'ssmnssmsn'].map((c, i) => r(1 + i % 3 * 21, 1 + Math.floor(i / 3) * 13.5, 18, 11, c)),
     rank: () => [r(1, 16, 19, 23, 'm'), r(21.5, 3, 19, 36, 's'), r(42, 24, 19, 15, 'l')],
+    // Three periods that overlap on one date.
+    dates: () => [r(1, 9, 30, 9, 'l'), r(11, 20, 40, 9, 'm'), r(21, 31, 40, 8, 'l'), r(21, 3, 10, 36, 's')],
+    // Each stage starts where the one before it leaves off.
+    cascade: () => [r(1, 2, 26, 11, 'l'), r(18, 14.5, 26, 11, 'm'), r(35, 27, 26, 11, 's')],
     // Three people have signed up and there is a place left.
     signup: () => [person(1, 's'), person(17, 's'), person(33, 's'), person(49, 'o')],
     // A calendar page with one time taken.
@@ -105,12 +120,14 @@ function landing() {
   const examples = {
     poll: ['Find a time that suits the whole group.',
       { slots: [slot(0, 9, 10, 'a'), slot(0, 14, 16, 'b'), slot(1, 11, 12, 'c'), slot(3, 9, 10, 'd'), slot(3, 14, 16, 'e')] }, { a: 'y', b: 'm', d: 'n' }],
+    dates: ['Find the dates when most people are free.', {}, {}],
     rank: ['See which time your group likes best.',
       { rankBy: 'sort', slots: [slot(0, 9, 10, 'a'), slot(0, 14, 16, 'b'), slot(1, 11, 12, 'c'), slot(3, 9, 10, 'd')] }, { b: 1, d: 2, a: 3, c: 'n' }],
     signup: ['Let people sign up for your sessions.',
       { slots: [session(0, 18, 19, 'Beginners', 8), session(0, 19, 20, 'Improvers', 6), session(2, 18, 20, 'Open practice', 10), session(4, 19, 21, 'Show evening', 40)] }, { Beginners: 'y' }],
     booking: ['Let everyone book a time of their own.',
       { slots: [slot(0, 9, 10, 'a'), slot(0, 10, 11, 'b'), slot(0, 11, 12, 'c'), slot(1, 14, 15, 'd'), slot(1, 15, 16, 'e')].map(s => ({ ...s, places: 1 })) }, { b: 'y' }],
+    cascade: ['Book times that depend on others.', {}, {}],
   };
   const left = { signup: s => free[s.id], booking: s => (['a', 'd'].includes(s.id) ? 0 : 1) }, box = h('div.example');
   const kinds = Object.keys(examples), tabs = kinds.map(k => h('button.kind', { type: 'button', 'data-type': k, onclick: () => { turn(k); swiping = false; settle(); reach(calm.matches ? 'instant' : 'smooth'); } }, kindPicture(k), h('b', TYPES[k][0]), h('span', examples[k][0])));
@@ -136,6 +153,8 @@ function landing() {
     if (ranking) { given = ranking.read(); ranking = null; }
     tabs.forEach(t => t.setAttribute('aria-pressed', String(t.dataset.type === k)));
     const [, rest, answers] = examples[k], poll = { type: k, ...rest };
+    if (k === 'dates') return box.replaceChildren(h('div.palette', swatches), ...dateExample());
+    if (k === 'cascade') return box.replaceChildren(h('div.palette', swatches), cascadeExample());
     if (k === 'rank') ranking = rankBoard(poll, given.answers, given.reasons, { tz, colours: swatches });
     box.replaceChildren(...[CHOOSE[k] && h('p.lead', CHOOSE[k]),
       (ranking ?? board(poll, answers, { tz, left: left[k], views: k === 'poll', colours: k === 'poll' && swatches })).el].filter(Boolean));
@@ -251,36 +270,45 @@ async function editor(mode, id) {
     zonesFor = day;
   }
 
+  const range = dateRange(poll.type === 'dates' ? poll.slots : [], dirty);
   const emails = emailTable(settings.invitees.map(i => i.email), dirty);
-  const rankings = h('fieldset.rankings', { hidden: poll.type !== 'rank' }, h('legend', 'How people rank the times'),
+  const rankings = h('fieldset.rankings', { hidden: poll.type !== 'rank' }, h('legend', 'Ranking layout'),
     h('p.quiet', 'All five lead to the same kind of results. Press “Try it” for a demo with example times, where you can rank them yourself and see what you would get.',
       mode === 'edit' && ' You can still change this. Rankings that people already gave stay, but with “Top three” only the first three of each person count.'),
     Object.entries(LAYOUTS).map(([k, { name, what }]) => {
       const radio = h('input', { type: 'radio', name: 'rankBy', value: k, checked: (poll.rankBy ?? 'list') === k });
       return h('div.ranking-choice', h('label', radio, h('span', h('b', name), h('small', what))), h('button', { type: 'button', 'aria-label': `Try ${name}`, onclick: () => rankDemo(k, () => { radio.checked = true; dirty(); }) }, 'Try it'));
     }));
+  // Some fields belong to some types only.
+  const parts = [], onlyFor = (when, ...nodes) => { const el = h('div', nodes); parts.push([when, el]); return el; };
+  function fit() { rankings.hidden = poll.type !== 'rank'; for (const [when, el] of parts) el.hidden = !when(poll.type); }
   const form = h('form', { oninput: dirty, onsubmit: e => e.preventDefault() },
     h('fieldset.types', h('legend', 'Type'), Object.entries(TYPES).map(([k, [name, what]]) => h('label',
-      h('input', { type: 'radio', name: 'type', value: k, checked: poll.type === k, disabled: mode === 'edit' && poll.type !== k, onchange: () => { poll.type = k; rankings.hidden = k !== 'rank'; drawSlots(); } }), h('span', h('b', name), h('small', what))))), rankings,
+      h('input', { type: 'radio', name: 'type', value: k, checked: poll.type === k, disabled: mode === 'edit' && poll.type !== k, onchange: () => { poll.type = k; fit(); drawSlots(); } }), h('span', h('b', name), h('small', what))))), rankings,
     field('Title', h('input', { name: 'title', value: poll.title, maxlength: 150, required: true })),
-    h('h2', 'Times'),
+    onlyFor(k => k === 'cascade', h('p.note', 'You set up the stages after saving, on the page of the poll. First add all the times that could be booked.')),
+    onlyFor(k => k === 'dates', h('h2', 'Dates'), range.el),
+    onlyFor(k => k !== 'dates', h('h2', 'Times'),
     h('p.quiet', 'Drag on the calendar to add a time. Drag a time to move it, or its lower edge to change its length.'),
     field('Time zone', zoneSelect, mode === 'edit' ? 'Changing this moves every time, so existing answers no longer apply' : 'Everyone sees the poll in this time zone and can convert it to their own'),
     mode === 'edit' && h('p.quiet', 'The link stays the same. Answers are kept for times that do not change, and a moved time counts as a new one.'),
     moved > 0 && h('p.note', `The original dates have passed, so every time was moved ${moved} ${moved === 1 ? 'week' : 'weeks'} later.`),
-    cal.el, h('div.typed', typed.d, typed.a, 'to', typed.b, h('button', { type: 'button', onclick: addTyped }, 'Add time')), slotList,
+    cal.el, h('div.typed', typed.d, typed.a, 'to', typed.b, h('button', { type: 'button', onclick: addTyped }, 'Add time')), slotList),
     h('h2', 'Details'),
     field('Description', h('textarea', { name: 'description', rows: 3, maxlength: 3000, value: poll.description })),
     field('Place or meeting link', h('input', { name: 'location', value: poll.location, maxlength: 500 }), 'A room, address, or a Meet, Zoom, Teams or Webex link'),
     field('Organiser name', h('input', { name: 'organiser', value: poll.organiser ?? db.user().displayName ?? '', maxlength: 100 }), 'Shown to everyone with the link'),
-    h('h2', 'Responses'),
+    onlyFor(k => k !== 'cascade', h('h2', 'Responses'),
     field('Closing date', h('input', { type: 'datetime-local', name: 'deadline', value: poll.deadline ? S.toField(poll.deadline, tz) : '' }), 'The poll stops taking answers then. It is in the poll’s time zone and can stay empty.'),
-    check('Let respondents see each other’s names and answers', poll.showResponses, 'showResponses'),
-    check('Allow comments', poll.comments, 'comments'),
+    onlyFor(k => k !== 'dates', check('Let respondents see each other’s names and answers', poll.showResponses, 'showResponses')),
+    onlyFor(k => k === 'dates', field('What respondents see of others', h('select', { name: 'others' }, Object.entries(OTHERS).map(([k, t]) => h('option', { value: k, selected: (poll.others ?? 'none') === k }, t))), 'The page tells respondents what others can see before they submit.')),
+    onlyFor(k => k === 'poll', field('Allow respondents to propose alternatives', h('select', { name: 'proposals' }, [['', 'No'], ['yes', 'Yes, everyone can answer them']].map(([v, t]) => h('option', { value: v, selected: !!poll.proposals === !!v }, t))), 'Respondents can add other dates and times. Everyone with the link sees each proposal, its comment and who made it.')),
+    onlyFor(k => k === 'signup' || k === 'booking', field('When a time is full', h('select', { name: 'waitlist' }, Object.entries(WAITLIST).map(([v, t]) => h('option', { value: v, selected: (poll.waitlist ?? '') === v }, t))), 'On a sign-up sheet, this applies to sessions with a limited number of spaces. Respondents see how many people are waiting, without names.')),
+    check('Allow comments', poll.comments, 'comments')),
     h('h2', 'Email'),
     check(`Email me at ${db.user().email} about new and changed responses, and when the closing date passes`, settings.notify, 'notify'),
-    h('div.field', h('span', 'Invite by email'), h('small', 'Optional. Press Enter for the next row, or paste a whole list. Invitations go out as soon as you save. People who were already invited do not get a second one. The results page shows who has not answered. Respondents never see this list.'), emails.el),
-    check('Remind invited people who have not answered, one to two days before the closing date', settings.reminders, 'reminders'),
+    onlyFor(k => k !== 'cascade', h('div.field', h('span', 'Invite by email'), h('small', 'Optional. Press Enter for the next row, or paste a whole list. Invitations go out as soon as you save. People who were already invited do not get a second one. The results page shows who has not answered. Respondents never see this list.'), emails.el),
+    check('Remind invited people who have not answered, one to two days before the closing date', settings.reminders, 'reminders')),
     h('details', h('summary', 'Logo, colour and Zapier'),
       field('Colour', h('input', { type: 'color', name: 'colour', value: poll.colour })),
       field('Logo', h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', onchange: pickLogo })), logoBox,
@@ -290,26 +318,28 @@ async function editor(mode, id) {
   async function save() {
     const f = Object.fromEntries(new FormData(form));
     if (!f.title.trim()) { form.elements.title.focus(); return toast('Add a title.'); }
-    if (!poll.slots.length) { cal.el.scrollIntoView({ block: 'center' }); return toast('Add at least one time.'); }
-    if (poll.slots.length > 1000) return toast('A poll can hold up to 1 000 times.');
+    const dates = poll.type === 'dates' ? range.read() : null; if (poll.type === 'dates' && !dates) return;
+    if (!dates && !poll.slots.length) { cal.el.scrollIntoView({ block: 'center' }); return toast('Add at least one time.'); }
+    if (!dates && poll.slots.length > 1000) return toast('A poll can hold up to 1 000 times.');
     if (f.webhook && !f.webhook.startsWith('https://hooks.zapier.com/')) return toast('The Zapier address must start with https://hooks.zapier.com/');
-    const { list, wrong } = emails.read();
+    const { list, wrong } = poll.type === 'cascade' ? { list: [] } : emails.read();
     if (wrong) { wrong.focus(); return toast(`“${wrong.value.trim()}” is not a complete email address.`); }
     const invitees = S.parseInvitees(list.join('\n'), settings.invitees);
-    const deadline = !f.deadline ? null : source?.deadline && tz === source.timezone && f.deadline === S.toField(source.deadline, tz) ? source.deadline : S.fromField(f.deadline, tz);
-    const slots = S.reconcileIds(original, poll.slots.map(toReal)).map(s => ({
+    const cascade = poll.type === 'cascade', deadline = !f.deadline || cascade ? null : source?.deadline && tz === source.timezone && f.deadline === S.toField(source.deadline, tz) ? source.deadline : S.fromField(f.deadline, tz);
+    const slots = (dates ?? S.reconcileIds(original, poll.slots.map(toReal))).map(s => ({
       id: s.id, start: s.start, end: s.end, allDay: !!s.allDay,
-      label: poll.type === 'signup' ? (s.label ?? '').trim() : '', places: poll.type === 'booking' ? 1 : poll.type === 'signup' ? s.places ?? null : null,
+      label: poll.type === 'signup' ? (s.label ?? '').trim() : poll.type === 'poll' ? S.labelOf({ ...s, label: '' }, tz) : '', ...(poll.type === 'poll' && s.weekly ? { weekly: true } : {}), places: poll.type === 'booking' ? 1 : poll.type === 'signup' ? s.places ?? null : null,
     }));
     const same = mode === 'edit' && source.deadline === deadline;
     const data = {
-      type: poll.type, ...(poll.type === 'rank' ? { rankBy: f.rankBy } : {}), title: f.title.trim(), description: f.description.trim(), location: f.location.trim(), organiser: f.organiser.trim(),
-      slots, deadline, showResponses: !!f.showResponses, comments: !!f.comments, colour: f.colour, logo, timezone: tz, site: location.origin + location.pathname,
+      type: poll.type, ...(poll.type === 'rank' ? { rankBy: f.rankBy } : poll.type === 'dates' ? { others: f.others } : poll.type === 'poll' ? { proposals: !!f.proposals } : ['signup', 'booking'].includes(poll.type) ? { waitlist: f.waitlist } : {}), title: f.title.trim(), description: f.description.trim(), location: f.location.trim(), organiser: f.organiser.trim(),
+      slots, deadline, showResponses: dates ? f.others === 'names' : !!f.showResponses && !cascade, comments: !!f.comments, colour: f.colour, logo, timezone: tz, site: location.origin + location.pathname,
       closed: mode === 'edit' ? source.closed : false,
       finalIds: mode === 'edit' ? source.finalIds.filter(x => slots.some(s => s.id === x)) : [],
       remindAt: !f.reminders || !invitees.length ? 0 : same && settings.reminders && settings.invitees.length ? source.remindAt : S.reminderTime(deadline),
       deadlineMailAt: same ? source.deadlineMailAt : deadline ?? 0,
     };
+    if (cascade) Object.assign(data, mode === 'edit' ? Object.fromEntries(['stages', 'stage', 'closed', 'byId', 'books', 'people', 'rooms'].map(k => [k, source[k]])) : freshCascade(copying ? source.stages : null));
     if (mode === 'edit') data.createdAt = source.createdAt;
     const saved = await db.savePoll(mode === 'edit' ? id : null, data, { notify: !!f.notify, reminders: !!f.reminders, webhook: f.webhook, invitees });
     leaveCheck = null;
@@ -322,7 +352,7 @@ async function editor(mode, id) {
     }
     toast(text); go(`#/m/${saved}`);
   }
-  drawLogo(); drawSlots();
+  fit(); drawLogo(); drawSlots();
   show(mode === 'edit' ? 'Edit' : 'New poll', h('h1', { edit: 'Edit poll', copy: 'Duplicate poll', new: 'New poll' }[mode]), form);
   if (copying) { dirty(); form.elements.title.select(); }
 }
@@ -341,49 +371,80 @@ async function shrink(file) {
 
 // ---------------------------------------------------------------- Results
 
+/** Downloads rows as an Excel file. The first row and column are bold. */
+async function sheetFile(name, rows, widths, options = {}) {
+  const { default: write } = await import('../vendor/xlsx.js');
+  const cell = (v, head) => ({ value: v, type: typeof v === 'number' ? Number : String, ...(head ? { fontWeight: 'bold', wrap: true } : {}) });
+  const blob = await write(rows.map((r, i) => r.map((v, j) => (v === '' ? null : cell(v, i === 0 || j === 0)))), { columns: rows[0].map((_, i) => ({ width: widths?.[i] ?? 20 })), stickyRowsCount: 1, ...options }).toBlob();
+  download(`${name}.xlsx`, blob, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+}
+const fileName = poll => poll.title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'poll';
+const manageHead = poll => [h('p.crumb', h('a', { href: '#/' }, 'My polls')),
+  h('div.head', h('h1', poll.title), h('div.acts', h('a.btn', { href: `#/edit/${poll.id}` }, poll.type === 'dates' ? 'Edit dates and details' : 'Edit times and details'), h('a.btn', { href: `#/copy/${poll.id}` }, 'Duplicate'), deleteButton(poll)))];
+
+async function manageCascade(poll, responses) {
+  const [priv, docs, claims] = await Promise.all([db.getCascade(poll.id), db.getCascadeDocs(poll.id), db.getClaims(poll.id)]);
+  const m = cascadeManager({ poll, responses, priv, docs, claims, tz: poll.timezone, redo: () => manage(poll.id), linkFor, copy, file: fileName(poll), xlsx: (name, rows, widths) => sheetFile(name, rows, widths).catch(e => toast(explain(e))) });
+  show(poll.title, ...manageHead(poll), h('p', `${TYPES.cascade[0]}. Times are in ${S.zoneName(poll.timezone, poll.slots)}.`), m.el, h('p.quiet.expiry', `This poll is deleted automatically ${RETENTION_DAYS} days after its last date.`));
+  let first = true, wait = 0;
+  const renew = async () => { clearTimeout(wait); if (location.hash !== `#/m/${poll.id}`) return; if (m.held()) { wait = setTimeout(renew, 1000); return; } await m.done(); manage(poll.id).catch(e => console.warn(e)); };
+  if (!poll.books) stopLive(); else follow(poll.id, () => { if (first) first = false; else renew(); });
+  const end = stopLive; stopLive = () => { stopLive = () => {}; clearTimeout(wait); end(); m.done(); };
+}
+
 async function manage(id, seen = null) {
   if (!db.user()) return needSignIn();
-  const [poll, settings, responses, sent] = await Promise.all([db.getOwnPoll(id), db.getSettings(id), db.getResponses(id), db.getMailLog(id)]);
+  let [poll, settings, responses, sent] = await Promise.all([db.getOwnPoll(id), db.getSettings(id), db.getResponses(id), db.getMailLog(id)]);
   if (!poll || poll.ownerUid !== db.user().uid) return missing();
-  const tz = poll.timezone, url = linkFor(id), slots = S.sortSlots(poll.slots), isPoll = poll.type === 'poll', isRank = poll.type === 'rank', scores = isRank ? S.rankScores(poll, responses) : [];
+  // Proposed times count like the others, and free places go to the people waiting before anything is shown.
+  const stored = poll, proposals = poll.type === 'poll' && poll.proposals ? S.withProposals(poll, await db.getProposals(id, true)).slots.filter(s => s.by) : [];
+  if (poll.type === 'poll') poll = S.withProposals(poll, proposals);
+  let claims = [], waiting = [];
+  if (poll.waitlist) { ({ claims, waiting } = await db.settleWaiting(poll, true)); responses = responses.map(r => S.settled(poll, r, claims)); }
+  const tz = poll.timezone, url = linkFor(id), slots = S.sortSlots(poll.slots), isPoll = poll.type === 'poll', isRank = poll.type === 'rank', isDates = poll.type === 'dates', scores = isRank ? S.rankScores(poll, responses) : [];
   const totals = S.tally(slots, responses), best = S.ranked(slots, responses), topScore = responses.length ? best[0].y + best[0].m : 0;
+  if (poll.type === 'cascade') return manageCascade(poll, responses);
   const redo = () => manage(id);
   /** Loads the page anew when someone books or cancels, but not while the organiser is busy in a field or a dialog. */
   function live() {
-    const held = l => l.map(c => `${c.slot} ${c.rid}`).sort().join();
+    const pairs = l => l.map(c => `${c.slot} ${c.rid}`).sort().join(), held = (l, w = []) => `${pairs(l)}|${pairs(w.filter(x => !l.some(c => c.slot === x.slot && c.rid === x.rid)))}`;
     let known = null, wait = 0;
     // The places that the loaded answers should hold.
-    const due = held(responses.flatMap(r => Object.keys(poll.caps).filter(s => r.answers[s] === 'y').map(slot => ({ slot, rid: r.id }))));
+    const due = held(responses.flatMap(r => Object.keys(poll.caps).filter(s => r.answers[s] === 'y').map(slot => ({ slot, rid: r.id }))), waiting);
     const renew = () => { clearTimeout(wait); if (location.hash !== `#/m/${id}`) return; if (document.querySelector('dialog') || document.activeElement?.name === 'closes') wait = setTimeout(renew, 1000); else manage(id, known).catch(e => console.warn(e)); };
-    follow(id, list => {
+    follow(id, (list, queue) => {
       // The first list shows whether someone took or left a place while the page was loading. `seen` is the list that made it load, so that it never keeps loading for the same one.
-      const first = known === null, last = known; known = held(list);
+      const first = known === null, last = known; known = held(list, queue);
       if (first ? known !== due && known !== seen : known !== last) renew();
-    });
+    }, !!poll.waitlist);
   }
   const patch = (changes, text) => act(async () => { await db.patchPoll(id, changes); toast(text); await redo(); });
-  const file = poll.title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'poll';
+  const file = fileName(poll);
   const answered = new Set(responses.map(r => r.invite).filter(Boolean));
-  const waiting = settings.invitees.filter(i => !answered.has(i.token));
+  const silent = settings.invitees.filter(i => !answered.has(i.token));
 
+  const place = (s, rid) => S.queueOf(s.id, claims, waiting).findIndex(w => w.rid === rid) + 1, t0 = s => s.places - claims.filter(c => c.slot === s.id).length;
   const table = h('div.scroll', h('table.grid', h('thead', h('tr', h('th', 'Name'), slots.map(s => {
     if (isRank) { const t = scores.find(x => x.slot === s); return h(t.points && t === scores[0] ? 'th.best' : 'th', h('span', S.fmtDay(s, tz)), h('b', S.fmtTime(s, tz)), h('small', `${t.points} ${t.points === 1 ? 'point' : 'points'}`)); }
     const t = totals.get(s.id), score = t.y + t.m;
-    return h(isPoll && topScore && score === topScore ? 'th.best' : 'th', h('span', S.fmtDay(s, tz)), h('b', S.fmtTime(s, tz)), s.label && h('span', s.label),
-      h('small', isPoll ? `${t.y} yes, ${t.m} if need be` : s.places ? `${t.y} of ${s.places} taken` : `${t.y} signed up`));
+    return h(isPoll && topScore && score === topScore ? 'th.best' : 'th', h('span', S.fmtDay(s, tz)), h('b', S.fmtTime(s, tz)), s.label && h('span', s.label), s.by && h('small', `Proposed by ${s.by}`),
+      h('small', isPoll ? `${t.y} yes, ${t.m} if need be` : s.places ? `${t.y} of ${s.places} taken${t.w ? `, ${t.w} waiting` : ''}` : `${t.y} signed up`));
   }), h('th', 'Comment'), h('th'))),
   h('tbody', responses.map(r => h('tr', h('th', r.name), slots.map(s => {
     if (isRank) return rankCell(poll, r, s);
-    const a = r.answers[s.id]; return h(a ? `td.${a}` : 'td', { title: a && isPoll ? S.ANSWERS[a] : '' }, a ? [icon(a), isPoll ? S.ANSWERS[a] : 'Booked'] : '–');
+    const a = r.answers[s.id];
+    // Only the organiser can hand out a place if the poll is set up that way.
+    if (a === 'w') return h('td.m', `Waiting, ${S.nth(place(s, r.id))}`, poll.waitlist === 'choose' && t0(s) > 0 && h('button.link.give', { 'aria-label': `Give ${r.name} the space on ${S.fmtSlot(s, tz)}`, onclick: act(async () => { toast(await db.chooseWaiting(poll, s.id, r.id) ? `${r.name} has the space now.` : 'This space is no longer free.'); await redo(); }) }, 'Give the space'));
+    return h(a ? `td.${a}` : 'td', { title: a && isPoll ? S.ANSWERS[a] : '' }, a ? [icon(a), isPoll ? S.ANSWERS[a] : 'Booked'] : '–');
   }), h('td.comment', r.comment), h('td.acts',
     h('button.link', { 'aria-label': `Edit ${r.name}`, onclick: () => editPerson(r) }, 'Edit'),
-    h('button.link', { 'aria-label': `Remove ${r.name}`, onclick: act(async () => { if (confirm(`Remove ${r.name} and their answers?`)) { await db.deleteResponse(id, r.id); await redo(); } }) }, 'Remove')))))));
+    h('button.link', { 'aria-label': `Remove ${r.name}`, onclick: act(() => removePerson(r)) }, 'Remove')))))));
 
+  const removePerson = async r => { if (confirm(`Remove ${r.name} and their answers?`)) try { await db.deleteResponse(id, r.id); await redo(); } catch (e) { toast(explain(e)); } };
   async function editPerson(r) {
     const answers = { ...(r?.answers ?? {}) }, name = h('input', { value: r?.name ?? '', maxlength: 80, required: true }), comment = h('textarea', { rows: 2, maxlength: 1000, value: r?.comment ?? '' });
-    const claims = await db.getClaims(id);
-    const left = s => (s.places ? s.places - claims.filter(c => c.slot === s.id && c.rid !== r?.id).length : null);
-    const b = isRank ? rankBoard(poll, answers, r?.reasons, { tz }) : board(poll, answers, { tz, left });
+    const [claims, waiting] = await Promise.all([db.getClaims(id), poll.waitlist ? db.getWaiting(id) : []]), left = s => S.spacesLeft(poll, s, claims, waiting, r?.id);
+    const b = isDates ? dateCalendar(poll, answers, { colours: null }) : isRank ? rankBoard(poll, answers, r?.reasons, { tz }) : board(poll, answers, { tz, left, wait: waitOf(poll, () => [claims, waiting], r?.id) });
     const box = h('dialog', { onclose: () => box.remove() }, h('h2', r ? `Edit ${r.name}` : 'Add a person'), field('Name', name),
       b.el, field('Comment', comment),
       h('div.acts', h('button.primary', { onclick: act(async () => {
@@ -394,17 +455,25 @@ async function manage(id, seen = null) {
     document.body.append(box); box.showModal();
   }
 
-  const exportXlsx = act(async () => {
-    const { default: write } = await import('../vendor/xlsx.js');
-    const cell = (v, head) => ({ value: v, type: typeof v === 'number' ? Number : String, ...(head ? { fontWeight: 'bold', wrap: true } : {}) });
-    const rows = S.resultRows(poll, responses, tz).map((r, i) => r.map((v, j) => (v === '' ? null : cell(v, i === 0 || j === 0))));
+  const exportXlsx = act(() => {
     // Real Excel rules, so the colour follows when someone changes an answer in the file.
     const rule = (word, backgroundColor, textColor) => ({ cellRange: { from: { row: 2, column: 2 }, to: { row: responses.length + 1, column: slots.length + 1 } }, condition: { operator: '=', value: word }, style: { backgroundColor, textColor } });
     const conditionalFormatting = isRank ? [...Array.from({ length: Math.min(8, S.placesIn(poll)) }, (_, i) => rule(i + 1, ...shade(i + 1, S.placesIn(poll), 'light', 'standard'))), rule(S.CANT, '#f6bfb6', '#6d1a10')]
-      : [rule(isPoll ? S.ANSWERS.y : 'Booked', '#a9dcb1', '#0f4524'), ...(isPoll ? [rule(S.ANSWERS.m, '#fbdc85', '#523900'), rule(S.ANSWERS.n, '#f6bfb6', '#6d1a10')] : [])];
-    const blob = await write(rows, { conditionalFormatting, columns: rows[0].map(() => ({ width: 20 })), stickyRowsCount: 1, stickyColumnsCount: 1 }).toBlob();
-    download(`${file}.xlsx`, blob, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      : isDates ? [rule(S.DATES.y, '#a9dcb1', '#0f4524'), rule(S.DATES.n, '#f6bfb6', '#6d1a10')]
+      : [rule(isPoll ? S.ANSWERS.y : 'Booked', '#a9dcb1', '#0f4524'), ...(poll.waitlist ? [rule(S.WAITING, '#fbdc85', '#523900')] : []), ...(isPoll ? [rule(S.ANSWERS.m, '#fbdc85', '#523900'), rule(S.ANSWERS.n, '#f6bfb6', '#6d1a10')] : [])];
+    return sheetFile(file, S.resultRows(poll, responses, tz), null, { conditionalFormatting, stickyColumnsCount: 1 });
   });
+  const allocated = isRank && responses.length > 0 ? allocation({ poll, responses, tz, saved: await db.getAllocation(id), file, invitees: settings.invitees, url,
+    save: (data, share) => db.saveAllocation(id, data, share), xlsx: (name, rows) => sheetFile(name, rows).catch(e => toast(explain(e))) }) : null;
+  // In a date finder the choice is a first and a last date, filled in with the best ones.
+  const finalDates = slots.filter(s => poll.finalIds.includes(s.id)), value = t => new Date(t).toISOString().slice(0, 10), top5 = isDates && responses.length ? bestDates(poll, responses)[0]?.slots : null, start = finalDates.length ? finalDates : top5 ?? slots.slice(0, 1);
+  const dateField = (label, s) => h('input', { type: 'date', 'aria-label': label, value: value(s.start), min: value(slots[0].start), max: value(slots.at(-1).start) }), firstDay = isDates && dateField('First date', start[0]), lastDay = isDates && dateField('Last date', start.at(-1));
+  const saveChoice = list => act(async () => {
+    if (isDates && list !== null) { list = slots.filter(s => value(s.start) >= firstDay.value && value(s.start) <= lastDay.value).map(s => s.id); if (!list.length) return toast('Choose dates from the calendar of this poll, with the first one before the last.'); }
+    // A chosen proposal becomes a normal time of the poll.
+    const taken = proposals.filter(p => list?.includes(p.id)); if (taken.length) await db.acceptProposals(stored, taken, { finalIds: list }); else await db.patchPoll(id, { finalIds: list ?? [] }); toast(list?.length ? `The chosen ${isDates ? 'dates are' : 'time is'} on the shared page.` : 'Choice cleared.'); await redo();
+  });
+  const chosenEvents = S.periods(slots.filter(s => poll.finalIds.includes(s.id)));
   const chosen = new Set(poll.finalIds);
 
   // Opening and closing, now or on a date. Choosing a time never changes this.
@@ -425,32 +494,36 @@ async function manage(id, seen = null) {
         open && h('button', { onclick: until('Closing date saved.', true) }, 'Save date'),
         open && poll.deadline && h('button.link', { onclick: act(async () => { await db.openUntil(poll, settings, null); toast('Closing date removed.'); await redo(); }) }, 'Remove date')));
   }
+  const booked = isPoll || isRank || isDates ? [] : responses.map(r => ({ name: r.name, slots: slots.filter(s => r.answers[s.id] === 'y'), email: settings.invitees.find(i => i.token === r.invite)?.email })).filter(x => x.slots.length);
   const mail = (kind, text) => act(async () => { await db.requestMail(id, kind); toast(text); });
 
   show(poll.title,
-    h('p.crumb', h('a', { href: '#/' }, 'My polls')),
-    h('div.head', h('h1', poll.title), h('div.acts', h('a.btn', { href: `#/edit/${id}` }, 'Edit times and details'), h('a.btn', { href: `#/copy/${id}` }, 'Duplicate'), deleteButton(poll))),
-    h('p', `${TYPES[poll.type][0]}. ${poll.showResponses ? 'Respondents can see each other’s answers.' : 'Only you can see the answers.'}${isRank ? ` People rank with “${LAYOUTS[poll.rankBy].name}”.` : ''} Times are in ${S.zoneName(tz, poll.slots)}.`),
+    ...manageHead(poll),
+    h('p', `${TYPES[poll.type][0]}. ${poll.others === 'count' ? 'Respondents see how many others are available, without names.' : poll.showResponses ? 'Respondents can see each other’s answers.' : 'Only you can see the answers.'}${isRank ? ` People rank with “${LAYOUTS[poll.rankBy].name}”.` : ''}${poll.proposals ? ' Respondents can propose alternatives.' : poll.waitlist ? ` ${WAITLIST[poll.waitlist]}.` : ''}${isDates ? '' : ` Times are in ${S.zoneName(tz, poll.slots)}.`}`),
     h('div.share', h('input', { value: url, readonly: true, 'aria-label': 'Link to share', onfocus: e => e.target.select() }), h('button.primary', { onclick: copy(url) }, 'Copy link'), h('a.btn', { href: url, target: '_blank' }, 'Open')),
-    h('div.acts',
+    !isDates && h('div.acts',
       h('button', { onclick: patch({ showResponses: !poll.showResponses }, poll.showResponses ? 'Answers are now hidden.' : 'Answers are now visible to respondents.') }, poll.showResponses ? 'Hide answers from respondents' : 'Show answers to respondents')),
     status(),
     h('div.head', h('h2', responses.length === 1 ? '1 response' : `${responses.length} responses`), h('div.acts',
       h('button', { onclick: () => editPerson(null) }, 'Add a person'),
       h('button', { disabled: !responses.length, onclick: () => download(`${file}.csv`, S.toCsv(S.resultRows(poll, responses, tz)), 'text/csv;charset=utf-8') }, 'Download CSV'),
       h('button', { disabled: !responses.length, onclick: exportXlsx }, 'Download Excel'), h('button', { onclick: act(redo) }, 'Refresh'))),
-    isRank && responses.length > 0 && [rankResults(poll, responses, tz), h('h2', 'Everyone’s ranking')],
+    isRank && responses.length > 0 && [rankResults(poll, responses, tz), allocated, h('h2', 'Individual rankings')],
     (isPoll || isRank) && responses.length > 0 && h('div.palette', swatches),
-    responses.length ? table : h('p', 'No responses yet. Share the link to start collecting them.'),
-    (isPoll || isRank) && h('details.announce', { open: poll.finalIds.length > 0 }, h('summary', 'Announce a time (optional)'),
-      h('p.quiet', 'Ordered from best to worst. A chosen time appears on the shared page with calendar buttons. The poll stays open or closed as it is.'),
-      h('ul.choose', (isRank ? scores : best).map(({ slot, y, m, n, points, firsts, no }) => h('li', h('label.check', h('input', { type: 'checkbox', checked: chosen.has(slot.id), onchange: e => (e.target.checked ? chosen.add(slot.id) : chosen.delete(slot.id)) }), h('span', S.fmtSlot(slot, tz))), h('small', isRank ? `${points} points, ${firsts} first, ${no} can’t attend` : `${y} yes, ${m} if need be, ${n} no`)))),
-      h('div.acts', h('button.primary', { onclick: act(async () => { await db.patchPoll(id, { finalIds: [...chosen] }); toast(chosen.size ? 'The chosen time is on the shared page.' : 'Choice cleared.'); await redo(); }) }, 'Save choice'),
+    responses.length ? (isDates ? dateResults(poll, responses, { edit: editPerson, remove: removePerson, colours: swatches }) : table) : h('p', 'No responses yet. Share the link to start collecting them.'),
+    proposals.length > 0 && [h('h2', 'Proposed alternatives'), h('p.quiet', 'These count in the results above. “Add to the poll” makes a proposal a normal time and keeps its answers.'), h('ul.slots.proposed', S.sortSlots(proposals).map(p => { const t = totals.get(p.id); return h('li', h('span', S.fmtSlot(p, tz), h('small', `Proposed by ${p.by}. ${t.y} yes, ${t.m} if need be, ${t.n} no.`), p.note && h('small', p.note)),
+      h('button.link', { 'aria-label': `Add ${S.fmtSlot(p, tz)} to the poll`, onclick: act(async () => { await db.acceptProposals(stored, [p]); toast('Added to the poll.'); await redo(); }) }, 'Add to the poll'),
+      h('button.link', { 'aria-label': `Remove ${S.fmtSlot(p, tz)}`, onclick: act(async () => { if (!confirm(`Remove the proposal by ${p.by}?`)) return; await db.removeProposal(id, p.doc); await redo(); }) }, 'Remove')); }))],
+    (isPoll || isRank || isDates) && h('details.announce', { open: poll.finalIds.length > 0 }, h('summary', isDates ? 'Announce the dates (optional)' : 'Announce a time (optional)'),
+      h('p.quiet', isDates ? 'The chosen dates appear on the shared page, where people can add them to their calendar. The poll stays open or closed as it is.' : 'Ordered from best to worst. A chosen time appears on the shared page, where people can add it to their calendar. The poll stays open or closed as it is.'),
+      isDates ? h('div.two', h('label.field', h('span', 'First date'), h('span.inbox', firstDay)), h('label.field', h('span', 'Last date'), h('span.inbox', lastDay))) : h('ul.choose', (isRank ? scores : best).map(({ slot, y, m, n, points, firsts, no }) => h('li', h('label.check', h('input', { type: 'checkbox', checked: chosen.has(slot.id), onchange: e => (e.target.checked ? chosen.add(slot.id) : chosen.delete(slot.id)) }), h('span', S.fmtSlot(slot, tz))), h('small', isRank ? `${points} points, ${firsts} first, ${no} can’t attend` : `${y} yes, ${m} if need be, ${n} no`)))),
+      h('div.acts', h('button.primary', { onclick: e => saveChoice([...chosen])(e) }, 'Save choice'), isDates && poll.finalIds.length > 0 && h('button', { onclick: saveChoice(null) }, 'Remove choice'),
         poll.finalIds.length > 0 && settings.invitees.length > 0 && h('button', { onclick: mail('final', 'The chosen time will be emailed within a minute or two.') }, 'Email the choice to invited people'),
-        poll.finalIds.length > 0 && h('button', { onclick: () => download(`${file}.ics`, S.toIcs(poll, slots.filter(s => poll.finalIds.includes(s.id)), url), 'text/calendar') }, 'Calendar file'))),
-    settings.invitees.length > 0 && [h('div.head', h('h2', `Invited: ${settings.invitees.length - waiting.length} of ${settings.invitees.length} answered`), h('div.acts',
+        poll.finalIds.length > 0 && addToCalendar(poll, chosenEvents, url, { guests: settings.invitees.map(i => i.email) }))),
+    booked.length > 0 && calendarList(poll, booked, url, { file }),
+    settings.invitees.length > 0 && [h('div.head', h('h2', `Invited: ${settings.invitees.length - silent.length} of ${settings.invitees.length} answered`), h('div.acts',
       settings.invitees.some(i => !sent[i.token]) && h('button', { onclick: mail('invite', 'Invitations will go out within a minute or two.') }, 'Send invitations'),
-      h('button', { disabled: !waiting.length, onclick: mail('reminder', 'Reminders will go out within a minute or two.') }, 'Remind those waiting'))),
+      h('button', { disabled: !silent.length, onclick: mail('reminder', 'Reminders will go out within a minute or two.') }, 'Remind those waiting'))),
       settings.invitees.some(i => !sent[i.token]) && h('p.quiet', 'Invitations go out by themselves after saving. Use the button only if an address still says “Not sent yet” after a few minutes.'),
       h('ul.slots', settings.invitees.map(i => h('li', h('span', i.email), h('small', answered.has(i.token) ? 'Answered' : sent[i.token] ? `Invited ${S.fmtMoment(sent[i.token], tz)}` : 'Not sent yet'), h('button.link', { onclick: copy(linkFor(id, i.token), 'Personal link copied.') }, 'Copy personal link'))))],
     h('p.quiet.expiry', `This poll is deleted automatically ${RETENTION_DAYS} days after its last date.`));
@@ -459,26 +532,42 @@ async function manage(id, seen = null) {
 
 // ---------------------------------------------------------------- Respond
 
+/** What the board needs to show a waiting list. `lists()` gives the held places and everyone waiting, and `rid` is the person who answers. */
+const waitOf = (poll, lists, rid) => (!poll.waitlist ? null : { count: s => S.queueOf(s.id, ...lists()).filter(w => w.rid !== rid).length, place: s => { const q = S.queueOf(s.id, ...lists()), i = q.findIndex(w => w.rid === rid); return (i < 0 ? q.length : i) + 1; } });
 const clean = (answers, poll) => Object.fromEntries(poll.slots.filter(s => answers[s.id]).map(s => [s.id, answers[s.id]]));
 
-async function respond(id, token = '') {
-  const poll = await db.getPoll(id);
+async function respond(id, token = '', code = '') {
+  let poll = await db.getPoll(id);
   if (!poll) return missing('This link does not lead to a poll. It may have been deleted, or part of the link may be missing.');
   chrome(poll);
+  const intro = [h('h1', poll.title), poll.organiser && h('p.quiet', `Organised by ${poll.organiser}`), poll.description && h('p.desc', poll.description),
+    poll.location && h('p', 'Place: ', /^https?:\/\/\S+$/.test(poll.location) ? h('a', { href: poll.location, target: '_blank', rel: 'noopener noreferrer' }, poll.location) : poll.location)];
+  if (poll.type === 'cascade') return cascadePage({ poll, sid: token, code, intro, show: (...nodes) => show(poll.title, ...nodes), follow, linkFor });
+  if (poll.type === 'dates') return respondDates(poll, token, intro);
   const limited = Object.keys(poll.caps ?? {}).length > 0;
-  let [mine, claims, others] = await Promise.all([db.getMyResponse(id), limited ? db.getClaims(id) : [], poll.showResponses ? db.getVisibleResponses(id) : []]);
+  let [mine, claims, others, waiting, proposals] = await Promise.all([db.getMyResponse(id), limited ? db.getClaims(id) : [], poll.showResponses ? db.getVisibleResponses(id) : [], poll.waitlist ? db.getWaiting(id) : [], poll.type === 'poll' && poll.proposals ? db.getProposals(id) : []]);
   let tz = poll.timezone;
+  // A place that came free belongs to the first person waiting, who takes it by opening the page.
+  if (poll.waitlist === 'first' && mine && S.isOpen(poll) && S.dueSpaces(poll, claims, waiting).some(w => w.rid === mine.id)) ({ claims, waiting } = await db.settleWaiting(poll, false));
+  const gained = poll.slots.filter(s => mine?.answers[s.id] === 'w' && claims.some(c => c.slot === s.id && c.rid === mine.id));
+  const settle = () => { mine = S.settled(poll, mine, claims); others = others.map(o => S.settled(poll, o, claims)); }; settle();
+  if (poll.type === 'poll') { const me = db.guestId(); poll = S.withProposals(poll, proposals.map(p => ({ ...p, mine: !!me && p.uid === me }))); }
+  const back = []; // Own proposals that are taken back on submitting.
   const open = S.isOpen(poll), answers = { ...(mine?.answers ?? {}) }, own = S.localZone();
-  const isMine = c => c.rid === db.guestId(), left = s => (s.places ? Math.max(0, s.places - claims.filter(c => c.slot === s.id && !isMine(c)).length) : null);
+  const isMine = c => c.rid === db.guestId(), left = s => S.spacesLeft(poll, s, claims, waiting, db.guestId());
   let reviewing = false, sending = false;
   const name = h('input', { value: mine?.name ?? '', maxlength: 80, autocomplete: 'name', required: true });
   const comment = h('textarea', { rows: 2, maxlength: 1000, value: mine?.comment ?? '' });
   const zone = h('div.zone'), finals = h('div'), seen = h('div');
   const isRank = poll.type === 'rank', booking = !isRank && poll.type !== 'poll';
   let readTz = tz; const closedRanking = h('div'), drawClosed = () => closedRanking.replaceChildren(mine ? rankSummary(poll, mine.answers, mine.reasons, readTz) : h('ul.slots', S.sortSlots(poll.slots).map(s => h('li', S.fmtSlot(s, readTz)))));
-  const b = isRank && !open ? { el: closedRanking, setZone: z => { readTz = z; drawClosed(); } } : isRank ? rankBoard(poll, answers, mine?.reasons, { tz, colours: swatches }) : board(poll, answers, { tz, left, readonly: !open, isNew: () => !!mine, views: true, colours: poll.type === 'poll' ? swatches : null });
-  const calendarButtons = list => [h('button', { type: 'button', onclick: () => download('gatherslot.ics', S.toIcs(poll, list, linkFor(id)), 'text/calendar') }, 'Calendar file'),
-    list.length === 1 && h('a.btn', { href: S.googleCalendarUrl(poll, list[0], linkFor(id)), target: '_blank', rel: 'noopener' }, 'Google Calendar')];
+  const counts = poll.showResponses ? s => S.tally([s], others).get(s.id) : () => null;
+  const proposing = open && poll.type === 'poll' && poll.proposals && proposalForm({ zone: () => tz, listed: () => poll.slots, room: () => db.MAX_PROPOSALS - poll.slots.filter(s => s.mine).length,
+    add: list => { list.forEach(s => { poll.slots.push({ ...s, label: S.labelOf(s, tz), by: 'you', mine: true, unsent: true }); answers[s.id] = 'y'; }); b.draw(); toast(`${list.length === 1 ? 'Added' : `${list.length} times added`} with the answer yes. Submit your response to share ${list.length === 1 ? 'it' : 'them'}.`); } });
+  const below = s => proposalLine(s, { counts: s.unsent ? null : counts(s), remove: open && s.mine && (() => { poll.slots.splice(poll.slots.indexOf(s), 1); if (!s.unsent) back.push(s.doc); delete answers[s.id]; b.draw(); }) });
+  const b = isRank && !open ? { el: closedRanking, setZone: z => { readTz = z; drawClosed(); } } : isRank ? rankBoard(poll, answers, mine?.reasons, { tz, colours: swatches }) : board(poll, answers, { tz, left, readonly: !open, isNew: s => !!mine && !s.mine, views: true, colours: poll.type === 'poll' ? swatches : null, wait: waitOf(poll, () => [claims, waiting], db.guestId()), below, after: proposing && proposing.el });
+  const calendarButtons = list => addToCalendar(poll, list, linkFor(id), { tz });
+  const givenId = isRank && mine ? await db.getAllocated(id) : null, given = poll.slots.find(s => s.id === givenId), allocatedBox = h('div');
 
   if (isRank && !open) drawClosed();
   const read = () => (isRank ? b.read() : { answers: clean(answers, poll) }), overview = a => (isRank ? rankSummary(poll, a.answers, a.reasons, tz) : answerCalendar(poll, a.answers, tz));
@@ -486,14 +575,16 @@ async function respond(id, token = '') {
   function draw() {
     const other = tz === own ? poll.timezone : own;
     zone.replaceChildren(h('span', 'Times are in ', h('b', S.zoneName(tz, poll.slots))),
-      ...(S.sameClock(poll.slots, own, poll.timezone) ? [] : [h('button', { type: 'button', onclick: () => { tz = other; b.setZone(tz); draw(); } }, tz === own ? `Back to ${S.zoneName(other, poll.slots)}` : `Convert to my time: ${S.zoneName(other, poll.slots)}`)]),
+      ...(S.sameClock(poll.slots, own, poll.timezone) ? [] : [h('button', { type: 'button', onclick: () => { tz = other; if (poll.type === 'poll') poll.slots.forEach(s => { s.label = S.labelOf(s, tz); }); b.setZone(tz); if (proposing) proposing.draw(); draw(); } }, tz === own ? `Back to ${S.zoneName(other, poll.slots)}` : `Convert to my time: ${S.zoneName(other, poll.slots)}`)]),
       ...(poll.deadline && open ? [h('span', `Answer by ${S.fmtMoment(poll.deadline, tz)}`)] : []));
-    const f = S.sortSlots(poll.slots.filter(s => poll.finalIds.includes(s.id)));
-    finals.replaceChildren(...(f.length ? [h('section.final', h('h2', 'Chosen time'), f.map(s => h('p', h('b', S.fmtSlot(s, tz)), h('span.acts', calendarButtons([s])))))] : []));
+    const f = S.periods(poll.slots.filter(s => poll.finalIds.includes(s.id)));
+    finals.replaceChildren(...(f.length ? [h('section.final', h('h2', 'Chosen time'), f.map(s => h('p', h('b', S.fmtPeriod(s, tz)), calendarButtons([s]))))] : []));
+    // Only after the organiser has confirmed the allocation, and only for the browser that responded.
+    allocatedBox.replaceChildren(...(given ? [h('section.final', h('h2', 'Your allocated time'), h('p', h('b', S.fmtSlot(given, tz)), calendarButtons([given])), h('small', 'Only you and the organiser can see this.'))] : []));
     if (!poll.showResponses) return;
     const slots = S.sortSlots(poll.slots), isPoll = poll.type === 'poll';
-    seen.replaceChildren(h('h2', others.length === 1 ? '1 response so far' : `${others.length} responses so far`), others.length ? h('div.scroll', h('table.grid', h('thead', h('tr', h('th', 'Name'), slots.map(s => h('th', h('span', S.fmtDay(s, tz)), h('b', S.fmtTime(s, tz)))), h('th', 'Comment'))),
-      h('tbody', others.map(r => h('tr', h('th', r.name), slots.map(s => { if (isRank) return rankCell(poll, r, s); const a = r.answers[s.id]; return h(a ? `td.${a}` : 'td', a ? [icon(a), isPoll ? S.ANSWERS[a] : 'Booked'] : '–'); }), h('td.comment', r.comment)))))) : '');
+    seen.replaceChildren(h('h2', others.length === 1 ? '1 response so far' : `${others.length} responses so far`), others.length ? h('div.scroll', h('table.grid', h('thead', h('tr', h('th', 'Name'), slots.map(s => h('th', h('span', S.fmtDay(s, tz)), h('b', S.fmtTime(s, tz)), s.label && h('span', s.label))), h('th', 'Comment'))),
+      h('tbody', others.map(r => h('tr', h('th', r.name), slots.map(s => { if (isRank) return rankCell(poll, r, s); const a = r.answers[s.id]; return h(a ? `td.${a === 'w' ? 'm' : a}` : 'td', a === 'w' ? 'Waiting' : a ? [icon(a), isPoll ? S.ANSWERS[a] : 'Booked'] : '–'); }), h('td.comment', r.comment)))))) : '');
   }
   // The final check shows the answers on a calendar. The browser's back button returns to the form too.
   const review = () => {
@@ -503,66 +594,102 @@ async function respond(id, token = '') {
     const missed = isRank ? b.missing() : poll.type === 'poll' && poll.slots.length > n ? `${poll.slots.length - n === 1 ? '1 time has' : `${poll.slots.length - n} times have`} no answer yet.` : '';
     history.pushState(null, ''); reviewing = true;
     addEventListener('popstate', form, { once: true });
-    show(poll.title, h('h1', `Is this right, ${name.value.trim()}?`), h('p.quiet', `${poll.title}. Times are in ${S.zoneName(tz, poll.slots)}.`),
-      missed && h('p.missed', `${missed} You can still send it as it is.`),
+    show(poll.title, h('h1', 'Review your response'), stages(1, poll.type), h('p.quiet', `${poll.title}. Times are in ${S.zoneName(tz, poll.slots)}.`),
+      missed && h('p.missed', `${missed} You can still submit the response as it is.`),
       overview(a),
       comment.value.trim() && h('p.desc', h('b', 'Comment: '), comment.value.trim()),
-      h('div.acts.confirm', h('button.primary.big', { type: 'button', onclick: act(() => submit(a)) }, 'Yes, send my answer'), h('button.big', { type: 'button', onclick: () => history.back() }, 'Go back and change')));
+      h('div.acts.confirm', h('button.primary.big', { type: 'button', onclick: act(() => submit(a)) }, 'Submit response'), h('button.big', { type: 'button', onclick: () => history.back() }, 'Edit response')));
     main.focus({ preventScroll: true }); scrollTo(0, 0);
   };
+  const waitNote = list => h('div.al-issue.info', h('b', 'You are on the waiting list'), h('p', list.map(s => S.fmtSlot(s, tz) + (s.label ? ` (${s.label})` : '')).join('; ')),
+    h('p', `${poll.waitlist === 'first' ? 'A free space goes to the first person waiting.' : 'The organiser chooses who gets a free space.'} Open the same link again in this browser to see whether you have a space. No message is sent.`));
   const submit = async a => {
     sending = true;
     try {
-      await db.submitResponse(poll, { name: name.value.trim(), ...a, comment: comment.value.trim(), invite: mine?.invite || token });
+      const add = poll.slots.filter(s => s.unsent), saved = await db.submitResponse(poll, { name: name.value.trim(), ...a, comment: comment.value.trim(), invite: mine?.invite || token }, add.length || back.length ? { add, remove: back } : null);
+      a = { ...a, answers: saved };
     } catch (e) {
       sending = false;
       if (!(e instanceof db.SlotFull)) throw e;
-      claims = await db.getClaims(id); delete answers[e.message]; b.draw();
+      [claims, waiting] = await Promise.all([db.getClaims(id), poll.waitlist ? db.getWaiting(id) : []]); delete answers[e.message]; b.draw();
       removeEventListener('popstate', form); form();
-      return toast('Someone has just taken that time. Please choose another.');
+      return toast(poll.waitlist ? 'Someone has just taken that time. Choose another, or join its waiting list.' : 'Someone has just taken that time. Please choose another.');
     }
     stopLive(); removeEventListener('popstate', form);
-    const booked = !booking ? [] : S.sortSlots(poll.slots.filter(s => a.answers[s.id]));
-    show(poll.title, h('h1', mine ? 'Your answer is updated' : `Thank you, ${name.value.trim()}`),
-      h('p.lead', `Your answer to “${poll.title}” has been saved.`),
-      booked.length > 0 && h('p.acts', calendarButtons(booked)),
+    const booked = !booking ? [] : S.sortSlots(poll.slots.filter(s => a.answers[s.id] === 'y')), waits = S.sortSlots(poll.slots.filter(s => a.answers[s.id] === 'w'));
+    show(poll.title, h('h1', mine ? 'Response updated' : 'Response submitted'),
+      h('p.lead', `Thank you, ${name.value.trim()}. Your response to “${poll.title}” has been saved.`),
+      waits.length > 0 && waitNote(waits), booked.length > 0 && calendarButtons(booked),
       overview(a),
-      h('p', 'To change it, open the same link again in this browser.'), h('button', { onclick: act(() => respond(id, token)) }, 'Change my answer'));
+      h('p', 'To change it, open the same link again in this browser.'), h('button', { onclick: act(() => respond(id, token)) }, 'Edit response'));
     main.focus({ preventScroll: true }); scrollTo(0, 0);
   };
 
   draw();
   const nodes = [
-    h('h1', poll.title), poll.organiser && h('p.quiet', `Organised by ${poll.organiser}`),
-    poll.description && h('p.desc', poll.description),
-    poll.location && h('p', 'Place: ', /^https?:\/\/\S+$/.test(poll.location) ? h('a', { href: poll.location, target: '_blank', rel: 'noopener noreferrer' }, poll.location) : poll.location),
-    finals, !open && h('p.note', 'This poll is closed and no longer takes answers.'),
+    ...intro,
+    gained.length > 0 && h('div.al-issue.ok', h('b', 'A space opened for you'), h('p', `You now have a space for ${gained.map(s => S.fmtSlot(s, tz) + (s.label ? ` (${s.label})` : '')).join('; ')}. If you no longer want it, clear it below and submit your response again.`), calendarButtons(gained)),
+    mine && poll.waitlist && poll.slots.some(s => mine.answers[s.id] === 'w') && waitNote(S.sortSlots(poll.slots.filter(s => mine.answers[s.id] === 'w'))),
+    allocatedBox, finals, !open && h('p.note', 'This poll is closed and no longer takes answers.'),
     zone,
+    open && stages(0, poll.type),
     open && booking && h('p.lead', CHOOSE[poll.type]),
     open && booking && mine && h('p.note', `This browser already answered as ${mine.name}. Sending again changes that answer. Someone else needs their own browser or device.`),
     b.el,
     open && h('form.answer', { onsubmit: e => { e.preventDefault(); } }, field('Your name', name), poll.comments && field('Comment (optional)', comment),
-      h('button.primary.big', { type: 'button', onclick: review }, 'Check my answer'),
-      h('p.quiet', `${poll.showResponses ? 'Everyone with this link' : 'Only the organiser'} can see your name, ${isRank ? 'ranking, reasons' : 'answers'} and comment.`)),
+      h('button.primary.big', { type: 'button', onclick: review }, 'Review response'),
+      h('p.quiet', `${poll.showResponses ? 'Everyone with this link' : 'Only the organiser'} can see your name, ${isRank ? 'ranking, reasons' : 'answers'} and comment.${poll.waitlist ? ' Others see how many people are waiting for a time, without names.' : ''}${proposing ? ' Everyone with this link can see the alternatives that you propose, with your name.' : ''}`)),
     seen];
   function form() { reviewing = false; show(poll.title, ...nodes); scrollTo(0, 0); }
   form();
   if (!open || !limited) return stopLive();
   const ownSlots = list => list.filter(isMine).map(c => c.slot).sort().join();
-  follow(id, async list => {
-    const before = ownSlots(claims); claims = list;
+  follow(id, async (list, queue) => {
+    const before = ownSlots(claims), now = db.guestId(), won = list.filter(c => isMine(c) && !claims.some(x => x.slot === c.slot && isMine(x)) && waiting.some(w => w.slot === c.slot && w.rid === now)); claims = list; waiting = queue;
     if (sending) return;
+    if (won.length || S.dueSpaces(poll, list, queue).some(w => poll.waitlist === 'first' && w.rid === now)) { removeEventListener('popstate', form); toast('A space opened for you.'); return respond(id, token).catch(e => console.warn(e)); }
     if (ownSlots(list) !== before) { removeEventListener('popstate', form); toast('Your answer was changed in another window.'); return respond(id, token).catch(e => console.warn(e)); }
-    const lost = poll.slots.filter(s => answers[s.id] && left(s) === 0 && !list.some(c => c.slot === s.id && isMine(c)));
+    const lost = poll.slots.filter(s => answers[s.id] === 'y' && left(s) === 0 && !list.some(c => c.slot === s.id && isMine(c)));
     lost.forEach(s => delete answers[s.id]); b.refresh();
     if (lost.length) { if (reviewing) { removeEventListener('popstate', form); form(); } toast(`Someone has just taken ${S.fmtSlot(lost[0], tz)}. Please choose another time.`); }
-    if (poll.showResponses) try { others = await db.getVisibleResponses(id); draw(); } catch { respond(id, token).catch(e => console.warn(e)); } // Hidden again, or the poll is gone.
+    if (poll.showResponses) try { others = (await db.getVisibleResponses(id)).map(o => S.settled(poll, o, claims)); draw(); } catch { respond(id, token).catch(e => console.warn(e)); } // Hidden again, or the poll is gone.
+  }, !!poll.waitlist);
+}
+
+/** The date finder shows its calendar from the start and keeps it on the page after a response. */
+async function respondDates(poll, token, intro) {
+  const id = poll.id, open = S.isOpen(poll), named = poll.others === 'names', what = { none: 'Only the organiser can see your name, dates and comment.', count: 'The organiser can see your name, dates and comment. Others with this link see how many people are available on each date, without names or comments.', names: 'Everyone with this link can see your name, dates and comment.' }[poll.others];
+  const load = async mine => { if (poll.others === 'none') return null; const me = db.guestId(); return (await (named ? db.getVisibleResponses(id) : db.getTally(id))).filter(o => !mine || o.id !== me); };
+  let mine = await db.getMyResponse(id), others = await load(mine), editing = open && !mine;
+  const answers = { ...(mine?.answers ?? {}) }, days = S.sortSlots(poll.slots), chosen = S.periods(poll.slots.filter(s => poll.finalIds.includes(s.id)));
+  const name = h('input', { value: mine?.name ?? '', maxlength: 80, autocomplete: 'name', required: true }), comment = h('textarea', { rows: 2, maxlength: 1000, value: mine?.comment ?? '' });
+  const submit = act(async () => {
+    if (!days.some(s => answers[s.id])) return toast('Mark at least one date first.');
+    if (!name.value.trim()) { name.focus(); return toast('Add your name.'); }
+    await db.submitResponse(poll, { name: name.value.trim(), answers: clean(answers, poll), comment: comment.value.trim(), invite: mine?.invite || token });
+    mine = await db.getMyResponse(id); others = await load(mine).catch(() => others); editing = false; draw(); scrollTo(0, 0);
   });
+  const cancel = () => { for (const k in answers) delete answers[k]; Object.assign(answers, mine.answers); name.value = mine.name; comment.value = mine.comment; editing = false; draw(); };
+  function draw() {
+    const comments = named ? (others ?? []).filter(o => o.comment) : [];
+    show(poll.title, ...intro,
+      chosen.length > 0 && h('section.final', h('h2', 'Chosen dates'), chosen.map(p => h('p', h('b', S.fmtPeriod(p, poll.timezone)), addToCalendar(poll, [p], linkFor(id))))),
+      !open && h('p.note', 'This poll is closed and no longer takes answers.'),
+      open && poll.deadline && h('p', `Answer by ${S.fmtMoment(poll.deadline, S.localZone())}`),
+      !editing && mine && h('div.al-issue.ok', h('b', 'Response submitted'), h('p', `${mine.name}, this is your response. ${open ? 'To change it, open the same link again in this browser.' : ''}`), open && h('div.acts', h('button', { type: 'button', onclick: () => { editing = true; draw(); } }, 'Edit response'))),
+      editing && h('p.lead', 'Press a date once if you are available and twice if you are not available. A third press clears it.'),
+      dateCalendar(poll, answers, { readonly: !editing, others, colours: swatches }).el,
+      !editing && mine && [dateSummary(poll, mine.answers), mine.comment && h('p.desc', h('b', 'Comment: '), mine.comment)],
+      editing && h('form.answer', { onsubmit: e => e.preventDefault() }, field('Your name', name), poll.comments && field('Comment (optional)', comment), h('p.quiet', `You can leave a date empty if you do not know yet. ${what}`),
+        h('div.acts', h('button.primary.big', { type: 'button', onclick: submit }, 'Submit response'), mine && h('button.big', { type: 'button', onclick: cancel }, 'Cancel'))),
+      comments.length > 0 && [h('h2', 'Comments'), comments.map(o => h('p.desc', h('b', `${o.name}: `), o.comment))]);
+  }
+  stopLive(); draw();
 }
 
 // ---------------------------------------------------------------- Other pages and routing
 
-const missing = (text = 'This poll was not found, or it belongs to a different account.') => show('Not found', h('h1', 'Nothing here'), h('p', text));
+const missing = (text = 'This poll was not found, or it belongs to a different account.') => show('Not found', h('h1', 'Poll not found'), h('p', text));
 const needSignIn = () => show('Sign in', h('div.sign-in-page', h('h1', 'Sign in to manage polls'), h('p', 'Answering a poll never needs an account.'), signInBox()));
 const signInPage = () => (db.user() ? go('#/') : needSignIn());
 function confirmPage() {
@@ -577,11 +704,16 @@ function confirmPage() {
 const privacy = () => show('Privacy', h('div.prose', h('h1', 'Privacy'),
   h('p', 'GatherSlot is a personal, non-commercial project. It has no adverts or tracking. The person who runs the site sees daily totals, such as how many people organise or answer polls.'),
   h('h2', 'If you answer a poll'),
-  h('p', 'The site stores your name, answers, optional comment and any reasons you add. The organiser can see them. Other respondents can see them only if the organiser allows it, and the page says so before you send. A random identifier in your browser lets you change your answer later. Your choice of light or dark and of answer colours stays in your browser.'),
+  h('p', 'The site stores your name, answers, optional comment and any reasons you add. The organiser can see them. Other respondents can see them, or only the number of people for each date, if the organiser allows it. The page says so before you send. A random identifier in your browser lets you change your answer later. Your choice of light or dark and of answer colours stays in your browser.'),
+  h('p', 'If a poll has a waiting list, others see how many people are waiting, without names. If you propose another time in a group poll, everyone with the link sees it with your name and your comment on it. You can remove it for as long as the poll is open.'),
+  h('h2', 'If a time depends on others'),
+  h('p', 'In cascading bookings, your available times decide which times are offered to people who need you to be present. The organiser can let them see your name and available times. If you receive an ID, it opens only the times offered to you, and the site stores it where only the organiser can read it. Nobody can look up a list of IDs. A response can be opened only in the browser that sent it, and not by someone else with the same ID. An ID that the organiser chose, such as a student number, can be easier to guess, so the page then shows no name.'),
   h('h2', 'If you organise a poll'),
   h('p', 'The site stores an account identifier, your email address, your name if Google, Microsoft or GitHub shares it, and the poll. If you use a password, Google Firebase keeps it in scrambled form, and the organiser of this site cannot see it. With Google, Microsoft or GitHub, your password never reaches this site. Your email address and your list of invited people are not visible to respondents. Invited people see your address when an invitation is sent.'),
+  h('p', 'A spreadsheet that you upload is read in your browser. The file itself is not sent anywhere, and only the names, IDs and categories in the table are stored. An allocation is visible only to you until you confirm it. Each respondent then sees only their own time.'),
+  h('h2', 'Calendars'), h('p', '“Add to calendar” opens Google, Outlook or Yahoo with the title, time, place, description and link of the poll filled in, so that company receives them. The calendar file stays on your device. If an organiser adds guests, the calendar sends the invitations, and guests may see the addresses of others.'),
   h('h2', 'Links'), h('p', 'Every poll has a long random link and is not listed anywhere. Anyone who receives the link can open the poll.'),
-  h('h2', 'Storage and deletion'), h('p', `Data is stored in Google Firebase. The organiser can delete a poll or a single response at any time. Polls are otherwise deleted about ${RETENTION_DAYS} days after their last date or deadline.`)));
+  h('h2', 'Storage and deletion'), h('p', `Data is stored in Google Firebase. The organiser can delete a poll or a single response at any time, which also deletes the IDs and allocations that belong to it. Polls are otherwise deleted about ${RETENTION_DAYS} days after their last date or deadline.`)));
 
 let current = location.hash;
 // ---------------------------------------------------------------- Links in account emails
@@ -617,7 +749,7 @@ const loader = main.querySelector('.loader').cloneNode(true);
 async function route() {
   if (leaveCheck && location.hash !== current && !leaveCheck()) { history.replaceState(null, '', current || '#/'); return; }
   stopLive(); leaveCheck = null; current = location.hash;
-  const [, page = '', id, token] = location.hash.split('/');
+  const [, page = '', id, token, code] = location.hash.split('/');
   // Left alone if it is already there, so that the animation does not start again.
   if (!main.querySelector('.loader')) main.replaceChildren(loader.cloneNode(true));
   try {
@@ -625,8 +757,8 @@ async function route() {
     if (action && page) endAction();
     if (action) await actionPage();
     else if (page !== 'p' && page !== 'privacy' && db.user() && !db.confirmed() && !await db.checkConfirmed()) confirmPage();
-    else await ({ '': home, signin: signInPage, new: () => editor('new'), edit: () => editor('edit', id), copy: () => editor('copy', id), m: () => manage(id), p: () => respond(id, token), privacy }[page] ?? missing)();
-  } catch (e) { console.error(e); show('Problem', h('h1', 'That did not load'), h('p', explain(e)), h('button', { onclick: route }, 'Try again')); }
+    else await ({ '': home, signin: signInPage, new: () => editor('new'), edit: () => editor('edit', id), copy: () => editor('copy', id), m: () => manage(id), p: () => respond(id, token, code), privacy }[page] ?? missing)();
+  } catch (e) { console.error(e); show('Problem', h('h1', 'Page could not be loaded'), h('p', explain(e)), h('button', { onclick: route }, 'Try again')); }
   scrollTo(0, 0);
 }
 addEventListener('hashchange', route);

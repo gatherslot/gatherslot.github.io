@@ -111,7 +111,7 @@ function tellOrganiser(pollId, poll, settings, items) {
   if (!settings.notify) return true;
   if (MailApp.getRemainingDailyQuota() < 1) return false;
   var names = items.slice(0, 50).map(function (q) {
-    var r = read('polls/' + pollId + '/responses/' + q.path.split('_').pop());
+    var r = read('polls/' + pollId + '/responses/' + (q.data.rid || q.path.split('_').pop()));
     return r ? '- ' + line(r.data.name) : null;
   }).filter(Boolean);
   var n = items.length;
@@ -179,7 +179,7 @@ function sendDeadlineNotices() {
 
 function deleteExpired() {
   find('polls', 'expireAt', Date.now(), 20).forEach(function (p) {
-    ['responses', 'claims', 'private'].forEach(function (c) { list(p.path + '/' + c).forEach(function (d) { remove(d.path); }); });
+    ['responses', 'claims', 'private', 'tickets', 'people', 'tally', 'allocated', 'waiting', 'proposals'].forEach(function (c) { list(p.path + '/' + c).forEach(function (d) { remove(d.path); }); });
     remove(p.path);
   });
 }
@@ -301,7 +301,10 @@ function zone(ms, tz) {
 }
 function when(ms, tz) { return Utilities.formatDate(new Date(ms), tz || 'UTC', 'EEE d MMM yyyy, HH:mm') + ' (' + zone(ms, tz) + ')'; }
 function slotText(s, tz) {
+  // Times that respondents proposed can cover several days or come back every week.
+  if (s.allDay && s.end - s.start > 864e5) return Utilities.formatDate(new Date(s.start), 'UTC', 'EEE d MMM yyyy') + ' to ' + Utilities.formatDate(new Date(s.end - 864e5), 'UTC', 'EEE d MMM yyyy');
   if (s.allDay) return Utilities.formatDate(new Date(s.start), 'UTC', 'EEE d MMM yyyy') + ', whole day';
+  if (s.weekly) return 'Every ' + Utilities.formatDate(new Date(s.start), tz || 'UTC', 'EEEE, HH:mm') + ' to ' + Utilities.formatDate(new Date(s.end), tz || 'UTC', 'HH:mm') + ', from ' + Utilities.formatDate(new Date(s.start), tz || 'UTC', 'EEE d MMM yyyy') + ' (' + zone(s.start, tz) + ')';
   return Utilities.formatDate(new Date(s.start), tz || 'UTC', 'EEE d MMM yyyy, HH:mm') + ' to ' + Utilities.formatDate(new Date(s.end), tz || 'UTC', 'HH:mm') + ' (' + zone(s.start, tz) + ')';
 }
 

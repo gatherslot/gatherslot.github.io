@@ -18,8 +18,8 @@ const page = async context => {
 const shot = (p, n) => shots && p.screenshot({ path: `${shots}/${n}.png`, fullPage: true });
 const open = async (url, context) => { const p = await page(context); await p.goto(url); await p.locator('.slot').first().waitFor(); return p; };
 const pick = (p, i) => p.locator('.slot .pick').nth(i), says = (p, i, text) => pick(p, i).filter({ hasText: text }).waitFor();
-const review = async (p, name) => { await p.getByLabel('Your name').fill(name); await p.getByRole('button', { name: 'Check my answer' }).click(); await p.getByRole('heading', { name: /^Is this right/ }).waitFor(); };
-const send = async (p, name) => { await review(p, name); await p.getByRole('button', { name: 'Yes, send my answer' }).click(); await p.getByText('has been saved').waitFor(); };
+const review = async (p, name) => { await p.getByLabel('Your name').fill(name); await p.getByRole('button', { name: 'Review response' }).click(); await p.getByRole('heading', { name: 'Review your response' }).waitFor(); };
+const send = async (p, name) => { await review(p, name); await p.getByRole('button', { name: 'Submit response' }).click(); await p.getByText('has been saved').waitFor(); };
 const poll = async (title, type, prepare = () => {}) => {
   await org.goto(`${base}?emulator=dee#/new`); await org.reload(); await org.getByLabel('Title').fill(title); await org.getByRole('radio', { name: type }).check();
   for (const t of ['09:00', '11:00', '14:00']) { await org.getByLabel('Date', { exact: true }).fill('2027-07-05'); await org.getByLabel('Start', { exact: true }).fill(t); await org.getByLabel('End', { exact: true }).fill(`${+t.slice(0, 2) + 1}:00`); await org.getByRole('button', { name: 'Add time' }).click(); }
@@ -45,7 +45,7 @@ test('open booking pages show at once that a time is taken or free again', async
   await says(c, 0, 'Full'); assert.equal(await c.getByLabel('Your name').inputValue(), 'Cy');
   await org.getByText('1 response', { exact: true }).waitFor(); await org.locator('tbody tr', { hasText: 'Ann' }).waitFor();
   // Ann moves to another time, which frees the first one.
-  await a.getByRole('button', { name: 'Change my answer' }).click(); await a.getByText('This browser already answered as Ann.', { exact: false }).waitFor(); await shot(a, 'b1-again'); await pick(a, 1).click(); await send(a, 'Ann');
+  await a.getByRole('button', { name: 'Edit response' }).click(); await a.getByText('This browser already answered as Ann.', { exact: false }).waitFor(); await shot(a, 'b1-again'); await pick(a, 1).click(); await send(a, 'Ann');
   await says(b, 0, 'Free'); await says(b, 1, 'Full'); assert.ok(await pick(b, 0).isEnabled());
   await pick(b, 0).click(); await send(b, 'Bo'); await org.getByText('2 responses', { exact: true }).waitFor();
 });
@@ -62,7 +62,7 @@ test('people who answered before there was a limit keep their place', async () =
   const url = await poll('Workshop', /^Sign-up sheet/), a = await open(url), late = await open(url); await pick(a, 0).click(); await send(a, 'Ann'); await pick(late, 0).click(); await review(late, 'Late');
   await edit(() => limit(0, 1)); const b = await open(url); await says(b, 0, 'Full');
   // A page from before the limit cannot get past it either.
-  await late.getByRole('button', { name: 'Yes, send my answer' }).click(); await late.getByText('Someone has just taken that time').waitFor();
+  await late.getByRole('button', { name: 'Submit response' }).click(); await late.getByText('Someone has just taken that time').waitFor();
   await org.reload(); await org.getByText('1 of 1 taken').waitFor();
 });
 test('a sign-up sheet says how many places are left', async () => {
@@ -79,14 +79,14 @@ test('a page that is open says when the poll is deleted', async () => {
 });
 test('a lowered limit counts everyone who is still in', async () => {
   const url = await poll('Course', /^Sign-up sheet/, () => limit(0, 2)), a = await open(url), b = await open(url); await pick(a, 0).click(); await send(a, 'Ann'); await pick(b, 0).click(); await send(b, 'Bo');
-  await a.getByRole('button', { name: 'Change my answer' }).click(); await pick(a, 0).click(); await pick(a, 1).click(); await send(a, 'Ann'); // Bo now holds the second of two places.
+  await a.getByRole('button', { name: 'Edit response' }).click(); await pick(a, 0).click(); await pick(a, 1).click(); await send(a, 'Ann'); // Bo now holds the second of two places.
   await org.getByText('1 of 2 taken').waitFor(); await edit(() => limit(0, 1)); const c = await open(url); await says(c, 0, 'Full'); await org.getByText('1 of 1 taken').waitFor();
 });
 test('the organiser’s page notices a place that was given up while it was loading', async () => {
   const url = await poll('Late change', /^Sign-up sheet/, () => limit(0, 2)), a = await open(url); await pick(a, 0).click(); await send(a, 'Ann'); await org.getByText('1 of 2 taken').waitFor();
   // The live part is held back until Ann has left, so that the answers on the page are the old ones.
   let release; const held = new Promise(r => { release = r; }); await org.route('**/js/live.js', async r => { await held; await r.continue(); });
-  await org.reload(); await org.getByText('1 of 2 taken').waitFor(); await a.getByRole('button', { name: 'Change my answer' }).click(); await pick(a, 0).click(); await pick(a, 1).click(); await send(a, 'Ann');
+  await org.reload(); await org.getByText('1 of 2 taken').waitFor(); await a.getByRole('button', { name: 'Edit response' }).click(); await pick(a, 0).click(); await pick(a, 1).click(); await send(a, 'Ann');
   assert.equal(await org.getByText('1 of 2 taken').count(), 1); release(); await org.getByText('0 of 2 taken').waitFor(); await org.unroute('**/js/live.js');
 });
 test('no page errors', () => assert.deepEqual(errors, []));

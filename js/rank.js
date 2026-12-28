@@ -71,7 +71,7 @@ export function rankBoard(poll, answers = {}, reasons = {}, { tz, colours = null
     const on = cant.includes(id);
     return h(on ? 'button.cant.on' : 'button.cant', { type: 'button', 'data-key': `${id}:cant`, 'aria-pressed': String(on), 'aria-label': `${label(byId.get(id))}: ${S.CANT}`, onclick: () => change(id, on ? (kind === 'sort' ? 'order' : 'open') : 'cant') }, icon('n'), S.CANT);
   }
-  const lines = () => (order.length > 0 || (cant.length > 0 && kind === 'calendar')) && [h('div.day-head', h('h3', kind === 'podium' ? 'Reasons' : 'Your order')),
+  const lines = () => (order.length > 0 || (cant.length > 0 && kind === 'calendar')) && [h('div.day-head', h('h3', kind === 'podium' ? 'Reasons' : 'Order of preference')),
     [...order, ...(kind === 'calendar' ? cant : [])].map(id => { const k = order.indexOf(id) + 1; return [h(k ? 'div.line' : 'div.line.out', k ? tone(k, places) : {}, k ? place(k) : h('span.place', icon('n')), h('span.when', when(byId.get(id), tz)), whyLink(id)), whyField(id)]; })];
 
   // ---- Numbered list
@@ -115,7 +115,7 @@ export function rankBoard(poll, answers = {}, reasons = {}, { tz, colours = null
       h('div.grip', { onpointerdown: grab }, place(i + 1), h('span.time', when(s, tz)), h('span.dots6')),
       h('span.updown', h('button', { type: 'button', 'data-key': `${id}:up`, disabled: !i, 'aria-label': `Move ${label(s)} up`, onclick: () => step(id, -1) }, '↑'), h('button', { type: 'button', 'data-key': `${id}:down`, disabled: i === n - 1, 'aria-label': `Move ${label(s)} down`, onclick: () => step(id, 1) }, '↓')),
       cantButton(id)), h('div.why-row', whyLink(id), whyField(id))); }));
-    return [h('div.day-head', h('h3', 'Your order')), list, cant.length > 0 && [h('div.day-head', h('h3', S.CANT)),
+    return [h('div.day-head', h('h3', 'Order of preference')), list, cant.length > 0 && [h('div.day-head', h('h3', S.CANT)),
       cant.map(id => [h('div.rank-row.out.sortable', { 'data-card': id }, h('div.grip.still', place(0), h('span.time', when(byId.get(id), tz))), cantButton(id)), h('div.why-row', whyLink(id), whyField(id))])]];
   }
 
@@ -145,11 +145,11 @@ export function rankBoard(poll, answers = {}, reasons = {}, { tz, colours = null
   const pool = title => [h('div.day-head', h('h3', title)), h('div.pool', { 'data-zone': 'open' }, open().map(s => card(s, 'open')), !open().length && h('p.quiet', 'Every time has a place.'))];
   const cannot = () => [h('div.day-head.cant-head', h('h3', S.CANT)), h('div.cannot', { 'data-zone': 'cant' }, cant.map(id => [card(byId.get(id), 'out'), whyField(id)]), !cant.length && h('p.quiet', 'Press the cross on a time, or drag it here.'))];
   const drawBoard = () => h('div.places-grid',
-    h('section.my-order', h('div.day-head', h('h3', 'Your order')), slots.map((_, i) => { const id = order[i]; return [h(id ? 'div.spot.full' : 'div.spot', { 'data-zone': 'order', 'data-k': i, ...(id ? tone(i + 1, places) : {}) }, place(i + 1), id && card(byId.get(id), 'placed')), id && whyField(id)]; })),
-    h('section.others', pool('Times to rank'), cannot()));
-  const drawPodium = () => [h('div.day-head', h('h3', 'Your top three')),
+    h('section.my-order', h('div.day-head', h('h3', 'Order of preference')), slots.map((_, i) => { const id = order[i]; return [h(id ? 'div.spot.full' : 'div.spot', { 'data-zone': 'order', 'data-k': i, ...(id ? tone(i + 1, places) : {}) }, place(i + 1), id && card(byId.get(id), 'placed')), id && whyField(id)]; })),
+    h('section.others', pool('Unranked times'), cannot()));
+  const drawPodium = () => [h('div.day-head', h('h3', 'Top three preferences')),
     h('div.steps', [1, 0, 2].filter(i => i < places).map(i => { const id = order[i]; return h(`div.step.s${i + 1}`, { 'data-zone': 'order', 'data-k': i, ...tone(i + 1, places) }, h('div.seat', id && card(byId.get(id), 'step')), h(id ? 'div.rise.full' : 'div.rise', String(i + 1))); })),
-    pool('Other times'), cannot()];
+    pool('Unranked times'), cannot()];
 
   // ---- Numbered calendar. It stays on the page, so that it does not jump back to the first day at each press.
   function drawCalendar() {
@@ -194,7 +194,7 @@ export function rankCell(poll, r, s) {
 /** The times from best to worst, with points. */
 export function rankResults(poll, responses, tz) {
   const scores = S.rankScores(poll, responses), most = scores[0].points || 1, n = S.placesIn(poll);
-  return [h('h2', 'Best to worst'), h('ol.score', scores.map(({ slot, points, firsts, no }, i) => h('li', h('span.place', String(i + 1)), h('span.when', when(slot, tz)),
+  return [h('h2', 'Overall ranking'), h('ol.score', scores.map(({ slot, points, firsts, no }, i) => h('li', h('span.place', String(i + 1)), h('span.when', when(slot, tz)),
     h('span.tally', h('span.bar', h('i', { style: { width: `${points / most * 100}%` } })), h('small', `${points} ${points === 1 ? 'point' : 'points'}. ${firsts} first ${firsts === 1 ? 'choice' : 'choices'}, ${no ? `${no} can’t attend` : 'everyone can attend'}.`))))),
   h('p.quiet', `A first choice gives ${n} ${n === 1 ? 'point' : 'points'}${n > 1 ? `, a second choice ${n - 1}${n > 2 ? ', and so on' : ''}` : ''}. “Can’t attend” and no preference give none.`)];
 }
@@ -206,15 +206,15 @@ export function rankDemo(kind, choose) {
   const poll = { type: 'rank', rankBy: kind, slots: [slot('a', 0, 9, 10), slot('b', 0, 14, 16), slot('c', 1, 11, 12), slot('d', 2, 9, 11), slot('e', 2, 13, 14)] };
   const others = [{ name: 'Bo', answers: { b: 1, d: 2, a: 3, e: 4, c: 'n' }, reasons: { b: 'Straight after lunch suits me', c: 'I teach on Tuesday mornings' } }, { name: 'Cy', answers: { d: 1, b: 2, e: 3, a: 'n' }, reasons: { a: 'School run' } }, { name: 'Di', answers: { d: 1, a: 2, b: 3, c: 4 }, reasons: { d: 'I am in the building already' } }];
   const b = rankBoard(poll, {}, {}, { tz, colours: swatches }), body = h('div');
-  const tabs = ['What people see', 'What you get'].map((t, i) => h('button', { type: 'button', onclick: () => turn(i) }, t));
+  const tabs = ['Respondent view', 'Organiser view'].map((t, i) => h('button', { type: 'button', onclick: () => turn(i) }, t));
   function turn(i) {
     tabs.forEach((t, j) => t.setAttribute('aria-pressed', String(i === j))); box.scrollTop = 0;
     if (!i) return body.replaceChildren(b.el);
     const mine = b.read(), all = [...others, ...(Object.keys(mine.answers).length ? [{ name: 'You', ...mine }] : [])];
-    body.replaceChildren(...rankResults(poll, all, tz), h('h2', 'Everyone’s ranking'), h('div.scroll', h('table.grid', h('thead', h('tr', h('th', 'Name'), poll.slots.map(s => h('th', when(s, tz))))), h('tbody', all.map(r => h('tr', h('th', r.name), poll.slots.map(s => rankCell(poll, r, s))))))));
+    body.replaceChildren(...rankResults(poll, all, tz), h('h2', 'Individual rankings'), h('div.scroll', h('table.grid', h('thead', h('tr', h('th', 'Name'), poll.slots.map(s => h('th', when(s, tz))))), h('tbody', all.map(r => h('tr', h('th', r.name), poll.slots.map(s => rankCell(poll, r, s))))))));
   }
   const box = h('dialog.demo', { 'aria-label': `Demo: ${LAYOUTS[kind].name}`, onclose: () => box.remove() }, h('div.head', h('h2', `Demo: ${LAYOUTS[kind].name}`), h('button', { type: 'button', onclick: () => box.close() }, 'Close')),
-    h('p.quiet', 'Rank the example times, then look at “What you get”. Three example people have already answered. Nothing here is saved.'), h('div.views', { role: 'group', 'aria-label': 'Show' }, tabs), body,
+    h('p.quiet', 'Rank the example times, then look at “Organiser view”. Three example people have already answered. Nothing here is saved.'), h('div.views', { role: 'group', 'aria-label': 'Show' }, tabs), body,
     h('div.acts.confirm', h('button.primary.big', { type: 'button', onclick: () => { choose(); box.close(); } }, `Use ${LAYOUTS[kind].name.toLowerCase()}`)));
   document.body.append(box); turn(0); box.showModal();
 }
