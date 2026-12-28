@@ -151,18 +151,28 @@ function landing() {
   listen('touchstart', () => { swiping = touching = true; }); listen('touchend touchcancel', () => { touching = false; settle(); });
   listen('wheel', () => { swiping = true; settle(); }); listen('focusin', e => { if (e.target.matches(':focus-visible')) { swiping = true; settle(); } });
   new ResizeObserver(() => reach('instant')).observe(row);
+  // Only those of the chosen type are shown, so that the page stays short.
+  const USES = {
+    poll: 'team meetings, study groups and committee meetings',
+    dates: 'group trips, family visits and conferences',
+    rank: 'presentation times, shift preferences and lesson times',
+    signup: 'classes, workshops and volunteer shifts',
+    booking: 'interviews, consultations and parent evenings',
+    cascade: 'thesis presentations, panel interviews and auditions',
+  };
   let ranking = null, given = { answers: examples.rank[2], reasons: {} };
   function turn(k) {
     if (ranking) { given = ranking.read(); ranking = null; }
     tabs.forEach(t => t.setAttribute('aria-pressed', String(t.dataset.type === k)));
     const [, rest, answers] = examples[k], poll = { type: k, ...rest };
-    if (k === 'dates') return box.replaceChildren(h('div.palette', swatches), ...dateExample());
-    if (k === 'cascade') return box.replaceChildren(h('div.palette', swatches), cascadeExample());
+    const fill = (...parts) => box.replaceChildren(h('p.uses', h('b', 'Suitable for '), `${USES[k]}.`), ...parts.filter(Boolean));
+    if (k === 'dates') return fill(h('div.palette', swatches), ...dateExample());
+    if (k === 'cascade') return fill(h('div.palette', swatches), cascadeExample());
     if (k === 'rank') ranking = rankBoard(poll, given.answers, given.reasons, { tz, colours: swatches });
     // On the home page these are two remarks and not steps to follow.
     ranking?.el.querySelector('.how').replaceWith(h('div.how', LAYOUTS[rest.rankBy].how.map(t => h('p', t))));
-    box.replaceChildren(...[CHOOSE[k] && h('p.lead', `${CHOOSE[k]} ${SHARED[k]} ${FULL}`),
-      (ranking ?? board(poll, answers, { tz, left: left[k], wait: rest.waitlist ? wait : null, views: k === 'booking' ? 'calendar' : true, colours: k === 'poll' && swatches })).el].filter(Boolean));
+    fill(CHOOSE[k] && h('p.lead', `${CHOOSE[k]} ${SHARED[k]} ${FULL}`),
+      (ranking ?? board(poll, answers, { tz, left: left[k], wait: rest.waitlist ? wait : null, views: k === 'booking' ? 'calendar' : true, colours: k === 'poll' && swatches })).el);
   }
   turn('poll');
   show('', h('div.landing',
