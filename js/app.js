@@ -118,16 +118,16 @@ function landing() {
   // One example of each type of poll, to try out. Nothing is saved.
   const free = { Beginners: 5, Improvers: 0, 'Open practice': 2, 'Show evening': 11 };
   const examples = {
-    poll: ['Find a common time',
+    poll: ['State whether each proposed meeting time suits you.',
       { slots: [slot(0, 9, 10, 'a'), slot(0, 14, 16, 'b'), slot(1, 11, 12, 'c'), slot(3, 9, 10, 'd'), slot(3, 14, 16, 'e')] }, { a: 'y', b: 'm', d: 'n' }],
-    dates: ['Find suitable dates', {}, {}],
-    rank: ['Rank preferred times',
+    dates: ['Mark on a calendar the days on which you are available.', {}, {}],
+    rank: ['Rank the proposed times from most to least preferred.',
       { rankBy: 'sort', slots: [slot(0, 9, 10, 'a'), slot(0, 14, 16, 'b'), slot(1, 11, 12, 'c'), slot(3, 9, 10, 'd')] }, { b: 1, d: 2, a: 3, c: 'n' }],
-    signup: ['Register for sessions',
+    signup: ['Register your name for the sessions you wish to attend.',
       { waitlist: 'first', slots: [session(0, 18, 19, 'Beginners', 8), session(0, 19, 20, 'Improvers', 6), session(2, 18, 20, 'Open practice', 10), session(4, 19, 21, 'Show evening', 40)] }, { Beginners: 'y', 'Show evening': 'y' }],
-    booking: ['Book individual times',
+    booking: ['Reserve one free time for an individual appointment.',
       { waitlist: 'first', slots: [0, 1, 3].flatMap(n => [9, 9.5, 10, 10.5].map(t => ({ ...slot(n, t, t + .5, `${n}-${t}`), places: 1 }))) }, { '1-9.5': 'y' }],
-    cascade: ['Coordinate in stages', {}, {}],
+    cascade: ['Select times that also suit the people you depend on.', {}, {}],
   };
   const SHARED = { signup: 'Many people can join the same session.', booking: 'Each time is for one person only.' }, FULL = 'If it is full, you can join its waiting list.';
   // Two people already wait for every full time.

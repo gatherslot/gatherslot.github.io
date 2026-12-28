@@ -63,8 +63,8 @@ test('six cards of the same size, each with an example', async () => {
   await p.getByRole('button', { name: /^Date finder/ }).click(); await see(p, 'Press a date once if you are available'); await check(p, 'home-dates'); await p.setViewportSize({ width: 1200, height: 900 });
   await p.getByRole('button', { name: /^Cascading bookings/ }).click(); await see(p, 'what is left for the next person'); await check(p, 'home-cascade');
   await p.getByRole('button', { name: 'Judge, Tue 11:00: available', exact: true }).click(); assert.ok(await p.getByRole('button', { name: 'Presenter, Tue 11:00: not available', exact: true }).isDisabled()); await see(p, 'Suits everyone: Mon 09:00 and Thu 14:00.'); await p.getByRole('button', { name: 'Presenter, Mon 09:00: available', exact: true }).click(); await see(p, 'Suits everyone: Thu 14:00.');
-  // Each description takes one line, also on a small phone.
-  await p.setViewportSize({ width: 320, height: 700 }); assert.ok((await p.locator('.kind > span:last-child').evaluateAll(l => l.map(e => e.getClientRects().length && Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight))))).every(n => n === 1));
+  // The descriptions take the same number of lines on every card, whatever the screen.
+  for (const width of [1200, 1024, 800, 700, 600, 430, 412, 390, 375, 360, 320]) { await p.setViewportSize({ width, height: 800 }); const lines = await p.locator('.kind > span:last-child').evaluateAll(l => l.map(e => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)))); assert.equal(new Set(lines).size, 1, `${width}: ${lines}`); }
 });
 test('date finder: mark, see numbers only, edit, results and chosen dates', async () => {
   await start('Weekend away', /^Date finder/); assert.equal(await org.locator('[name=timezone]').isVisible(), false); await press(org, 'Save and get link'); await see(org, 'Fill in the first and last date.');
