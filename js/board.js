@@ -75,7 +75,7 @@ export function board(poll, answers, { tz, left = () => null, readonly = false, 
     if (choices) for (const [k, t] of Object.entries(ANSWERS)) picks.set(k, h('button.pick', { type: 'button', 'data-pick': k, onclick: () => press(s, k) }, icon(k), t));
     else picks.set('y', readonly ? h('div.pick.wide') : h('button.pick.wide', { type: 'button', onclick: () => press(s, 'y') }));
     const el = h('div.slot', { role: 'group', 'data-id': s.id, 'aria-label': `${fmtTime(s, tz)}${s.label ? `, ${s.label}` : ''}` },
-      (labelled || title) && h('span.label', { title: title || s.label || null }, [isNew(s) && !answers[s.id] ? 'New time' : '', title || s.label].filter(Boolean).join(': ')),
+      (labelled || title) && h('span.label', { title: title || s.label || null }, [choices && isNew(s) && !answers[s.id] ? 'New time' : '', title || s.label].filter(Boolean).join(': ')),
       h('span.time', s.allDay ? h('b', 'All day') : [h('b', fmtClock(s.start, tz)), ' ', h('small', `to ${fmtClock(s.end, tz)}`)]), wait && !readonly && h('div.pick.shut', 'Full'), [...picks.values()]);
     rows.set(s.id, { el, picks });
     refresh(s);
