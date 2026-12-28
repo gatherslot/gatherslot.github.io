@@ -24,7 +24,7 @@ const paint = async (p, col, from, to) => {
   await p.mouse.move(b.x + 20, b.y + from * 44 + 1); await p.mouse.down(); await p.mouse.move(b.x + 20, b.y + to * 44, { steps: 4 }); await p.mouse.up();
 };
 const mark = async (p, answer, ...rows) => { for (const i of rows) await p.locator('.slot').nth(i).getByRole('button', { name: answer, exact: true }).click(); };
-const send = async (p, name) => { await p.getByLabel('Your name').fill(name); await p.getByRole('button', { name: 'Check my answer' }).click(); await p.getByRole('button', { name: 'Yes, send my answer' }).click(); await p.getByText('has been saved').waitFor(); };
+const send = async (p, name) => { await p.getByLabel('Your name').fill(name); await p.getByRole('button', { name: 'Review response' }).click(); await p.getByRole('button', { name: 'Submit response' }).click(); await p.getByText('has been saved').waitFor(); };
 
 before(async () => {
   server = createServer((q, r) => { try { const f = '.' + (q.url.split('?')[0].replace(/\/$/, '/index.html')); const d = readFileSync(f); r.writeHead(200, { 'content-type': types[extname(f)] ?? 'text/plain' }); r.end(d); } catch { r.writeHead(404); r.end(); } });
@@ -78,9 +78,9 @@ test('respondents answer without signing in, in their own time zone, and answers
   await bo.getByRole('button', { name: /^Wed, .* 11:00 to 12:00: No$/ }).click(); await mark(bo, 'No', 0); assert.equal(await bo.locator('.ev[data-a=""]').count(), 1); assert.ok(await bo.locator('.lead-row .sets').isVisible()); await shot(bo, '3a-calendar-phone');
   await bo.getByRole('button', { name: 'List', exact: true }).click(); assert.equal(await bo.locator('.slot').nth(2).getAttribute('data-a'), '');
   // The final check counts what is missing, and both ways back keep everything that was filled in.
-  await bo.getByLabel('Your name').fill('Bo'); const check = () => bo.getByRole('button', { name: 'Check my answer' }).click();
+  await bo.getByLabel('Your name').fill('Bo'); const check = () => bo.getByRole('button', { name: 'Review response' }).click();
   await check(); await bo.getByText('1 time has no answer yet').waitFor(); await shot(bo, '3d-check-phone');
-  await bo.getByRole('button', { name: 'Go back and change' }).click(); await mark(bo, 'No', 2); await check(); await bo.getByRole('heading', { name: 'Is this right, Bo?' }).waitFor(); assert.equal(await bo.locator('.missed').count(), 0);
+  await bo.getByRole('button', { name: 'Edit response' }).click(); await mark(bo, 'No', 2); await check(); await bo.getByRole('heading', { name: 'Review your response' }).waitFor(); assert.equal(await bo.locator('.missed').count(), 0);
   await bo.goBack(); assert.equal(await bo.getByLabel('Your name').inputValue(), 'Bo'); assert.equal(await bo.locator('.slot[data-a=y]').count(), 1);
   await send(bo, 'Bo'); assert.equal(await bo.locator('.ev[data-a=y]').count(), 1); await shot(bo, '3b-thanks-phone');
   await bo.goto(base); await bo.goto(link); await bo.locator('.slot').first().waitFor();
@@ -159,8 +159,8 @@ test('booking page: two people cannot book the same time', async () => {
   await org.getByRole('link', { name: 'Duplicate' }).click(); await org.getByRole('heading', { name: 'Duplicate poll' }).waitFor(); await org.getByLabel(/Booking page/).check();
   await org.getByLabel('Title').fill('Office hours'); await org.getByRole('button', { name: 'Save and get link' }).click(); await org.getByRole('heading', { name: 'Office hours' }).waitFor();
   const url = await org.getByLabel('Link to share').inputValue(), [a, b] = [await page(), await page()];
-  for (const p of [a, b]) { await p.goto(url); await p.locator('.slot .pick').first().click(); await p.getByLabel('Your name').fill('X'); await p.getByRole('button', { name: 'Check my answer' }).click(); }
-  await Promise.all([a, b].map(p => p.getByRole('button', { name: 'Yes, send my answer' }).click()));
+  for (const p of [a, b]) { await p.goto(url); await p.locator('.slot .pick').first().click(); await p.getByLabel('Your name').fill('X'); await p.getByRole('button', { name: 'Review response' }).click(); }
+  await Promise.all([a, b].map(p => p.getByRole('button', { name: 'Submit response' }).click()));
   const won = await Promise.all([a, b].map(p => Promise.race([p.getByText('has been saved').waitFor().then(() => 1), p.getByText('Someone has just taken').waitFor().then(() => 0)])));
   assert.equal(won[0] + won[1], 1); errors = errors.filter(e => !/40[039]/.test(e)); // The refused write is expected.
   const loser = won[0] ? b : a; assert.match(await loser.locator('.slot').first().innerText(), /Full/); assert.equal(await loser.locator('.sets').count(), 0); await shot(loser, '6-booking'); await a.close(); await b.close();
@@ -223,7 +223,7 @@ test('email and Microsoft accounts work after the address is confirmed', async (
 });
 test('another organiser cannot open the results, and delete removes the poll', async () => {
   const eve = await page(); await eve.goto(`${base}?emulator=eve#/signin`); await eve.getByRole('button', { name: /Sign in with Google/ }).click(); await eve.getByText('Nothing here yet').waitFor();
-  await eve.goto(link.replace('emulator=ann', 'emulator=eve').replace('#/p/', '#/m/')); await eve.getByRole('heading', { name: /Nothing here|did not load/ }).waitFor(); await eve.close();
+  await eve.goto(link.replace('emulator=ann', 'emulator=eve').replace('#/p/', '#/m/')); await eve.getByRole('heading', { name: /Poll not found|could not be loaded/ }).waitFor(); await eve.close();
   errors = errors.filter(e => !/permission|403|400|evaluation error/i.test(e));
   await org.getByRole('link', { name: 'My polls' }).first().click(); await org.locator('tbody tr').nth(2).waitFor(); await org.waitForTimeout(500); await shot(org, '7-list');
   await org.getByRole('link', { name: 'Reading group', exact: true }).click(); await org.getByLabel('Link to share').waitFor(); await org.getByRole('button', { name: 'Delete Reading group', exact: true }).click(); await org.getByText('Deleted.').waitFor();

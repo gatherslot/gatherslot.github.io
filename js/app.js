@@ -16,6 +16,9 @@ const TYPES = {
   signup: ['Sign-up sheet', 'People put their name to one or more sessions. Places can be limited.'],
   booking: ['Booking page', 'Each time can be booked once. Works for one-to-one meetings.'],
 };
+const FIRST_STEP = { poll: 'Availability', rank: 'Preference ranking', signup: 'Session selection', booking: 'Time selection' };
+/** Shows a respondent both steps, with the current one marked. */
+const stages = (now, type) => h('ol.stages', { 'aria-label': 'Steps' }, [FIRST_STEP[type], 'Review and submission'].map((name, i) => h('li', i === now ? { 'aria-current': 'step' } : {}, h('small', `Step ${i + 1} of 2`), h('b', name))));
 const CHOOSE = { signup: 'Choose every session you want to join.', booking: 'Choose the time you want to book.' };
 const linkFor = (id, token) => `${location.origin}${location.pathname}${location.search}#/p/${id}${token ? `/${token}` : ''}`;
 const go = hash => { if (location.hash === hash) route(); else location.hash = hash; };
@@ -252,7 +255,7 @@ async function editor(mode, id) {
   }
 
   const emails = emailTable(settings.invitees.map(i => i.email), dirty);
-  const rankings = h('fieldset.rankings', { hidden: poll.type !== 'rank' }, h('legend', 'How people rank the times'),
+  const rankings = h('fieldset.rankings', { hidden: poll.type !== 'rank' }, h('legend', 'Ranking layout'),
     h('p.quiet', 'All five lead to the same kind of results. Press “Try it” for a demo with example times, where you can rank them yourself and see what you would get.',
       mode === 'edit' && ' You can still change this. Rankings that people already gave stay, but with “Top three” only the first three of each person count.'),
     Object.entries(LAYOUTS).map(([k, { name, what }]) => {
@@ -439,7 +442,7 @@ async function manage(id, seen = null) {
       h('button', { onclick: () => editPerson(null) }, 'Add a person'),
       h('button', { disabled: !responses.length, onclick: () => download(`${file}.csv`, S.toCsv(S.resultRows(poll, responses, tz)), 'text/csv;charset=utf-8') }, 'Download CSV'),
       h('button', { disabled: !responses.length, onclick: exportXlsx }, 'Download Excel'), h('button', { onclick: act(redo) }, 'Refresh'))),
-    isRank && responses.length > 0 && [rankResults(poll, responses, tz), h('h2', 'Everyone’s ranking')],
+    isRank && responses.length > 0 && [rankResults(poll, responses, tz), h('h2', 'Individual rankings')],
     (isPoll || isRank) && responses.length > 0 && h('div.palette', swatches),
     responses.length ? table : h('p', 'No responses yet. Share the link to start collecting them.'),
     (isPoll || isRank) && h('details.announce', { open: poll.finalIds.length > 0 }, h('summary', 'Announce a time (optional)'),
@@ -503,11 +506,11 @@ async function respond(id, token = '') {
     const missed = isRank ? b.missing() : poll.type === 'poll' && poll.slots.length > n ? `${poll.slots.length - n === 1 ? '1 time has' : `${poll.slots.length - n} times have`} no answer yet.` : '';
     history.pushState(null, ''); reviewing = true;
     addEventListener('popstate', form, { once: true });
-    show(poll.title, h('h1', `Is this right, ${name.value.trim()}?`), h('p.quiet', `${poll.title}. Times are in ${S.zoneName(tz, poll.slots)}.`),
-      missed && h('p.missed', `${missed} You can still send it as it is.`),
+    show(poll.title, h('h1', 'Review your response'), stages(1, poll.type), h('p.quiet', `${poll.title}. Times are in ${S.zoneName(tz, poll.slots)}.`),
+      missed && h('p.missed', `${missed} You can still submit the response as it is.`),
       overview(a),
       comment.value.trim() && h('p.desc', h('b', 'Comment: '), comment.value.trim()),
-      h('div.acts.confirm', h('button.primary.big', { type: 'button', onclick: act(() => submit(a)) }, 'Yes, send my answer'), h('button.big', { type: 'button', onclick: () => history.back() }, 'Go back and change')));
+      h('div.acts.confirm', h('button.primary.big', { type: 'button', onclick: act(() => submit(a)) }, 'Submit response'), h('button.big', { type: 'button', onclick: () => history.back() }, 'Edit response')));
     main.focus({ preventScroll: true }); scrollTo(0, 0);
   };
   const submit = async a => {
@@ -523,11 +526,11 @@ async function respond(id, token = '') {
     }
     stopLive(); removeEventListener('popstate', form);
     const booked = !booking ? [] : S.sortSlots(poll.slots.filter(s => a.answers[s.id]));
-    show(poll.title, h('h1', mine ? 'Your answer is updated' : `Thank you, ${name.value.trim()}`),
-      h('p.lead', `Your answer to “${poll.title}” has been saved.`),
+    show(poll.title, h('h1', mine ? 'Response updated' : 'Response submitted'),
+      h('p.lead', `Thank you, ${name.value.trim()}. Your response to “${poll.title}” has been saved.`),
       booked.length > 0 && h('p.acts', calendarButtons(booked)),
       overview(a),
-      h('p', 'To change it, open the same link again in this browser.'), h('button', { onclick: act(() => respond(id, token)) }, 'Change my answer'));
+      h('p', 'To change it, open the same link again in this browser.'), h('button', { onclick: act(() => respond(id, token)) }, 'Edit response'));
     main.focus({ preventScroll: true }); scrollTo(0, 0);
   };
 
@@ -538,11 +541,12 @@ async function respond(id, token = '') {
     poll.location && h('p', 'Place: ', /^https?:\/\/\S+$/.test(poll.location) ? h('a', { href: poll.location, target: '_blank', rel: 'noopener noreferrer' }, poll.location) : poll.location),
     finals, !open && h('p.note', 'This poll is closed and no longer takes answers.'),
     zone,
+    open && stages(0, poll.type),
     open && booking && h('p.lead', CHOOSE[poll.type]),
     open && booking && mine && h('p.note', `This browser already answered as ${mine.name}. Sending again changes that answer. Someone else needs their own browser or device.`),
     b.el,
     open && h('form.answer', { onsubmit: e => { e.preventDefault(); } }, field('Your name', name), poll.comments && field('Comment (optional)', comment),
-      h('button.primary.big', { type: 'button', onclick: review }, 'Check my answer'),
+      h('button.primary.big', { type: 'button', onclick: review }, 'Review response'),
       h('p.quiet', `${poll.showResponses ? 'Everyone with this link' : 'Only the organiser'} can see your name, ${isRank ? 'ranking, reasons' : 'answers'} and comment.`)),
     seen];
   function form() { reviewing = false; show(poll.title, ...nodes); scrollTo(0, 0); }
@@ -562,7 +566,7 @@ async function respond(id, token = '') {
 
 // ---------------------------------------------------------------- Other pages and routing
 
-const missing = (text = 'This poll was not found, or it belongs to a different account.') => show('Not found', h('h1', 'Nothing here'), h('p', text));
+const missing = (text = 'This poll was not found, or it belongs to a different account.') => show('Not found', h('h1', 'Poll not found'), h('p', text));
 const needSignIn = () => show('Sign in', h('div.sign-in-page', h('h1', 'Sign in to manage polls'), h('p', 'Answering a poll never needs an account.'), signInBox()));
 const signInPage = () => (db.user() ? go('#/') : needSignIn());
 function confirmPage() {
@@ -626,7 +630,7 @@ async function route() {
     if (action) await actionPage();
     else if (page !== 'p' && page !== 'privacy' && db.user() && !db.confirmed() && !await db.checkConfirmed()) confirmPage();
     else await ({ '': home, signin: signInPage, new: () => editor('new'), edit: () => editor('edit', id), copy: () => editor('copy', id), m: () => manage(id), p: () => respond(id, token), privacy }[page] ?? missing)();
-  } catch (e) { console.error(e); show('Problem', h('h1', 'That did not load'), h('p', explain(e)), h('button', { onclick: route }, 'Try again')); }
+  } catch (e) { console.error(e); show('Problem', h('h1', 'Page could not be loaded'), h('p', explain(e)), h('button', { onclick: route }, 'Try again')); }
   scrollTo(0, 0);
 }
 addEventListener('hashchange', route);
