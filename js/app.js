@@ -725,6 +725,7 @@ const items = (...list) => h('ul', list.map(t => h('li', t)));
 const privacy = () => show('Privacy and use', h('div.prose', h('h1', 'Privacy and use'),
   h('p.quiet', 'Last updated on 28 December 2026'),
   h('p', 'GatherSlot is a personal scheduling tool that is available to the public free of charge. One person runs it in their own time. It is not a company, an organisation or a commercial service, and it has no adverts, paid plans or tracking. The site was made with artificial intelligence (AI), as described below.'),
+  h('p', 'It is a small project that runs within the free limits of the services it uses. If demand grows, it could be expanded to accommodate more users.'),
   h('p', 'This page explains in plain language how the site handles information and how it is meant to be used. It is a statement of intent, not a contract or legal advice.'),
   h('h2', 'Use of AI'),
   h('p', 'The code, design and text of GatherSlot, including this page, were generated with Claude, an AI assistant made by Anthropic. The site owner decided what the site should do, gave the instructions and chose between the designs. The site is tested automatically, but it has not had an independent professional or security review, and AI can make mistakes.'),
