@@ -46,7 +46,7 @@ test('ranking and totals', () => {
   const sl = [slot('a', '2027-01-04T09:00', '2027-01-04T10:00'), slot('b', '2027-01-05T09:00', '2027-01-05T10:00')];
   const r = [{ answers: { a: 'm', b: 'y' } }, { answers: { a: 'y', b: 'y' } }, { answers: { a: 'n' } }];
   assert.equal(S.ranked(sl, r)[0].slot.id, 'b');
-  assert.deepEqual(S.tally(sl, r).get('a'), { y: 1, m: 1, n: 1, none: 0 });
+  assert.deepEqual(S.tally(sl, r).get('a'), { y: 1, m: 1, n: 1, w: 0, none: 0 });
 });
 test('CSV quotes, line breaks and formula injection', () => {
   const csv = S.toCsv([['=HYPERLINK("x")', 'a,b', 'c\nd', 3]]);
@@ -129,4 +129,19 @@ test('dates in a row become one period, and calendar links carry the right times
 });
 test('spreadsheets are read with commas, semicolons or tabs, and quotation marks', async () => {
   const { parse } = await import('../js/spreadsheet.js'); assert.deepEqual(parse('\ufeffName;ID\r\n"Lee; Jo";7\r\n;\r\n'), [['Name', 'ID'], ['Lee; Jo', '7']]); assert.deepEqual(parse('a\t"b ""c"""\n', '\t'), [['a', 'b "c"']]);
+});
+test('waiting list: free spaces go to those who wait, in order', () => {
+  const s = { ...slot('a', '2027-01-04T09:00', '2027-01-04T10:00'), places: 2 }, poll = { waitlist: 'first', slots: [s] }, c = (n, rid) => ({ slot: 'a', n, rid }), w = (rid, at) => ({ slot: 'a', rid, at }), wait = [w('z', 2), w('y', 1)];
+  assert.deepEqual(S.queueOf('a', [], wait).map(x => x.rid), ['y', 'z']);
+  assert.equal(S.spacesLeft(poll, s, [c(0, 'a')], wait, 'new'), 0); assert.equal(S.spacesLeft(poll, s, [c(0, 'a')], wait, 'y'), 1); assert.equal(S.spacesLeft(poll, s, [c(0, 'a')], wait, 'z'), 0);
+  assert.equal(S.spacesLeft({ ...poll, waitlist: 'choose' }, s, [], wait, 'new'), 0); assert.equal(S.spacesLeft({ ...poll, waitlist: '' }, s, [c(0, 'a')], wait, 'new'), 1); assert.equal(S.spacesLeft(poll, { ...s, places: null }, [], wait), null);
+  assert.deepEqual(S.dueSpaces(poll, [c(0, 'a')], wait).map(x => x.rid), ['y']);
+  assert.equal(S.settled(poll, { id: 'y', answers: { a: 'w' } }, [c(1, 'y')]).answers.a, 'y'); assert.equal(S.settled(poll, { id: 'z', answers: { a: 'w' } }, [c(1, 'y')]).answers.a, 'w');
+});
+test('proposals read well and weekly ones repeat in calendars', () => {
+  const days = { id: 'd', allDay: true, start: Date.UTC(2027, 6, 9), end: Date.UTC(2027, 6, 12) }, week = { ...slot('w', '2027-07-06T18:00', '2027-07-06T19:00'), weekly: true }, poll = { id: 'p', title: 'T', timezone: 'Europe/London', slots: [] };
+  assert.match(S.fmtSlot(days, 'UTC'), /9 Jul 2027 to .*11 Jul 2027/); assert.match(S.fmtSlot(week, 'UTC'), /^Every Tuesday, 16:00 to 17:00, from/); assert.equal(S.labelOf(days, 'UTC'), 'Fri 9 Jul to Sun 11 Jul');
+  const ics = S.toIcs(poll, [week], 'https://x/'); assert.match(ics, /RRULE:FREQ=WEEKLY/); assert.match(ics, /DTSTART;TZID=Europe\/London:20270706T/);
+  assert.match(S.calendarLinks(poll, week, 'https://x/')[0][1], /recur=RRULE/);
+  assert.deepEqual(S.withProposals({ ...poll, slots: [week] }, [week, days]).slots.map(s => s.id), ['w', 'd']);
 });

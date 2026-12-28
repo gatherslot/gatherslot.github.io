@@ -153,3 +153,24 @@ test('a limit on bookings at the same time holds, and people can choose who must
   await no(send(g1, 'g1', 's3', 1)); await yes(send(g1, 'g1', 's3', 0)); await no(send(g2, 'g2', 's3', 0, ['j2'])); await no(put(g2, [[`${C}/responses/g1_b`, answer('g2', { answers: {}, stage: 'b', team: [] })]]));
   await yes(getDoc(doc(g1, 'polls', C, 'responses', 'g1_b'))); await no(getDoc(doc(g2, 'polls', C, 'responses', 'g1_b')));
 });
+test('waiting lists: own entry only, no names, and a space passes on only to someone waiting', async () => {
+  const id = 'wait'.padEnd(22, '0'), at = (db, ...x) => doc(db, 'polls', id, ...x), g3 = env.authenticatedContext('g3', { firebase: { sign_in_provider: 'anonymous' } }).firestore();
+  await no(setDoc(doc(ann, 'polls', id), poll({ type: 'signup', waitlist: 'other' }))); await yes(setDoc(doc(ann, 'polls', id), poll({ type: 'signup', waitlist: 'first', caps: { s1: 1 } })));
+  const join = (db, uid, x = {}, rid = uid) => { const b = writeBatch(db); b.set(at(db, 'responses', rid), answer(uid, { answers: { s1: 'w' } })); b.set(at(db, 'waiting', `s1__${rid}`), { uid, rid, at: serverTimestamp(), ...x }); return b.commit(); };
+  { const b = writeBatch(g1); b.set(at(g1, 'responses', 'g1'), answer('g1')); b.set(at(g1, 'claims', 's1__0'), { uid: 'g1', rid: 'g1' }); await yes(b.commit()); }
+  await no(join(g2, 'g2', { name: 'N' })); await no(join(g2, 'g2', { at: new Date(now - 1e6) })); await no(join(g2, 'g3')); await no(setDoc(at(g3, 'waiting', 's1__g3'), { uid: 'g3', rid: 'g3', at: serverTimestamp() }));
+  await yes(join(g2, 'g2')); await yes(getDocs(collection(anyone, 'polls', id, 'waiting'))); await no(deleteDoc(at(g3, 'waiting', 's1__g2'))); await no(updateDoc(at(g2, 'waiting', 's1__g2'), { at: serverTimestamp() }));
+  const pass = (db, to, mark = true) => { const b = writeBatch(db); b.update(at(db, 'claims', 's1__0'), { uid: to, rid: to }); if (mark) b.update(at(db, 'waiting', `s1__${to}`), { given: 's1__0' }); return b.commit(); };
+  await no(pass(g2, 'g2')); await no(pass(g3, 'g2')); await no(pass(g1, 'g2', false)); await no(pass(g1, 'g3', false)); await no(updateDoc(at(g1, 'waiting', 's1__g2'), { given: 's1__0' }));
+  await yes(pass(g1, 'g2')); await no(pass(g1, 'g2'));
+  await yes(updateDoc(doc(ann, 'polls', id), { waitlist: '' })); await no(join(g3, 'g3'));
+});
+test('proposals: only where allowed, only under one’s own name, and removable by their author and the organiser', async () => {
+  const id = 'prop'.padEnd(22, '0'), at = (db, ...x) => doc(db, 'polls', id, ...x), put = (db, name, x = {}) => setDoc(at(db, 'proposals', name), { uid: 'g1', name: 'N', slot: 'abcdefgh', start: now + 1e8, end: now + 2e8, allDay: false, weekly: false, note: '', at: serverTimestamp(), ...x });
+  await yes(setDoc(doc(ann, 'polls', id), poll({ proposals: false }))); await yes(setDoc(at(g1, 'responses', 'g1'), answer('g1'))); await no(put(g1, 'g1_0'));
+  await yes(updateDoc(doc(ann, 'polls', id), { proposals: true }));
+  for (const x of [{ name: 'Someone else' }, { uid: 'g2' }, { slot: 's1' }, { end: now }, { note: 'x'.repeat(301) }, { extra: 1 }, { start: 5, end: 9 }]) await no(put(g1, 'g1_0', x));
+  await no(put(g1, 'g2_0')); await no(put(g1, 'g1_20')); await no(put(g2, 'g2_0', { uid: 'g2' })); await yes(put(g1, 'g1_0')); await yes(put(g1, 'g1_19')); await no(put(g1, 'g1_0', { note: 'changed' }));
+  await yes(getDocs(collection(anyone, 'polls', id, 'proposals'))); await no(deleteDoc(at(g2, 'proposals', 'g1_0'))); await yes(deleteDoc(at(g1, 'proposals', 'g1_0'))); await yes(deleteDoc(at(ann, 'proposals', 'g1_19')));
+  await yes(updateDoc(doc(ann, 'polls', id), { closed: true })); await no(put(g1, 'g1_1'));
+});

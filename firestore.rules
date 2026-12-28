@@ -26,6 +26,7 @@ service cloud.firestore {
           && (d.type != 'dates' || (d.others in ['none', 'count', 'names'] && d.showResponses == (d.others == 'names')))
           && (d.type != 'cascade' || validCascade(d))
           && (d.type != 'rank' || d.rankBy in ['list', 'sort', 'board', 'calendar', 'podium'])
+          && (!('waitlist' in d) || d.waitlist in ['', 'first', 'choose']) && (!('proposals' in d) || d.proposals is bool)
           && d.title is string && d.title.size() > 0 && d.title.size() <= 150
           && d.description is string && d.description.size() <= 3000
           && d.location is string && d.location.size() <= 500
@@ -77,6 +78,37 @@ service cloud.firestore {
       match /allocated/{rid} {
         allow get: if (signedIn() && rid == request.auth.uid) || owns(id);
         allow list, write: if owns(id);
+      }
+      // Who waits for a full time, first come first, named slotId__responseId. It holds no names.
+      match /waiting/{entry} {
+        allow read: if true;
+        allow create: if signedIn() && request.resource.data.keys().hasOnly(['uid', 'rid', 'at'])
+          && request.resource.data.uid == request.auth.uid && request.resource.data.at == request.time
+          && entry == entry.split('__')[0] + '__' + request.resource.data.rid
+          && poll(id).get('waitlist', '') in ['first', 'choose'] && entry.split('__')[0] in poll(id).caps
+          && getAfter(/databases/$(database)/documents/polls/$(id)/responses/$(request.resource.data.rid)).data.answers[entry.split('__')[0]] == 'w'
+          && ((request.resource.data.rid == request.auth.uid && isOpen(poll(id))) || owns(id));
+        // Marked once by the person who passes a place on, together with that place, so that nobody gets two.
+        allow update: if signedIn() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['given']) && !('given' in resource.data)
+          && request.resource.data.given is string && request.resource.data.given.split('__')[0] == entry.split('__')[0]
+          && getAfter(/databases/$(database)/documents/polls/$(id)/claims/$(request.resource.data.given)).data.rid == resource.data.rid
+          && get(/databases/$(database)/documents/polls/$(id)/claims/$(request.resource.data.given)).data.rid != resource.data.rid;
+        allow delete: if signedIn() && ((resource.data.rid == request.auth.uid && isOpen(poll(id))) || owns(id));
+      }
+      // Other times that respondents propose in a group poll, at most 20 from one browser. Everyone with the link can see them.
+      match /proposals/{name} {
+        allow read: if true;
+        allow create: if signedIn() && poll(id).type == 'poll' && poll(id).get('proposals', false) == true && isOpen(poll(id))
+          && name.matches('^[A-Za-z0-9]+_1?[0-9]$') && name.split('_')[0] == request.auth.uid && validProposal(request.resource.data);
+        allow delete: if signedIn() && ((resource.data.uid == request.auth.uid && isOpen(poll(id))) || owns(id));
+        function validProposal(d) {
+          return d.keys().hasOnly(['uid', 'name', 'slot', 'start', 'end', 'allDay', 'weekly', 'note', 'at'])
+            && d.uid == request.auth.uid && d.at == request.time
+            && d.name == getAfter(/databases/$(database)/documents/polls/$(id)/responses/$(request.auth.uid)).data.name
+            && d.slot is string && d.slot.matches('^[A-Za-z0-9]{8}$') && d.start is int && d.end is int && d.end > d.start && d.end - d.start <= 5270400000
+            && d.start > request.time.toMillis() - 172800000 && d.start < request.time.toMillis() + 157680000000
+            && d.allDay is bool && d.weekly is bool && d.note is string && d.note.size() <= 300;
+        }
       }
       // The marked dates of a date finder without a name or comment, for polls that show numbers only.
       match /tally/{rid} {
@@ -142,6 +174,11 @@ service cloud.firestore {
           && claim.split('__')[0] in poll(id).caps
           && int(claim.split('__')[1]) < poll(id).caps[claim.split('__')[0]]
           && ((request.resource.data.rid == request.auth.uid && isOpen(poll(id))) || owns(id));
+        // Someone who gives up a place passes it on to a person who waits for the same time.
+        allow update: if signedIn() && poll(id).get('waitlist', '') == 'first' && request.resource.data.keys().hasOnly(['uid', 'rid'])
+          && ((resource.data.rid == request.auth.uid && isOpen(poll(id))) || owns(id)) && passes(request.resource.data);
+        function waits(rid) { return /databases/$(database)/documents/polls/$(id)/waiting/$(claim.split('__')[0] + '__' + rid); }
+        function passes(d) { return get(waits(d.rid)).data.uid == d.uid && !('given' in get(waits(d.rid)).data) && getAfter(waits(d.rid)).data.given == claim; }
         allow delete: if signedIn() && ((resource.data.uid == request.auth.uid && isOpen(poll(id))) || (resource.data.rid == request.auth.uid && isOpen(poll(id))) || owns(id));
       }
     }

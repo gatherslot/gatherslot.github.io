@@ -218,7 +218,7 @@ export function cascadeManager({ poll, responses, priv, docs, claims, tz, redo, 
 export async function cascadePage({ poll, sid, code, intro, show, follow, linkFor }) {
   sid ||= poll.stage || poll.stages[0].id; const st = poll.stages.find(x => x.id === sid), first = st === poll.stages[0], open = S.isOpen(poll) && poll.stage === sid, last = open && poll.books;
   const slots = S.sortSlots(poll.slots), byId = new Map(slots.map(x => [x.id, x])), own = S.localZone(); let tz = poll.timezone;
-  const m = { step: 1, code: code ? decodeURIComponent(code) : '', name: '', cat: st.cats[0].id, team: [], a: {}, at: null, rid: '', needs: [], ticket: null, mine: null, sent: false }; let claims = [], people = [];
+  const m = { step: 1, wrong: '', code: code ? decodeURIComponent(code) : '', name: '', cat: st.cats[0].id, team: [], a: {}, at: null, rid: '', needs: [], ticket: null, mine: null, sent: false }; let claims = [], people = [];
   const uid = await db.guestKnown(), long = j => S.fmtSlot(byId.get(j), tz), draw = (...x) => show(...intro, ...x);
   const step = fn => () => { fn(); page(); scrollTo(0, 0); }, STEPS = [open && poll.byId ? 'Identification' : 'Your details', last ? 'Time selection' : 'Availability'];
   const steps = k => h('ol.stages', { 'aria-label': 'Steps' }, STEPS.map((t, i) => h('li', i === k ? { 'aria-current': 'step' } : {}, h('small', `Step ${i + 1} of 2`), h('b', t))));
@@ -226,8 +226,10 @@ export async function cascadePage({ poll, sid, code, intro, show, follow, linkFo
   const take = r => { m.mine = r?.other ? null : r; if (!m.mine) return; m.name = r.name; m.cat = r.cat || m.cat; m.team = [...(r.team ?? [])]; if (last || Object.keys(r.answers).length === 1 && !open) m.at = Object.keys(r.answers).find(j => byId.has(j)) ?? null; m.a = { ...r.answers }; };
   /** Opens what belongs to an ID. */
   async function enter() {
-    if (!db.plainCode(m.code)) return toast('Enter your ID.');
-    const t = await db.getTicket(poll.id, m.code); if (!t || t.stage !== sid) return toast('This ID was not found. Check it and try again.');
+    m.wrong = ''; if (!db.plainCode(m.code)) { m.wrong = 'Enter your ID first.'; return page(); }
+    const t = await db.getTicket(poll.id, m.code); 
+    // Says what is wrong beside the field, and leaves it there while the ID is corrected.
+    if (!t || t.stage !== sid) { m.wrong = t ? `The ID “${m.code.trim()}” is correct, but the form for it is not open. Open the most recent link from the organiser, or contact them.` : `No one in this poll has the ID “${m.code.trim()}”. Compare each character with the ID that you received, and check that it belongs to this poll. Spaces, hyphens and capital or small letters make no difference.`; page(); return document.querySelector('.idbox')?.focus(); }
     const r = await db.getCascadeResponse(poll.id, t.pid); Object.assign(m, { ticket: t, rid: t.pid, needs: t.needs, other: !!r?.other, a: {}, at: null, step: 2, sent: false }); take(r); if (m.mine) m.sent = true; if (last) claims = await db.getClaims(poll.id);
     page(); scrollTo(0, 0);
   }
@@ -261,7 +263,7 @@ export async function cascadePage({ poll, sid, code, intro, show, follow, linkFo
     if (m.other) return draw(h('div.al-issue.info', h('b', 'This ID has already been used'), h('p', 'For privacy, a response can only be opened in the browser that sent it. Contact the organiser if it was not you, or if you need to respond again from here.')), h('div.acts', h('button', { type: 'button', onclick: step(() => { Object.assign(m, { other: false, ticket: null, code: '', rid: '', step: 1 }); }) }, 'Use another ID')));
     if (first) return draw(zone(), h('p', 'Fill in your details and mark when you are available.'), nameBox(), catBox(), marks(slots.map(x => x.id)), privacy(), h('div.acts', guard(() => named() || left(slots.map(x => x.id)), () => ({ answers: m.a }))));
     if (m.step === 1 && poll.byId) {
-      const go = act(enter); return draw(steps(0), h('p', 'Enter the ID that you received from the organiser. The next step shows only the times that are available to you.'), h('label.field', h('span', 'ID'), h('input.idbox', { type: 'text', value: m.code, maxlength: 40, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', oninput: e => { m.code = e.target.value; }, onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); go(); } } })), privacy(), h('div.acts', h('button.primary.big', { type: 'button', onclick: go }, 'Continue')));
+      const go = act(enter); return draw(steps(0), h('p', 'Enter the ID that you received from the organiser. The next step shows only the times that are available to you.'), h('label.field', h('span', 'ID'), h('input.idbox', { type: 'text', value: m.code, maxlength: 40, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', 'aria-invalid': m.wrong ? 'true' : null, 'aria-describedby': m.wrong ? 'id-wrong' : null, oninput: e => { m.code = e.target.value; }, onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); go(); } } })), m.wrong && h('div.al-issue', { id: 'id-wrong', role: 'alert' }, h('b', 'ID not accepted'), h('p', m.wrong)), privacy(), h('div.acts', h('button.primary.big', { type: 'button', onclick: go }, 'Continue')));
     }
     if (m.step === 1) {
       const groups = [...new Set(people.map(p => p.cat))];

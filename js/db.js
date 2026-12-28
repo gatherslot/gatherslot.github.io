@@ -1,6 +1,6 @@
 import * as fb from '../vendor/firebase.js';
 import { firebaseConfig, RETENTION_DAYS } from './config.js';
-import { DAY, newId, reminderTime } from './slots.js';
+import { DAY, dueSpaces, newId, queueOf, reminderTime, spacesLeft } from './slots.js';
 
 // Two separate sign-ins: organisers use Google, and respondents get an anonymous id that
 // only lets their own browser change their own answer. Neither replaces the other.
@@ -78,7 +78,7 @@ const settingsRef = id => fb.doc(db, 'polls', id, 'private', 'settings');
 const readPoll = s => (s.exists() ? { ...s.data(), id: s.id } : null);
 const readResponse = s => ({ ...s.data(), id: s.id, updatedAt: s.data().updatedAt?.toMillis() });
 const byTime = (a, b) => a.updatedAt - b.updatedAt;
-const LISTS = ['responses', 'claims', 'private', 'tickets', 'people', 'tally', 'allocated']; // The mail script has the same list for polls that expire.
+const LISTS = ['responses', 'claims', 'private', 'tickets', 'people', 'tally', 'allocated', 'waiting', 'proposals']; // The mail script has the same list for polls that expire.
 
 // ---- Organiser
 
@@ -119,6 +119,12 @@ async function matchClaims(id, caps) {
   for (let attempt = 0; ; attempt++) {
     const claims = await getClaims(id, db), drop = claims.filter(c => !(c.slot in caps) || c.n >= caps[c.slot]), add = [];
     const responses = Object.keys(caps).length ? await getResponses(id) : [];
+    // Someone who moved up from the waiting list counts as signed up from here on, also if the limit goes down.
+    for (const r of responses) {
+      const got = claims.filter(c => c.rid === r.id && r.answers[c.slot] === 'w').map(c => c.slot); if (!got.length) continue;
+      got.forEach(s => { r.answers[s] = 'y'; }); const batch = fb.writeBatch(db); batch.update(fb.doc(db, 'polls', id, 'responses', r.id), { answers: r.answers, updatedAt: fb.serverTimestamp() });
+      got.forEach(s => batch.delete(fb.doc(db, 'polls', id, 'waiting', `${s}__${r.id}`))); await batch.commit();
+    }
     for (const [slot, cap] of Object.entries(caps)) {
       const held = claims.filter(c => c.slot === slot), taken = new Set(held.map(c => c.n));
       const waiting = [...held.filter(c => c.n >= cap).map(c => c.rid), ...responses.filter(r => r.answers[slot] === 'y' && !held.some(c => c.rid === r.id)).map(r => r.id)];
@@ -156,8 +162,9 @@ export async function deletePoll(id) {
   await deleteAll([...lists.flatMap(l => l.docs.map(d => d.ref)), pollRef(db, id)]);
 }
 export async function deleteResponse(id, rid) {
-  const claims = await fb.getDocs(fb.query(sub(db, id, 'claims'), fb.where('rid', '==', rid)));
-  await deleteAll([...claims.docs.map(c => c.ref), fb.doc(db, 'polls', id, 'tally', rid), fb.doc(db, 'polls', id, 'allocated', rid), fb.doc(db, 'polls', id, 'responses', rid)]);
+  // Places, waiting lists and proposals go with the response, because they hold its id or name.
+  const own = await Promise.all([['claims', 'rid'], ['waiting', 'rid'], ['proposals', 'uid']].map(([list, key]) => fb.getDocs(fb.query(sub(db, id, list), fb.where(key, '==', rid)))));
+  await deleteAll([...own.flatMap(l => l.docs.map(c => c.ref)), fb.doc(db, 'polls', id, 'tally', rid), fb.doc(db, 'polls', id, 'allocated', rid), fb.doc(db, 'polls', id, 'responses', rid)]);
 }
 export const saveAsOrganiser = (poll, rid, response) => writeResponse(db, poll, rid ?? `manual-${newId(12)}`, auth.currentUser.uid, response, false);
 
@@ -183,13 +190,52 @@ export const getVisibleResponses = async id => (await fb.getDocs(sub(guestDb, id
 export async function getClaims(id, d = guestDb) {
   return (await fb.getDocs(sub(d, id, 'claims'))).docs.map(c => ({ slot: c.id.split('__')[0], n: +c.id.split('__')[1], who: c.id.split('__')[1], rid: c.data().rid, ref: c.ref }));
 }
-export async function submitResponse(poll, response) {
+
+// ---- Waiting lists
+
+export async function getWaiting(id, d = guestDb) {
+  return (await fb.getDocs(sub(d, id, 'waiting'))).docs.map(w => ({ slot: w.id.split('__')[0], rid: w.data().rid, uid: w.data().uid, at: w.data().at.toMillis(), given: w.data().given ?? null, ref: w.ref }));
+}
+/** Gives one free place to someone who waits. Without a free place, nothing happens. */
+async function giveSpace(d, poll, w, claims, uid) {
+  const taken = new Set(claims.filter(c => c.slot === w.slot).map(c => c.n)), n = Array.from({ length: poll.caps[w.slot] ?? 0 }, (_, i) => i).find(i => !taken.has(i));
+  if (n === undefined) return false;
+  const batch = fb.writeBatch(d); batch.set(fb.doc(d, 'polls', poll.id, 'claims', `${w.slot}__${n}`), { uid, rid: w.rid }); batch.delete(w.ref);
+  try { await batch.commit(); return true; } catch (e) { if (e.code !== 'permission-denied') throw e; return false; } // Someone else gave it meanwhile.
+}
+/** Free places go to the first people waiting. The organiser's page does this for everyone, and a respondent's page only for that respondent. */
+export async function settleWaiting(poll, asOrganiser) {
+  const d = asOrganiser ? db : guestDb, uid = asOrganiser ? auth.currentUser.uid : guestId(), load = () => Promise.all([getClaims(poll.id, d), getWaiting(poll.id, d)]);
+  let [claims, waiting] = await load(), due = poll.waitlist === 'first' ? dueSpaces(poll, claims, waiting).filter(w => asOrganiser || w.rid === uid) : [], n = 0;
+  while (due.length && n++ < 200) { await giveSpace(d, poll, due[0], claims, uid); const tried = due[0]; [claims, waiting] = await load(); due = dueSpaces(poll, claims, waiting).filter(w => (asOrganiser || w.rid === uid) && !(w.slot === tried.slot && w.rid === tried.rid)); }
+  return { claims, waiting };
+}
+/** The organiser chooses who gets a free place. */
+export async function chooseWaiting(poll, slot, rid) {
+  const [claims, waiting] = await Promise.all([getClaims(poll.id, db), getWaiting(poll.id, db)]), w = waiting.find(w => w.slot === slot && w.rid === rid);
+  return !!w && giveSpace(db, poll, w, claims, auth.currentUser.uid);
+}
+
+// ---- Proposed alternatives in a group poll
+
+export const getProposals = async (id, asOrganiser = false) => (await fb.getDocs(sub(asOrganiser ? db : guestDb, id, 'proposals'))).docs.map(d => { const p = d.data(); return { id: p.slot, start: p.start, end: p.end, allDay: p.allDay, weekly: p.weekly, by: p.name, note: p.note, uid: p.uid, doc: d.id, at: p.at?.toMillis() ?? 0 }; }).sort((a, b) => a.at - b.at);
+export const removeProposal = (id, name) => deleteAll([fb.doc(db, 'polls', id, 'proposals', name)]);
+/** Makes proposals normal times of the poll, with the answers that they already have. */
+export async function acceptProposals(poll, proposals, changes = {}) {
+  const batch = fb.writeBatch(db), slots = [...poll.slots, ...proposals.map(p => ({ id: p.id, start: p.start, end: p.end, allDay: p.allDay, label: p.label ?? '', places: null, ...(p.weekly ? { weekly: true } : {}) }))];
+  batch.update(pollRef(db, poll.id), { ...changes, slots, expireAt: expiry({ ...poll, slots }, Date.now()), updatedAt: Date.now() });
+  for (const p of proposals) batch.delete(fb.doc(db, 'polls', poll.id, 'proposals', p.doc));
+  await batch.commit();
+}
+export const MAX_PROPOSALS = 20;
+/** `proposals`: { add, remove } with new times to propose and the names of own proposals to take back. Gives the answers as they were saved. */
+export async function submitResponse(poll, response, proposals = null) {
   await guestAuth.authStateReady();
   // The guest id is only made on submitting, so simply opening a link leaves no trace.
   const u = guestAuth.currentUser ?? (await fb.signInAnonymously(guestAuth)).user;
   // The limits may have changed since the page was opened.
   poll = await getPoll(poll.id) ?? poll;
-  return writeResponse(guestDb, poll, u.uid, u.uid, response, true);
+  return writeResponse(guestDb, poll, u.uid, u.uid, response, true, proposals);
 }
 
 /** The dates that others marked, without names. The id of each is only used to leave out one's own. */
@@ -197,26 +243,40 @@ export const getTally = async id => (await fb.getDocs(sub(guestDb, id, 'tally'))
 
 export class SlotFull extends Error {}
 
-async function writeResponse(d, poll, rid, uid, response, notify) {
+async function writeResponse(d, poll, rid, uid, response, notify, proposals = null) {
   for (let attempt = 0; ; attempt++) {
-    const batch = fb.writeBatch(d);
-    batch.set(fb.doc(d, 'polls', poll.id, 'responses', rid), { ...response, uid, updatedAt: fb.serverTimestamp() });
+    const batch = fb.writeBatch(d), answers = { ...response.answers };
     if (poll.type === 'dates') batch.set(fb.doc(d, 'polls', poll.id, 'tally', rid), { answers: response.answers });
     let claiming = false;
     if (Object.keys(poll.caps ?? {}).length) {
-      const claims = await getClaims(poll.id, d);
-      for (const c of claims) if (c.rid === rid && response.answers[c.slot] !== 'y') batch.delete(c.ref);
+      const [claims, waiting] = await Promise.all([getClaims(poll.id, d), poll.waitlist ? getWaiting(poll.id, d) : []]); let passed = 0;
+      const wanted = slot => ['y', 'w'].includes(answers[slot]), ref = slot => fb.doc(d, 'polls', poll.id, 'waiting', `${slot}__${rid}`);
+      for (const c of claims) if (c.rid === rid && !wanted(c.slot)) {
+        // The place goes straight to the first person waiting. The database allows a few of these at a time, and later ones follow when someone opens the poll.
+        const next = poll.waitlist === 'first' && passed < 4 && queueOf(c.slot, claims, waiting).find(w => !w.given && w.rid !== rid);
+        if (next) { batch.update(c.ref, { uid: next.uid, rid: next.rid }); batch.update(next.ref, { given: c.ref.id }); passed++; claiming = true; } else batch.delete(c.ref);
+      }
       for (const [slot, cap] of Object.entries(poll.caps)) {
-        if (response.answers[slot] !== 'y' || claims.some(c => c.slot === slot && c.rid === rid)) continue;
+        const waits = waiting.some(w => w.slot === slot && w.rid === rid), held = claims.some(c => c.slot === slot && c.rid === rid), left = spacesLeft(poll, { id: slot, places: cap }, claims, waiting, rid);
+        if (answers[slot] === 'w' && (held || left > 0)) answers[slot] = 'y'; // A place came free in the meantime.
+        if (answers[slot] === 'w') { if (!poll.waitlist) throw new SlotFull(slot); if (!waits) batch.set(ref(slot), { uid, rid, at: fb.serverTimestamp() }); continue; }
+        if (waits) batch.delete(ref(slot));
+        if (answers[slot] !== 'y' || held) continue;
         const taken = new Set(claims.filter(c => c.slot === slot).map(c => c.n));
         const n = Array.from({ length: cap }, (_, i) => i).find(i => !taken.has(i));
-        if (n === undefined || taken.size >= cap) throw new SlotFull(slot);
+        if (n === undefined || left < 1) throw new SlotFull(slot);
         batch.set(fb.doc(d, 'polls', poll.id, 'claims', `${slot}__${n}`), { uid, rid });
         claiming = true;
       }
     }
+    batch.set(fb.doc(d, 'polls', poll.id, 'responses', rid), { ...response, answers, uid, updatedAt: fb.serverTimestamp() });
+    if (proposals) {
+      const used = new Set((await getProposals(poll.id)).filter(p => p.uid === uid && !proposals.remove.includes(p.doc)).map(p => +p.doc.split('_')[1])), free = Array.from({ length: MAX_PROPOSALS }, (_, i) => i).filter(i => !used.has(i) && !proposals.remove.includes(`${uid}_${i}`));
+      proposals.remove.forEach(name => batch.delete(fb.doc(d, 'polls', poll.id, 'proposals', name)));
+      proposals.add.slice(0, free.length).forEach((p, i) => batch.set(fb.doc(d, 'polls', poll.id, 'proposals', `${uid}_${free[i]}`), { uid, name: response.name, slot: p.id, start: p.start, end: p.end, allDay: !!p.allDay, weekly: !!p.weekly, note: p.note ?? '', at: fb.serverTimestamp() }));
+    }
     if (notify) batch.set(fb.doc(d, 'queue', `${poll.id}_response_${uid}`), { pollId: poll.id, kind: 'response', at: fb.serverTimestamp() });
-    try { return await batch.commit(); } catch (e) {
+    try { await batch.commit(); return answers; } catch (e) {
       // Someone else took the same place between reading and writing: look again.
       if (!claiming || attempt >= 4 || e.code !== 'permission-denied') throw e;
     }

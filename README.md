@@ -69,6 +69,10 @@ People can switch between a list, a week calendar and a grid. All three show the
 
 Booking pages and sign-up sheets with limited places update while they are open: a time turns to “Full” as soon as someone takes the last place. The database also refuses a place that is already taken. When an organiser sets or lowers a limit later, the people who answered before keep their places. One browser counts as one person.
 
+An organiser can allow a waiting list. A full time then has a “Join waiting list” button, with the number of people waiting. When a space becomes free, it goes to the first person waiting, or to the person whom the organiser chooses on the page of the poll. Newcomers cannot take it while others wait. The site sends no message about this: people open the link again to see whether they have a space.
+
+In a group poll, the organiser can allow respondents to propose alternatives: a time, a period of days, a weekly time, or dates from a calendar. Everyone with the link can answer a proposal, and results include it. The organiser can add it to the poll, choose it as the final time, or remove it. One browser can propose 20 times.
+
 ## Preference rankings
 
 In a preference ranking, people put the times in order, best first. They can add a reason to each time they rank or cannot attend. The organiser chooses how people do this, and can try each way in the editor with example times:
@@ -114,7 +118,7 @@ The database refuses two bookings at one time for the same person. It checks the
 
 ## Calendars
 
-“Add to calendar” appears for a booked, chosen or allocated time. It opens Google Calendar, Outlook.com (also Hotmail), Outlook for work or school, or Yahoo with the event filled in. The calendar file suits Apple and other calendars. An organiser gets the same button with the people invited by email as guests, and their own calendar then sends the invitations. GatherSlot sends nothing, and an event does not change if the poll changes later.
+“Add to calendar” appears for a booked, chosen or allocated time. It opens Google Calendar, Outlook.com (also Hotmail), Outlook for work or school, or Yahoo with the event filled in. The calendar file suits Apple and other calendars. An organiser gets the same button with the people invited by email as guests, and their own calendar then sends the invitations. The logos in the menu only name the service. GatherSlot sends nothing, and an event does not change if the poll changes later.
 
 ## Display
 
@@ -136,6 +140,8 @@ The footer has a switch for light and dark. A button above the answers steps thr
 - In a date finder that shows numbers, the names and comments of others are not sent to the page. Numbers come from separate documents without names.
 - In cascading bookings, an ID opens one document whose name is a hash of the ID. Only the organiser can list these documents or read the table of names and IDs. Automatic IDs have eight random characters. An organiser's own IDs, such as student numbers, can be guessed, so the page then shows no name.
 - A response made with an ID can be opened only in the browser that sent it. The organiser can clear it.
+- A waiting list shows respondents only how many people wait. The database entry holds a random id and the time of joining, without a name.
+- Proposed alternatives are readable by everyone with the link, with the name of the person who made them and their comment on it, also if answers are hidden. Respondents are told about this before they submit.
 - Names and times of earlier respondents are readable only while a stage is open in which people select who must be present. Respondents are told about this before they submit.
 - An uploaded spreadsheet is read in the browser and is not stored. An allocation is readable only by the organiser, and each confirmed time only by its respondent.
 - Invited email addresses are readable only by the organiser and the mail script.
