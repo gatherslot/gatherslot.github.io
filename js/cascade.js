@@ -262,7 +262,7 @@ export async function cascadePage({ poll, sid, code, intro, show, linkFor }) {
     m.rid = rid; m.mine = await db.getCascadeResponse(poll.id, rid); m.sent = true; page(); scrollTo(0, 0);
   });
   const day = (list, row) => S.groupByDay(list.map(j => byId.get(j)), tz).map(d => h('div', h('h3.day-h', d.label), d.slots.map(x => row(x.id))));
-  const marks = list => [day(list, j => { const x = byId.get(j), box = h('div.slot.three'); const paint = () => { box.dataset.a = m.a[j] === 'y' ? 'mine' : m.a[j] ?? ''; /* Blue, because it is a selection and not a confirmation. */ box.replaceChildren(h('div.time', x.allDay ? h('b', 'Whole day') : [h('b', S.fmtClock(x.start, tz)), h('small', S.fmtTime(x, tz).slice(6))]), ...['y', 'm', 'n'].map((v, i) => tick(v, m.a[j] === v, long(j), () => { if (m.a[j] === v) delete m.a[j]; else m.a[j] = v; paint(); box.children[i + 1].focus({ preventScroll: true }); }))); }; paint(); return box; })];
+  const marks = list => [day(list, j => { const x = byId.get(j), box = h('div.slot.three'); const paint = () => { box.dataset.a = m.a[j] ?? ''; box.replaceChildren(h('div.time', x.allDay ? h('b', 'Whole day') : [h('b', S.fmtClock(x.start, tz)), h('small', S.fmtTime(x, tz).slice(6))]), ...['y', 'm', 'n'].map((v, i) => tick(v, m.a[j] === v, long(j), () => { if (m.a[j] === v) delete m.a[j]; else m.a[j] = v; paint(); box.children[i + 1].focus({ preventScroll: true }); }))); }; paint(); return box; })];
   const left = list => { const k = list.filter(j => !m.a[j]).length; if (k) toast(`${n(k, 'time')} still ${k === 1 ? 'needs' : 'need'} an answer.`); return k > 0; };
   const nameBox = () => h('label.field', h('span', 'Your name'), h('input', { type: 'text', value: m.name, maxlength: 60, autocomplete: 'name', oninput: e => { m.name = e.target.value; } }));
   const catBox = () => st.cats.length > 1 && h('label.field', h('span', 'Your category'), h('select', { onchange: e => { m.cat = e.target.value; } }, st.cats.map(c => h('option', { value: c.id, selected: c.id === m.cat }, c.name || 'Other'))));
@@ -310,15 +310,15 @@ export async function cascadePage({ poll, sid, code, intro, show, linkFor }) {
  */
 export function cascadeExample() {
   const T = ['Mon 09:00', 'Mon 14:00', 'Tue 11:00', 'Thu 09:00', 'Thu 14:00'], who = ['Judge', 'Mentor', 'Presenter'], a = [['y', 'n', 'y', 'y', 'y'], ['y', 'y', 'y', 'n', 'm'], ['', '', '', '', '']], el = h('div.casc');
-  let now = 2; // Whose turn it is. What this person selects is blue, because it is not confirmed yet.
+  let now = 2; // Whose turn it is. The answers of this person have only an outline in their colour, because they can still change.
   const draw = focus => {
     const open = (p, i) => a.slice(0, p).every(l => l[i] === 'y' || l[i] === 'm'), all = T.filter((_, i) => a.every(l => l[i] === 'y')), some = T.filter((t, i) => open(3, i) && !all.includes(t));
     const block = (p, i) => {
       const v = a[p][i], pass = p < 2 && v !== 'n';
       if (!open(p, i)) return open(p - 1, i) && h(`span.hatch.s${3 - p}`, { role: 'img', 'aria-label': `${T[i]} can no longer be booked` });
-      return h(`button.seg.${v === 'y' && p === now ? 'mine' : v || 'ask'}${p ? '.on' : ''}${pass ? '.pass' : ''}`, { type: 'button', 'data-k': `${p}-${i}`, 'aria-label': `${who[p]}, ${T[i]}: ${v ? S.DATES[v].toLowerCase() : 'not answered'}`,
+      return h(`button.seg${p === now ? '.own' : ''}.${v || 'ask'}${p ? '.on' : ''}${pass ? '.pass' : ''}`, { type: 'button', 'data-k': `${p}-${i}`, 'aria-label': `${who[p]}, ${T[i]}: ${v ? S.DATES[v].toLowerCase() : 'not answered'}`,
         // The last person starts without answers, and can also clear one.
-        onclick: () => { a[p][i] = v === 'n' && p === 2 ? '' : NEXT[v] ?? 'y'; now = p; draw(`${p}-${i}`); } }, h('span', v ? icon(v) : 'Select'));
+        onclick: () => { a[p][i] = v === 'n' && p === 2 ? '' : NEXT[v] ?? 'y'; now = p; draw(`${p}-${i}`); } }, p === now && v && h('i.rim'), h('span', v ? icon(v) : 'Select'));
     };
     el.replaceChildren(h('p.lead', 'Press a block to change it. The underlined person is selecting now. A maybe passes the time on, and diagonal lines mean that it can no longer be booked.'),
       h('div.fl-row.fl-head', h('b', 'Time'), who.map((x, p) => h(p === now ? 'b.now' : 'b', h('span', x)))), ...T.map((t, i) => h('div.fl-row', { role: 'group', 'aria-label': t }, h('b', t), who.map((_, p) => block(p, i)))),
