@@ -127,7 +127,7 @@ function landing() {
       { waitlist: 'first', slots: [session(0, 18, 19, 'Beginners', 8), session(0, 19, 20, 'Improvers', 6), session(2, 18, 20, 'Open practice', 10), session(4, 19, 21, 'Show evening', 40)] }, { Beginners: 'y', 'Show evening': 'y' }],
     booking: ['Reserve one free time for an individual appointment.',
       { waitlist: 'first', slots: [0, 1, 3].flatMap(n => [9, 9.5, 10, 10.5].map(t => ({ ...slot(n, t, t + .5, `${n}-${t}`), places: 1 }))) }, { '1-9.5': 'y' }],
-    cascade: ['Select times that also suit the people you depend on.', {}, {}],
+    cascade: ['Mark your availability after others have marked theirs.', {}, {}],
   };
   const SHARED = { signup: 'Many people can join the same session.', booking: 'Each time is for one person only.' }, FULL = 'If it is full, you can join its waiting list.';
   // Two people already wait for every full time.
