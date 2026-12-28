@@ -103,7 +103,7 @@ dialog { background: var(--page); border: 2px solid var(--ink); border-radius: 3
   .landing { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; } .example { grid-area: auto; margin: 8px 0 20px; } .landing h1 { font-size: 34px; } .big { width: 100%; } .signin { max-width: none; } .cal-scroll { height: 440px; } body { padding: 0 14px; } .share { flex-wrap: wrap; } .share input { flex-basis: 100%; } }
 .landing .lead-row { margin-top: 6px; } .uses { margin: 0 0 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); max-width: none; } .uses ~ .lead { margin-top: 0; }
 @media (max-width: 760px) {
-  .landing h1 + p { margin-top: 14px; } .landing .kinds { margin-top: 24px; } .landing .example { margin-top: 22px; }
+  .uses { min-height: 64px; } .landing h1 + p { margin-top: 14px; } .landing .kinds { margin-top: 24px; } .landing .example { margin-top: 22px; }
   .landing .lead-row { margin: 20px 0; } .landing .lead-row + div > .day:first-child { margin-top: 24px; } .landing .how p + p { margin-top: 10px; } .landing .ranking > .quiet { margin-top: 14px; }
 }
 @media (max-width: 520px) { .slot { grid-template-columns: 104px repeat(3, 1fr); } .slot .pick { font-size: 14px; } }
