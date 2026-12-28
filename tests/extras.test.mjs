@@ -125,4 +125,15 @@ test('the editor explains Zapier and links to its instructions without closing t
   const link = org.getByRole('link', { name: 'How to set up a webhook on the Zapier website' }); await link.waitFor(); await check(org, 'zapier');
   assert.deepEqual([await link.getAttribute('href'), await link.getAttribute('target')], ['https://help.zapier.com/hc/en-us/articles/8496288690317', '_blank']);
 });
+test('the colour and the logo of the organiser show for respondents, also in dark mode', async () => {
+  await start('Autumn doubles', 'Group poll'); await times([['09', '18:00', '19:00']]); await org.getByText('Logo, colour and Zapier').click();
+  const png = await org.evaluate(() => { const c = document.createElement('canvas'); c.width = 600; c.height = 200; c.getContext('2d').fillRect(0, 0, 600, 200); return c.toDataURL('image/png').split(',')[1]; });
+  await org.locator('input[type=file][accept*="image/png"]').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') }); await org.getByAltText('Current logo').waitFor();
+  const block = org.getByLabel('Colour', { exact: true }), hex = org.getByLabel('Hex code of the colour'); await block.fill('#a3201b'); assert.equal(await hex.inputValue(), '#a3201b');
+  await hex.fill('1F6B'); await press(org, 'Save and get link'); await see(org, '“1F6B” is not a hex code'); await hex.fill('ABC'); await hex.blur(); assert.deepEqual([await hex.inputValue(), await block.inputValue()], ['#aabbcc', '#aabbcc']);
+  await hex.fill('1F6B4A'); assert.equal(await block.inputValue(), '#1f6b4a'); await check(org, 'colour'); const url = await save(), p = await page(); await p.goto(url); await p.locator('header img.logo').waitFor(); await check(p, 'branded');
+  const colour = () => p.getByRole('button', { name: 'Yes to all' }).first().evaluate(e => getComputedStyle(e).color); assert.equal(await colour(), 'rgb(31, 107, 74)');
+  await press(p, 'Display settings'); await p.getByRole('switch', { name: 'Dark mode' }).click(); await p.waitForTimeout(600); assert.equal(await colour(), 'rgb(109, 159, 139)');
+  await p.context().close();
+});
 test('no errors on any page, and all text stands out from its background', () => { assert.deepEqual(errors.filter(e => !/status of 40[03]/.test(e)), []); assert.deepEqual([...poor], []); });

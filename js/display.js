@@ -1,7 +1,7 @@
 import { h } from './dom.js';
 
 // Light or dark, and the colours of the answers. Both stay in this browser. The first lines of index.html apply them before the page is drawn.
-const root = document.documentElement, device = matchMedia('(prefers-color-scheme: dark)');
+const root = document.documentElement;
 const SETS = { standard: 'Standard', deutan: 'Red-green (deuteranopia)', protan: 'Red-green (protanopia)', tritan: 'Blue-yellow (tritanopia)', grey: 'No colour (achromatopsia)' };
 const ids = Object.keys(SETS);
 const load = key => { try { return localStorage.getItem(`gatherslot.${key}`); } catch { return null; } };
@@ -28,6 +28,12 @@ export function forDark(hex) {
   let c = rgb(hex);
   while ((light(c) + 0.05) / (light([34, 36, 39]) + 0.05) < 5) c = c.map(x => Math.min(255, Math.ceil(x + (255 - x) * 0.08)));
   return `#${c.map(x => x.toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** White or dark text on a button of this colour: white if it is easy to read, otherwise the clearer of the two. */
+export function inkOn(hex) {
+  const l = light(rgb(hex)) + 0.05, white = 1.05 / l, dark = l / (light([28, 36, 48]) + 0.05);
+  return white >= 4.5 || white > dark ? '#ffffff' : '#1c2430';
 }
 
 const svg = inner => { const e = h('span.pic', { 'aria-hidden': 'true' }); e.innerHTML = `<svg viewBox="0 0 24 24">${inner}</svg>`; return e; };
@@ -62,7 +68,6 @@ function setAnswers(wanted) {
   root.dataset.answers = id; retone();
   choices.forEach((b, i) => b.setAttribute('aria-pressed', String(ids[i] === id)));
 }
-setTheme(load('theme') ?? (device.matches ? 'dark' : 'light'));
+// Light on the first visit, whatever the device uses. After that, the last choice.
+setTheme(load('theme') === 'dark' ? 'dark' : 'light');
 setAnswers(load('answers'));
-// Until someone chooses, the page follows the device, also when that changes in the evening.
-device.addEventListener('change', () => { if (!load('theme')) setTheme(device.matches ? 'dark' : 'light'); });

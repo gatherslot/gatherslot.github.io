@@ -225,12 +225,12 @@ header { position: relative; } .display { margin-left: auto; } .sliders { width:
 .stages li { border-top: 4px solid var(--line); padding-top: 6px; margin: 0; line-height: 1.3; color: var(--soft); }
 .stages small, .stages b { display: block; }
 .stages [aria-current] { border-color: var(--brand); color: var(--ink); }
-[data-theme=dark] .stages [aria-current] { border-color: #9fb0e6; }
+[data-theme=dark] .stages [aria-current] { border-color: var(--brand); }
 
 /* Parts that several tools share: a lighter blue for what is selected, windows that ask one thing, and dates in a box. */
 :root { --pick: #9fb0e6; --pick-ink: #14224f; --deep: #2340a8; }
 [data-theme=dark] { --deep: #9fb0e6; }
-[data-theme=dark] .link { color: #9fb0e6; }
+[data-theme=dark] .link { color: var(--brand); }
 dialog.ask { width: min(460px, 94vw); max-height: 92vh; overflow: auto; } .ask .acts { margin-top: 16px; } .ask input, .ask select { width: 100%; }
 .link.gone { color: #a11b1b; margin-top: 16px; } [data-theme=dark] .link.gone { color: #f5a99e; }
 /* Safari on an iPhone adds padding and borders to the width of a date, so those go on the box around it. */
@@ -326,3 +326,5 @@ h3.todo { margin: 22px 0 0; } .private { max-width: 640px; }
 .seen { width: 100%; max-width: 760px; border-collapse: collapse; margin: 14px 0 18px; } .seen :is(th, td) { border: 1px solid var(--line); padding: 9px 12px; text-align: center; } .seen th:first-child { text-align: left; width: 43%; } .seen thead { background: var(--faint); } .seen tbody th { font-weight: 400; } .seen td { font-weight: 600; }
 /* On a phone, the information stands above its three answers. */
 @media (max-width: 520px) { .seen, .seen :is(thead, tbody) { display: block; } .seen tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-bottom: 1px solid var(--line); padding: 8px 0; } .seen { border: solid var(--line); border-width: 1px 1px 0; } .seen :is(th, td) { border: 0; padding: 0 4px; font-size: 15px; line-height: 1.3; } .seen th:first-child { grid-column: 1 / -1; width: auto; padding: 0 10px 5px; font-size: 16px; } .seen thead th:first-child { display: none; } }
+/* The colour of a poll: a block that opens the selector, and its hex code. */
+.colour { display: flex; gap: 10px; } .colour .hex { width: 130px; }

@@ -283,13 +283,14 @@ test('the logo animation shows only when loading takes a moment, and stands stil
   await p.emulateMedia({ reducedMotion: 'reduce' }); assert.equal(await box.locator('.swirl').evaluate(e => getComputedStyle(e).animationName), 'none');
   release(); await p.locator('.landing').waitFor(); assert.equal(await box.count(), 0); assert.equal(await line(), 'rgb(28, 36, 48)'); await p.context().close();
 });
-test('dark mode follows the device until someone chooses, and the header holds every set of answer colours', async () => {
+test('the first visit is light on every device, the choice is remembered, and the header holds every set of answer colours', async () => {
   const p = await page({ width: 390, height: 800 }), look = () => p.evaluate(() => ({ ...document.documentElement.dataset, page: getComputedStyle(document.body).backgroundColor }));
   const yes = () => p.locator('.slot[data-a=y] .on').first().evaluate(e => getComputedStyle(e).backgroundColor), dark = p.getByRole('switch', { name: 'Dark mode' }), button = p.getByRole('button', { name: 'Display settings' }), panel = p.locator('.display-panel'), set = name => panel.getByRole('button', { name, exact: true });
   const NAMES = ['Standard', 'Red-green (deuteranopia)', 'Red-green (protanopia)', 'Blue-yellow (tritanopia)', 'No colour (achromatopsia)'], chosen = () => panel.locator('[aria-pressed=true]').allInnerTexts();
   await p.emulateMedia({ colorScheme: 'dark' }); await p.goto(base); await p.locator('.landing .slot').first().waitFor(); assert.equal(await panel.isVisible(), false); await button.click(); await dark.waitFor(); assert.equal(await button.getAttribute('aria-expanded'), 'true');
-  assert.deepEqual(await look(), { theme: 'dark', answers: 'standard', page: 'rgb(24, 25, 27)' }); assert.equal(await dark.getAttribute('aria-checked'), 'true');
-  await p.emulateMedia({ colorScheme: 'light' }); await p.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+  assert.deepEqual(await look(), { theme: 'light', answers: 'standard', page: 'rgb(255, 255, 255)' }); assert.equal(await dark.getAttribute('aria-checked'), 'false');
+  await dark.click(); await p.emulateMedia({ colorScheme: 'light' }); await p.reload(); assert.deepEqual(await look(), { theme: 'dark', answers: 'standard', page: 'rgb(24, 25, 27)' });
+  await button.click(); await dark.click(); await p.emulateMedia({ colorScheme: 'dark' }); await p.reload(); assert.equal((await look()).theme, 'light'); await p.locator('.landing .slot').first().waitFor(); await button.click();
   // Backgrounds fade, words change once and all together: never a colour in between.
   const seenColours = await p.evaluate(() => { const at = ['h1', '.slot .pick:not(.on)', '.links a', 'body'], seen = at.map(() => new Set());
     document.querySelector('.theme').click(); const t = performance.now();

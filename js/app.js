@@ -4,7 +4,7 @@ import * as S from './slots.js';
 import { calendar } from './calendar.js';
 import { emailTable } from './emails.js';
 import { answerCalendar, board, icon } from './board.js';
-import { display, forDark, isDark, shade } from './display.js';
+import { display, forDark, inkOn, isDark, shade } from './display.js';
 import { LAYOUTS, rankBoard, rankCell, rankDemo, rankResults, rankSummary } from './rank.js';
 import { OTHERS, bestDates, dateCalendar, dateExample, dateRange, dateResults, dateSummary } from './dates.js';
 import { allocation } from './allocation.js';
@@ -47,9 +47,8 @@ let painted = COLOUR;
 function brand(chosen = COLOUR) {
   painted = chosen;
   const colour = !isDark() ? chosen : chosen === COLOUR ? '#9fb0e6' : forDark(chosen);
-  const [r, g, b] = [1, 3, 5].map(i => parseInt(colour.slice(i, i + 2), 16));
   document.documentElement.style.setProperty('--brand', colour);
-  document.documentElement.style.setProperty('--on-brand', (r * 299 + g * 587 + b * 114) / 1000 > 150 ? '#1c2430' : '#ffffff');
+  document.documentElement.style.setProperty('--on-brand', inkOn(colour));
 }
 addEventListener('themechange', () => brand(painted));
 function chrome(poll) {
@@ -271,6 +270,11 @@ async function editor(mode, id) {
     poll.slots.push(s); cal.show(start); drawSlots(); dirty();
   };
 
+  // The colour block and the hex code show the same colour. The block opens the selector of the browser.
+  const toHex = text => { const m = text.trim().match(/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i); return m && `#${m[1].length === 3 ? [...m[1]].map(c => c + c).join('') : m[1]}`.toLowerCase(); };
+  const colourBlock = h('input', { type: 'color', name: 'colour', value: poll.colour, 'aria-label': 'Colour', oninput: () => { hexCode.value = colourBlock.value; } });
+  const hexCode = h('input.hex', { value: poll.colour, maxlength: 9, spellcheck: false, autocomplete: 'off', 'aria-label': 'Hex code of the colour', oninput: () => { const c = toHex(hexCode.value); if (c) colourBlock.value = c; }, onchange: () => { hexCode.value = toHex(hexCode.value) ?? hexCode.value; } });
+
   let logo = poll.logo;
   const logoBox = h('span');
   const drawLogo = () => logoBox.replaceChildren(...(logo ? [h('img.logo', { src: logo, alt: 'Current logo' }), h('button.link', { type: 'button', onclick: () => { logo = ''; drawLogo(); dirty(); } }, 'Remove logo')] : []));
@@ -326,7 +330,7 @@ async function editor(mode, id) {
     onlyFor(k => k !== 'cascade', h('div.field', h('span', 'Invite by email'), h('small', 'Optional. Press Enter for the next row, or paste a whole list. Invitations go out as soon as you save. People who were already invited do not get a second one. The results page shows who has not answered. Respondents never see this list.'), emails.el),
     check('Remind invited people who have not answered, one to two days before the closing date', settings.reminders, 'reminders')),
     h('details', h('summary', 'Logo, colour and Zapier'),
-      field('Colour', h('input', { type: 'color', name: 'colour', value: poll.colour })),
+      h('div.field', h('span', 'Colour'), h('small', 'For the buttons and links that respondents see. Select the block to choose a colour, or enter a hex code.'), h('div.colour', colourBlock, hexCode)),
       field('Logo', h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', onchange: pickLogo })), logoBox,
       field('Zapier webhook', h('input', { type: 'url', name: 'webhook', value: settings.webhook, placeholder: 'https://hooks.zapier.com/…', 'aria-describedby': 'about-zapier' }), 'Called whenever new responses arrive'),
       // Outside the label, so that the name of the field stays short.
@@ -341,6 +345,7 @@ async function editor(mode, id) {
     if (!dates && !poll.slots.length) { cal.el.scrollIntoView({ block: 'center' }); return toast('Add at least one time.'); }
     if (!dates && poll.slots.length > 1000) return toast('A poll can hold up to 1 000 times.');
     if (poll.type === 'signup' && f.waitlist && !poll.slots.some(s => s.places)) { slotList.querySelector('.places')?.focus(); return toast('A waiting list needs a limit. Set the number of spaces for at least one session, or choose “No waiting list”.'); }
+    if (!toHex(hexCode.value)) { hexCode.closest('details').open = true; hexCode.focus(); return toast(`“${hexCode.value.trim()}” is not a hex code. Use # with 3 or 6 characters from 0 to 9 and A to F, such as ${COLOUR}.`); }
     if (f.webhook && !f.webhook.startsWith('https://hooks.zapier.com/')) return toast('The Zapier address must start with https://hooks.zapier.com/');
     const { list, wrong } = poll.type === 'cascade' ? { list: [] } : emails.read();
     if (wrong) { wrong.focus(); return toast(`“${wrong.value.trim()}” is not a complete email address.`); }
@@ -720,7 +725,7 @@ function confirmPage() {
 }
 // What each group can see, as [information, respondents, organiser, site owner].
 const SEEN = [
-  ['Title, times, description and name of the organiser', 'Yes', 'Yes', 'Technical access'], ['Names, answers and comments of respondents', 'If allowed', 'Yes', 'Technical access'], ['Proposed alternatives, with name and comment', 'Yes', 'Yes', 'Technical access'],
+  ['Title, times, description, logo and name of the organiser', 'Yes', 'Yes', 'Technical access'], ['Names, answers and comments of respondents', 'If allowed', 'Yes', 'Technical access'], ['Proposed alternatives, with name and comment', 'Yes', 'Yes', 'Technical access'],
   ['Email address of the organiser', 'If invited', 'Yes', 'Technical access'], ['Email addresses of invited people', 'No', 'Yes', 'Technical access'], ['List of names and IDs', 'No', 'Yes', 'Technical access'], ['Passwords', 'No', 'No', 'No'],
 ];
 const CONTACT = 'gatherslot@gmail.com', ISSUES = 'https://github.com/gatherslot/gatherslot.github.io/issues';
@@ -750,7 +755,7 @@ const privacy = () => show('Privacy and use', h('div.prose', h('h1', 'Privacy an
   h('p', 'You can change your answers for as long as the poll is open. To have a response deleted, ask the organiser.'),
   h('h2', 'Organisers'),
   h('p', 'The site stores an account identifier, your email address, your name if Google, Microsoft or GitHub shares it, the times of recent requests for a new password, and the polls you set up, including any invited addresses, IDs and allocations. With Google, Microsoft or GitHub, your password never reaches this site. If you use a password of your own, Google Firebase keeps it in scrambled form.'),
-  items('Respondents do not see your list of invited people. Invited people see your email address in the invitation.', 'A spreadsheet that you upload is read in your browser. Only the names, IDs and categories in the table are stored.', 'An allocation is visible only to you until you confirm it. Each respondent then sees only their own time.', 'If you connect Zapier to a poll, Zapier receives its title, its link and the number of new responses.'),
+  items('Respondents do not see your list of invited people. Invited people see your email address in the invitation.', 'A spreadsheet that you upload is read in your browser. Only the names, IDs and categories in the table are stored.', 'A logo that you add is stored with the poll as a smaller copy, and the original file stays on your device. Everyone who opens the link sees the logo. Use only a logo that you are allowed to use. It is deleted when you remove it and save, or when the poll is deleted.', 'An allocation is visible only to you until you confirm it. Each respondent then sees only their own time.', 'If you connect Zapier to a poll, Zapier receives its title, its link and the number of new responses.'),
   h('p', 'You decide what a poll asks and who receives it. Enter the details of other people only if you have a good reason to and they would expect it, and delete a poll once it is no longer needed.'),
   h('h2', 'Who may use the site'),
   h('p', 'Anyone may use GatherSlot to find a time, for example with friends, a club, a class or colleagues. It is not intended for children under 16 without the involvement of a parent, guardian or school.'),
