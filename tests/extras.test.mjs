@@ -129,11 +129,25 @@ test('the colour and the logo of the organiser show for respondents, also in dar
   await start('Autumn doubles', 'Group poll'); await times([['09', '18:00', '19:00']]); await org.getByText('Logo, colour and Zapier').click();
   const png = await org.evaluate(() => { const c = document.createElement('canvas'); c.width = 600; c.height = 200; c.getContext('2d').fillRect(0, 0, 600, 200); return c.toDataURL('image/png').split(',')[1]; });
   await org.locator('input[type=file][accept*="image/png"]').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') }); await org.getByAltText('Current logo').waitFor();
-  const block = org.getByLabel('Colour', { exact: true }), hex = org.getByLabel('Hex code of the colour'); await block.fill('#a3201b'); assert.equal(await hex.inputValue(), '#a3201b');
-  await hex.fill('1F6B'); await press(org, 'Save and get link'); await see(org, '“1F6B” is not a hex code'); await hex.fill('ABC'); await hex.blur(); assert.deepEqual([await hex.inputValue(), await block.inputValue()], ['#aabbcc', '#aabbcc']);
-  await hex.fill('1F6B4A'); assert.equal(await block.inputValue(), '#1f6b4a'); await check(org, 'colour'); const url = await save(), p = await page(); await p.goto(url); await p.locator('header img.logo').waitFor(); await check(p, 'branded');
+  const block = org.getByRole('button', { name: 'Colour', exact: true }), hex = org.getByLabel('Hex code'), rgb = () => Promise.all(['Red', 'Green', 'Blue'].map(n => org.getByLabel(n, { exact: true }).inputValue())); await block.click();
+  await hex.fill('ABC'); await hex.blur(); assert.equal(await hex.inputValue(), 'aabbcc'); assert.deepEqual(await rgb(), ['170', '187', '204']);
+  await org.getByLabel('Red', { exact: true }).fill('300'); await org.getByLabel('Blue', { exact: true }).focus(); assert.equal(await hex.inputValue(), 'ffbbcc'); assert.equal((await rgb())[0], '255');
+  await org.getByLabel('Hue').fill('120'); await org.locator('.shade').click({ position: { x: 243, y: 2 } }); assert.match(await hex.inputValue(), /^0[0-9a-f]f[a-f]0[0-9a-f]$/);
+  await hex.fill('1F6B'); await press(org, 'Save and get link'); await see(org, 'does not have a valid hex code'); await see(org, 'Use 3 or 6 characters'); await check(org, 'colour-error');
+  await hex.fill(''); await hex.pressSequentially('#1F6'); assert.equal(await hex.inputValue(), '1F6'); await hex.selectText(); await org.evaluate(() => document.execCommand('insertText', false, ' #1F6B4A ')); assert.equal(await hex.inputValue(), '1F6B4A'); assert.deepEqual(await rgb(), ['31', '107', '74']); await hex.blur(); assert.deepEqual(await block.locator('i').evaluate(e => [getComputedStyle(e).backgroundColor, e.offsetWidth > 50]), ['rgb(31, 107, 74)', true]); await check(org, 'colour'); await hex.press('Enter'); assert.equal(await hex.isVisible(), false); const url = await save(), p = await page(); await p.goto(url); await p.locator('header img.logo').waitFor(); await check(p, 'branded');
   const colour = () => p.getByRole('button', { name: 'Yes to all' }).first().evaluate(e => getComputedStyle(e).color); assert.equal(await colour(), 'rgb(31, 107, 74)');
   await press(p, 'Display settings'); await p.getByRole('switch', { name: 'Dark mode' }).click(); await p.waitForTimeout(600); assert.equal(await colour(), 'rgb(109, 159, 139)');
   await p.context().close();
+});
+test('the organiser previews the page of every type before saving, in light and dark', async () => {
+  await start('Autumn doubles', 'Group poll'); await times([['09', '18:00', '19:00'], ['11', '10:00', '11:00']]); await org.getByText('Logo, colour and Zapier').click();
+  await org.getByRole('button', { name: 'Colour', exact: true }).click(); await org.getByLabel('Hex code').fill('1f6b4a'); await press(org, 'Preview page');
+  const d = org.getByRole('dialog', { name: 'Preview of the page' }), theme = () => org.evaluate(() => document.documentElement.dataset.theme), brand = () => org.evaluate(() => document.documentElement.style.getPropertyValue('--brand'));
+  await d.getByRole('heading', { name: 'Autumn doubles' }).waitFor(); assert.equal(await d.getByRole('button', { name: 'Yes', exact: false }).count() > 1, true); assert.equal(await brand(), '#1f6b4a'); await check(org, 'preview');
+  await press(d, 'Dark'); assert.deepEqual([await theme(), await brand()], ['dark', '#6d9f8b']); await press(d, 'Review response'); await see(org, 'Nothing is sent'); await press(d, 'Close'); await d.waitFor({ state: 'detached' });
+  assert.deepEqual([await theme(), await brand(), await org.evaluate(() => localStorage.getItem('gatherslot.theme'))], ['light', '#2340a8', null]);
+  for (const type of [/^Preference ranking/, /^Sign-up sheet/, /^Booking page/, /^Date finder/, /^Cascading bookings/]) {
+    await start('Autumn doubles', type); await org.getByText('Logo, colour and Zapier').click(); await press(org, 'Preview page'); await d.waitFor(); await check(org, `preview-${String(type).slice(2, 6).toLowerCase()}`); await org.keyboard.press('Escape'); await d.waitFor({ state: 'detached' });
+  }
 });
 test('no errors on any page, and all text stands out from its background', () => { assert.deepEqual(errors.filter(e => !/status of 40[03]/.test(e)), []); assert.deepEqual([...poor], []); });

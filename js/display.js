@@ -58,7 +58,8 @@ document.addEventListener('pointerdown', e => { if (!display.contains(e.target))
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hidden) { open(false); opener.focus(); } });
 addEventListener('hashchange', () => open(false));
 
-function setTheme(theme) {
+/** Shows the site in light or dark without remembering it. */
+export function setTheme(theme) {
   root.dataset.theme = theme; block.setAttribute('aria-checked', String(isDark())); retone();
   for (const b of choices) b.firstChild.dataset.theme = theme;
   dispatchEvent(new Event('themechange'));

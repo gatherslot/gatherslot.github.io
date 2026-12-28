@@ -150,3 +150,9 @@ test('proposals read well and weekly ones repeat in calendars', () => {
   assert.match(S.calendarLinks(poll, week, 'https://x/')[0][1], /recur=RRULE/);
   assert.deepEqual(S.withProposals({ ...poll, slots: [week] }, [week, days]).slots.map(s => s.id), ['w', 'd']);
 });
+
+test('a hex code is read with or without #, and the colour selector gives back the same colour', async () => {
+  const { fromHsv, toHex, toHsv } = await import('../js/colour.js');
+  assert.deepEqual(['#1f6b4a', '1F6B4A', ' abc ', '1f6b', 'green', ''].map(toHex), ['#1f6b4a', '#1f6b4a', '#aabbcc', null, null, null]);
+  for (let n = 0; n < 0xffffff; n += 4999) { const c = `#${n.toString(16).padStart(6, '0')}`; assert.equal(fromHsv(...toHsv(c)), c); }
+});

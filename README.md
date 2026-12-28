@@ -123,6 +123,8 @@ For times that depend on other people, such as a presentation that needs a judge
 
 The button with sliders in the header opens the display settings: the answer colours, with a standard set and one for each type of colour blindness, and a switch for light and dark. The sliders show the colours in use. The first visit is always light, whatever the device uses. Both choices then stay in the browser. The colours are at the top of `css/style.css`. Emails and downloads always use the standard colours.
 
+The colour of a poll is chosen in the editor with the selector in `js/colour.js`, which also takes a hex code. “Preview page” shows the page of respondents with that colour and logo before anything is saved.
+
 ## Limits
 
 | Limit | Value |

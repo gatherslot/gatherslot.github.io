@@ -4,7 +4,8 @@ import * as S from './slots.js';
 import { calendar } from './calendar.js';
 import { emailTable } from './emails.js';
 import { answerCalendar, board, icon } from './board.js';
-import { display, forDark, inkOn, isDark, shade } from './display.js';
+import { colourField } from './colour.js';
+import { display, forDark, inkOn, isDark, setTheme, shade } from './display.js';
 import { LAYOUTS, rankBoard, rankCell, rankDemo, rankResults, rankSummary } from './rank.js';
 import { OTHERS, bestDates, dateCalendar, dateExample, dateRange, dateResults, dateSummary } from './dates.js';
 import { allocation } from './allocation.js';
@@ -270,11 +271,7 @@ async function editor(mode, id) {
     poll.slots.push(s); cal.show(start); drawSlots(); dirty();
   };
 
-  // The colour block and the hex code show the same colour. The block opens the selector of the browser.
-  const toHex = text => { const m = text.trim().match(/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i); return m && `#${m[1].length === 3 ? [...m[1]].map(c => c + c).join('') : m[1]}`.toLowerCase(); };
-  const colourBlock = h('input', { type: 'color', name: 'colour', value: poll.colour, 'aria-label': 'Colour', oninput: () => { hexCode.value = colourBlock.value; } });
-  const hexCode = h('input.hex', { value: poll.colour, maxlength: 9, spellcheck: false, autocomplete: 'off', 'aria-label': 'Hex code of the colour', oninput: () => { const c = toHex(hexCode.value); if (c) colourBlock.value = c; }, onchange: () => { hexCode.value = toHex(hexCode.value) ?? hexCode.value; } });
-
+  const colour = colourField(poll.colour);
   let logo = poll.logo;
   const logoBox = h('span');
   const drawLogo = () => logoBox.replaceChildren(...(logo ? [h('img.logo', { src: logo, alt: 'Current logo' }), h('button.link', { type: 'button', onclick: () => { logo = ''; drawLogo(); dirty(); } }, 'Remove logo')] : []));
@@ -330,14 +327,37 @@ async function editor(mode, id) {
     onlyFor(k => k !== 'cascade', h('div.field', h('span', 'Invite by email'), h('small', 'Optional. Press Enter for the next row, or paste a whole list. Invitations go out as soon as you save. People who were already invited do not get a second one. The results page shows who has not answered. Respondents never see this list.'), emails.el),
     check('Remind invited people who have not answered, one to two days before the closing date', settings.reminders, 'reminders')),
     h('details', h('summary', 'Logo, colour and Zapier'),
-      h('div.field', h('span', 'Colour'), h('small', 'For the buttons and links that respondents see. Select the block to choose a colour, or enter a hex code.'), h('div.colour', colourBlock, hexCode)),
+      h('div.field', h('span', 'Colour'), h('small', 'For the buttons and links that respondents see. Select the block to choose a colour.'), colour.el),
       field('Logo', h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', onchange: pickLogo })), logoBox,
+      h('button.see-page', { type: 'button', onclick: preview }, 'Preview page'),
       field('Zapier webhook', h('input', { type: 'url', name: 'webhook', value: settings.webhook, placeholder: 'https://hooks.zapier.com/…', 'aria-describedby': 'about-zapier' }), 'Called whenever new responses arrive'),
       // Outside the label, so that the name of the field stays short.
       h('p', { id: 'about-zapier' }, 'Zapier is a separate service that can pass news of responses on to other apps, such as Slack or Google Sheets. It receives the title, the link and the number of new responses, but no names or answers. Webhooks need a paid Zapier plan. ',
         h('a', { href: 'https://help.zapier.com/hc/en-us/articles/8496288690317', target: '_blank', rel: 'noopener noreferrer' }, 'How to set up a webhook on the Zapier website'))),
     h('div.save', h('button.primary', { type: 'button', onclick: act(save) }, mode === 'edit' ? 'Save changes' : 'Save and get link'), h('a.btn', { href: mode === 'edit' ? `#/m/${id}` : '#/' }, 'Cancel')));
 
+  /** The page that respondents see, with what is filled in so far. It is made of the same parts as the real page, and nothing is saved or sent. */
+  function preview() {
+    if (!colour.valid()) return toast('The colour does not have a valid hex code.');
+    const f = Object.fromEntries(new FormData(form)), type = poll.type, was = isDark() ? 'dark' : 'light', day = Math.ceil(Date.now() / S.DAY + 7) * S.DAY;
+    // Without times yet, two examples stand in for them.
+    const slots = poll.slots.length ? S.sortSlots(poll.slots.map(toReal)).slice(0, 12) : [9, 14].map((n, i) => toReal({ id: `example${i}`, start: day + n * 3600000, end: day + (n + 1) * 3600000 }));
+    const shown = { type, rankBy: f.rankBy, slots: slots.map(s => ({ ...s, label: type === 'signup' ? s.label ?? '' : '' })) };
+    const nothing = () => toast('This is a preview. Nothing is sent.');
+    const parts = type === 'dates' ? dateExample() : type === 'cascade' ? [cascadeExample()] : [
+      h('div.zone', h('span', 'Times are in ', h('b', S.zoneName(tz, slots)))), stages(0, type), CHOOSE[type] && h('p.lead', CHOOSE[type]),
+      (type === 'rank' ? rankBoard(shown, {}, {}, { tz }) : board(shown, {}, { tz, left: s => (type === 'booking' ? 1 : s.places ?? null), views: true })).el,
+      h('div.answer', field('Your name', h('input', { maxlength: 80 })), f.comments && field('Comment (optional)', h('textarea', { rows: 2 })), h('button.primary.big', { type: 'button', onclick: nothing }, 'Review response'))];
+    const modes = ['light', 'dark'].map(m => h('button', { type: 'button', onclick: () => turn(m) }, m === 'light' ? 'Light' : 'Dark'));
+    const turn = m => { setTheme(m); modes.forEach((b, i) => b.setAttribute('aria-pressed', String(m === ['light', 'dark'][i]))); };
+    const shut = () => box.close();
+    const box = h('dialog.demo.preview', { 'aria-label': 'Preview of the page', onclose: () => { removeEventListener('hashchange', shut); box.remove(); setTheme(was); brand(); } },
+      h('div.head', h('h2', 'Preview'), h('div.views', { role: 'group', 'aria-label': 'Light or dark' }, modes), h('button', { type: 'button', onclick: shut }, 'Close')),
+      h('p.quiet', `Respondents see the page like this. ${['dates', 'cascade'].includes(type) || !poll.slots.length ? 'The dates and answers are examples. ' : ''}Nothing here is saved.`),
+      h('div.sheet', h('div.sheet-top', logo ? h('img.logo', { src: logo, alt: 'Logo' }) : h('span.home', h('img', { src: 'icon.svg?v=4', alt: '', width: 30, height: 30 }), 'GatherSlot')),
+        h('h1', f.title.trim() || 'Title of the poll'), f.organiser.trim() && h('p.quiet', `Organised by ${f.organiser.trim()}`), f.description.trim() && h('p.desc', f.description.trim()), f.location.trim() && h('p', `Place: ${f.location.trim()}`), parts));
+    addEventListener('hashchange', shut); document.body.append(box); brand(f.colour); turn(was); box.showModal();
+  }
   async function save() {
     const f = Object.fromEntries(new FormData(form));
     if (!f.title.trim()) { form.elements.title.focus(); return toast('Add a title.'); }
@@ -345,7 +365,7 @@ async function editor(mode, id) {
     if (!dates && !poll.slots.length) { cal.el.scrollIntoView({ block: 'center' }); return toast('Add at least one time.'); }
     if (!dates && poll.slots.length > 1000) return toast('A poll can hold up to 1 000 times.');
     if (poll.type === 'signup' && f.waitlist && !poll.slots.some(s => s.places)) { slotList.querySelector('.places')?.focus(); return toast('A waiting list needs a limit. Set the number of spaces for at least one session, or choose “No waiting list”.'); }
-    if (!toHex(hexCode.value)) { hexCode.closest('details').open = true; hexCode.focus(); return toast(`“${hexCode.value.trim()}” is not a hex code. Use # with 3 or 6 characters from 0 to 9 and A to F, such as ${COLOUR}.`); }
+    if (!colour.valid()) return toast('The colour does not have a valid hex code.');
     if (f.webhook && !f.webhook.startsWith('https://hooks.zapier.com/')) return toast('The Zapier address must start with https://hooks.zapier.com/');
     const { list, wrong } = poll.type === 'cascade' ? { list: [] } : emails.read();
     if (wrong) { wrong.focus(); return toast(`“${wrong.value.trim()}” is not a complete email address.`); }
