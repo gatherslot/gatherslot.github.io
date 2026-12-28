@@ -15,13 +15,13 @@ const page = async context => {
   const c = context ?? await browser.newContext({ timezoneId: 'Europe/London', locale: 'en-GB', acceptDownloads: true, viewport: { width: 390, height: 800 } }), p = await c.newPage(); p.setDefaultTimeout(9000);
   p.on('pageerror', e => errors.push(e.message)); p.on('console', m => { if (m.type() === 'error') errors.push(m.text()); }); p.on('dialog', d => d.accept()); return p;
 };
-const press = (p, name, o = {}) => p.getByRole('button', { name, ...o }).click(), see = (p, text) => p.getByText(text).first().waitFor();
+const press = (p, name, o = {}) => p.getByRole('button', { name, ...o }).click(), see = (p, text) => p.locator('main, #toast, dialog').getByText(text).first().waitFor();
 /** Everything that is too faint against what is behind it, at 4.5 to 1, or 3 to 1 for large text. */
 const faint = p => p.evaluate(() => {
   const rgb = c => { const m = c.match(/[\d.]+/g).map(Number), k = c.startsWith('color(') ? 255 : 1; return [m[0] * k, m[1] * k, m[2] * k, m[3] ?? 1]; }, lum = c => { const [r, g, b] = c.slice(0, 3).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
   const out = [];
   for (const e of document.querySelectorAll('main *, dialog *')) {
-    const text = [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()), mark = e.matches('.icon'); if (!text && !mark || !e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || e.closest(':disabled, .off, svg, option, .sets')) continue;
+    const text = [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()), mark = e.matches('.icon'); if (!text && !mark || !e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || e.closest(':disabled, .off, svg, option')) continue;
     let under = [255, 255, 255], found = false; for (let x = e; x && !found; x = x.parentElement) { const b = rgb(getComputedStyle(x).backgroundColor); if (b[3] > .9) { under = b; found = true; } }
     const s = getComputedStyle(e), a = lum(rgb(s.color)), b = lum(under), ratio = (Math.max(a, b) + .05) / (Math.min(a, b) + .05), size = parseFloat(s.fontSize), large = mark || size >= 24 || (size >= 18.66 && +s.fontWeight >= 700);
     if (ratio < (large ? 3 : 4.5)) out.push(`${e.tagName}.${e.className} "${e.textContent.trim().slice(0, 24)}" ${ratio.toFixed(2)}`);

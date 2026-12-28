@@ -1,7 +1,7 @@
 import { h } from './dom.js';
 import * as S from './slots.js';
 import { icon } from './board.js';
-import { setTone, swatches, tone } from './display.js';
+import { setTone, tone } from './display.js';
 import { glide, holdPage, lift } from './drag.js';
 import { week } from './week.js';
 
@@ -28,7 +28,7 @@ const when = (s, tz) => [h('b', shortDay(s, tz)), h('small', S.fmtTime(s, tz))];
  * The page on which someone ranks the times, in the layout of the poll. `read()` gives the answers and the reasons.
  * `missing()` says in words what is still open, or nothing.
  */
-export function rankBoard(poll, answers = {}, reasons = {}, { tz, colours = null } = {}) {
+export function rankBoard(poll, answers = {}, reasons = {}, { tz } = {}) {
   const kind = poll.rankBy, layout = LAYOUTS[kind], places = S.placesIn(poll), slots = S.sortSlots(poll.slots), byId = new Map(slots.map(s => [s.id, s]));
   const order = S.orderOf(poll, answers), cant = slots.filter(s => answers[s.id] === 'n').map(s => s.id), why = { ...reasons }, opened = new Set();
   const open = () => slots.filter(s => !order.includes(s.id) && !cant.includes(s.id));
@@ -38,7 +38,7 @@ export function rankBoard(poll, answers = {}, reasons = {}, { tz, colours = null
 
   const lead = h('p.lead', { role: 'status' }), area = h('div.rank-area'), under = h('div');
   const el = h('div.board.ranking', h('ol.how', layout.how.map(t => h('li', t))),
-    h('p.quiet', `You can add a reason to any time you rank or can’t attend.${kind === 'sort' ? '' : ' Times you leave out count as no preference.'}`), h('div.lead-row', lead, colours), area, under);
+    h('p.quiet', `You can add a reason to any time you rank or can’t attend.${kind === 'sort' ? '' : ' Times you leave out count as no preference.'}`), h('div.lead-row', lead), area, under);
   holdPage(el);
 
   const drop = (list, id) => { const i = list.indexOf(id); if (i >= 0) list.splice(i, 1); };
@@ -205,7 +205,7 @@ export function rankDemo(kind, choose) {
   const slot = (id, n, from, to) => ({ id, start: day(n).setHours(from, 0, 0, 0), end: day(n).setHours(to, 0, 0, 0) });
   const poll = { type: 'rank', rankBy: kind, slots: [slot('a', 0, 9, 10), slot('b', 0, 14, 16), slot('c', 1, 11, 12), slot('d', 2, 9, 11), slot('e', 2, 13, 14)] };
   const others = [{ name: 'Bo', answers: { b: 1, d: 2, a: 3, e: 4, c: 'n' }, reasons: { b: 'Straight after lunch suits me', c: 'I teach on Tuesday mornings' } }, { name: 'Cy', answers: { d: 1, b: 2, e: 3, a: 'n' }, reasons: { a: 'School run' } }, { name: 'Di', answers: { d: 1, a: 2, b: 3, c: 4 }, reasons: { d: 'I am in the building already' } }];
-  const b = rankBoard(poll, {}, {}, { tz, colours: swatches }), body = h('div');
+  const b = rankBoard(poll, {}, {}, { tz }), body = h('div');
   const tabs = ['Respondent view', 'Organiser view'].map((t, i) => h('button', { type: 'button', onclick: () => turn(i) }, t));
   function turn(i) {
     tabs.forEach((t, j) => t.setAttribute('aria-pressed', String(i === j))); box.scrollTop = 0;

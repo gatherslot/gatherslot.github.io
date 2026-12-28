@@ -4,7 +4,7 @@ import * as S from './slots.js';
 import { calendar } from './calendar.js';
 import { emailTable } from './emails.js';
 import { answerCalendar, board, icon } from './board.js';
-import { forDark, isDark, shade, swatches, themeSwitch } from './display.js';
+import { display, forDark, isDark, shade } from './display.js';
 import { LAYOUTS, rankBoard, rankCell, rankDemo, rankResults, rankSummary } from './rank.js';
 import { OTHERS, bestDates, dateCalendar, dateExample, dateRange, dateResults, dateSummary } from './dates.js';
 import { allocation } from './allocation.js';
@@ -56,11 +56,11 @@ function chrome(poll) {
   const u = db.user();
   brand(poll?.colour);
   top.replaceChildren(
-    poll?.logo ? h('img.logo', { src: poll.logo, alt: poll.organiser || 'Logo' }) : h('a.home', { href: '#/' }, h('img', { src: 'icon.svg?v=4', alt: '', width: 30, height: 30 }), 'GatherSlot'),
+    poll?.logo ? h('img.logo', { src: poll.logo, alt: poll.organiser || 'Logo' }) : h('a.home', { href: '#/' }, h('img', { src: 'icon.svg?v=4', alt: '', width: 30, height: 30 }), 'GatherSlot'), display,
     poll ? '' : u ? h('nav', h('a', { href: '#/' }, 'My polls'), h('button.link', { onclick: act(async () => { await db.signOut(); go('#/'); }) }, 'Sign out'))
       : h('nav', h('a', { href: '#/signin' }, 'Sign in')));
   links.replaceChildren(h('a', { href: '#/privacy' }, 'Privacy'), poll ? h('a', { href: '#/' }, 'Set up your own poll') : '');
-  if (!links.isConnected) foot.replaceChildren(links, themeSwitch);
+  if (!links.isConnected) foot.replaceChildren(links);
 }
 
 /** Every way to sign in, with the email form folded away until it is wanted. */
@@ -166,13 +166,13 @@ function landing() {
     tabs.forEach(t => t.setAttribute('aria-pressed', String(t.dataset.type === k)));
     const [, rest, answers] = examples[k], poll = { type: k, ...rest };
     const fill = (...parts) => box.replaceChildren(h('p.uses', h('b', 'Suitable for '), `${USES[k]}.`), ...parts.filter(Boolean));
-    if (k === 'dates') return fill(...dateExample(swatches));
+    if (k === 'dates') return fill(...dateExample());
     if (k === 'cascade') return fill(cascadeExample());
-    if (k === 'rank') ranking = rankBoard(poll, given.answers, given.reasons, { tz, colours: swatches });
+    if (k === 'rank') ranking = rankBoard(poll, given.answers, given.reasons, { tz });
     // On the home page these are two remarks and not steps to follow.
     ranking?.el.querySelector('.how').replaceWith(h('div.how', LAYOUTS[rest.rankBy].how.map(t => h('p', t))));
     fill(CHOOSE[k] && h('p.lead', `${CHOOSE[k]} ${SHARED[k]} ${FULL}`),
-      (ranking ?? board(poll, answers, { tz, left: left[k], wait: rest.waitlist ? wait : null, views: k === 'booking' ? 'calendar' : true, colours: k === 'poll' && swatches })).el);
+      (ranking ?? board(poll, answers, { tz, left: left[k], wait: rest.waitlist ? wait : null, views: k === 'booking' ? 'calendar' : true })).el);
   }
   turn('poll');
   show('', h('div.landing',
@@ -462,7 +462,7 @@ async function manage(id, seen = null) {
   async function editPerson(r) {
     const answers = { ...(r?.answers ?? {}) }, name = h('input', { value: r?.name ?? '', maxlength: 80, required: true }), comment = h('textarea', { rows: 2, maxlength: 1000, value: r?.comment ?? '' });
     const [claims, waiting] = await Promise.all([db.getClaims(id), poll.waitlist ? db.getWaiting(id) : []]), left = s => S.spacesLeft(poll, s, claims, waiting, r?.id);
-    const b = isDates ? dateCalendar(poll, answers, { colours: null }) : isRank ? rankBoard(poll, answers, r?.reasons, { tz }) : board(poll, answers, { tz, left, wait: waitOf(poll, () => [claims, waiting], r?.id) });
+    const b = isDates ? dateCalendar(poll, answers) : isRank ? rankBoard(poll, answers, r?.reasons, { tz }) : board(poll, answers, { tz, left, wait: waitOf(poll, () => [claims, waiting], r?.id) });
     const box = h('dialog', { onclose: () => box.remove() }, h('h2', r ? `Edit ${r.name}` : 'Add a person'), field('Name', name),
       b.el, field('Comment', comment),
       h('div.acts', h('button.primary', { onclick: act(async () => {
@@ -524,8 +524,7 @@ async function manage(id, seen = null) {
       h('button', { disabled: !responses.length, onclick: () => download(`${file}.csv`, S.toCsv(S.resultRows(poll, responses, tz)), 'text/csv;charset=utf-8') }, 'Download CSV'),
       h('button', { disabled: !responses.length, onclick: exportXlsx }, 'Download Excel'), h('button', { onclick: act(redo) }, 'Refresh'))),
     isRank && responses.length > 0 && [rankResults(poll, responses, tz), allocated, h('h2', 'Individual rankings')],
-    (isPoll || isRank) && responses.length > 0 && h('div.palette', swatches),
-    responses.length ? (isDates ? dateResults(poll, responses, { edit: editPerson, remove: removePerson, colours: swatches }) : table) : h('p', 'No responses yet. Share the link to start collecting them.'),
+    responses.length ? (isDates ? dateResults(poll, responses, { edit: editPerson, remove: removePerson }) : table) : h('p', 'No responses yet. Share the link to start collecting them.'),
     proposals.length > 0 && [h('h2', 'Proposed alternatives'), h('p.quiet', 'These count in the results above. “Add to the poll” makes a proposal a normal time and keeps its answers.'), h('ul.slots.proposed', S.sortSlots(proposals).map(p => { const t = totals.get(p.id); return h('li', h('span', S.fmtSlot(p, tz), h('small', `Proposed by ${p.by}. ${t.y} yes, ${t.m} if need be, ${t.n} no.`), p.note && h('small', p.note)),
       h('button.link', { 'aria-label': `Add ${S.fmtSlot(p, tz)} to the poll`, onclick: act(async () => { await db.acceptProposals(stored, [p]); toast('Added to the poll.'); await redo(); }) }, 'Add to the poll'),
       h('button.link', { 'aria-label': `Remove ${S.fmtSlot(p, tz)}`, onclick: act(async () => { if (!confirm(`Remove the proposal by ${p.by}?`)) return; await db.removeProposal(id, p.doc); await redo(); }) }, 'Remove')); }))],
@@ -580,7 +579,7 @@ async function respond(id, token = '', code = '') {
   const proposing = open && poll.type === 'poll' && poll.proposals && proposalForm({ zone: () => tz, listed: () => poll.slots, room: () => db.MAX_PROPOSALS - poll.slots.filter(s => s.mine).length,
     add: list => { list.forEach(s => { poll.slots.push({ ...s, label: S.labelOf(s, tz), by: 'you', mine: true, unsent: true }); answers[s.id] = 'y'; }); b.draw(); toast(`${list.length === 1 ? 'Added' : `${list.length} times added`} with the answer yes. Submit your response to share ${list.length === 1 ? 'it' : 'them'}.`); } });
   const below = s => proposalLine(s, { counts: s.unsent ? null : counts(s), remove: open && s.mine && (() => { poll.slots.splice(poll.slots.indexOf(s), 1); if (!s.unsent) back.push(s.doc); delete answers[s.id]; b.draw(); }) });
-  const b = isRank && !open ? { el: closedRanking, setZone: z => { readTz = z; drawClosed(); } } : isRank ? rankBoard(poll, answers, mine?.reasons, { tz, colours: swatches }) : board(poll, answers, { tz, left, readonly: !open, isNew: s => !!mine && !s.mine, views: true, colours: poll.type === 'poll' ? swatches : null, wait: waitOf(poll, () => [claims, waiting], db.guestId()), below, after: proposing && proposing.el });
+  const b = isRank && !open ? { el: closedRanking, setZone: z => { readTz = z; drawClosed(); } } : isRank ? rankBoard(poll, answers, mine?.reasons, { tz }) : board(poll, answers, { tz, left, readonly: !open, isNew: s => !!mine && !s.mine, views: true, wait: waitOf(poll, () => [claims, waiting], db.guestId()), below, after: proposing && proposing.el });
   const calendarButtons = list => addToCalendar(poll, list, linkFor(id), { tz });
   const givenId = isRank && mine ? await db.getAllocated(id) : null, given = poll.slots.find(s => s.id === givenId), allocatedBox = h('div');
 
@@ -693,7 +692,7 @@ async function respondDates(poll, token, intro) {
       open && poll.deadline && h('p', `Answer by ${S.fmtMoment(poll.deadline, S.localZone())}`),
       !editing && mine && h('div.al-issue.ok', h('b', 'Response submitted'), h('p', `${mine.name}, this is your response. ${open ? 'To change it, open the same link again in this browser.' : ''}`), open && h('div.acts', h('button', { type: 'button', onclick: () => { editing = true; draw(); } }, 'Edit response'))),
       editing && h('p.lead', 'Press a date once for available, twice for maybe and three times for not available. A fourth press clears it.'),
-      dateCalendar(poll, answers, { readonly: !editing, others, colours: swatches }).el,
+      dateCalendar(poll, answers, { readonly: !editing, others }).el,
       !editing && mine && [dateSummary(poll, mine.answers), mine.comment && h('p.desc', h('b', 'Comment: '), mine.comment)],
       editing && h('form.answer', { onsubmit: e => e.preventDefault() }, field('Your name', name), poll.comments && field('Comment (optional)', comment), h('p.quiet', `You can leave a date empty if you do not know yet. ${what}`),
         h('div.acts', h('button.primary.big', { type: 'button', onclick: submit }, 'Submit response'), mine && h('button.big', { type: 'button', onclick: cancel }, 'Cancel'))),

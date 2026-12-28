@@ -139,17 +139,23 @@ dialog { background: var(--page); border: 2px solid var(--ink); border-radius: 3
 @keyframes lock { 0%, 61.9% { opacity: 0; transform: scale(1); } 62% { opacity: 1; transform: scale(1.1); } 64% { opacity: 1; transform: scale(1.45); } 69%, 92% { opacity: 1; transform: scale(1); } 92.1%, to { opacity: 0; transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .loader .swirl, .loader rect, .loader path { animation: none; } }
 
-/* Swatches next to the answers that flip to the next set of answer colours, and a block in the footer that knocks between sun and moon. */
-.links { display: flex; flex-wrap: wrap; gap: 8px 24px; } .theme { margin-left: auto; }
-.lead-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 22px 0 6px; } .lead-row .lead { margin: 0; line-height: 1.3; } .sets { flex: none; margin-left: auto; } .lead-row + div > .day:first-child { margin-top: 14px; } .palette { display: flex; margin: 12px 0; } .palette .sets { margin: 0; }
-.sets { width: 192px; height: 46px; padding: 4px 10px; gap: 10px; border-color: var(--edge); font-size: 15px; line-height: 1.15; justify-content: flex-start; text-align: left; white-space: nowrap; }
-/* One dot for each set, to show that there are more and which one this is. */
-.dots { display: grid; gap: 3px; margin-left: auto; } .dots i { width: 4px; height: 4px; border-radius: 50%; background: var(--edge); } .dots .here { background: var(--brand); }
+/* The button in the header, with the answer colours on its sliders, and the panel it opens. In there, a block knocks between sun and moon. */
+.links { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.lead-row { margin: 22px 0 6px; } .lead-row .lead { margin: 0; line-height: 1.3; } .lead-row + div > .day:first-child { margin-top: 14px; }
+header { position: relative; } .display { margin-left: auto; } .sliders { width: 50px; height: 44px; padding: 0; border-color: var(--edge); } .sliders[aria-expanded=true] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.sliders .pic svg { width: 32px; height: 32px; fill: none; stroke: var(--soft); stroke-width: 1.3; stroke-linecap: round; } .sliders circle { stroke-width: .9; }
+.sliders .y { fill: var(--yes); stroke: color-mix(in srgb, var(--yes) 62%, var(--yes-ink)); } .sliders .m { fill: var(--maybe); stroke: color-mix(in srgb, var(--maybe) 62%, var(--maybe-ink)); } .sliders .n { fill: var(--no); stroke: color-mix(in srgb, var(--no) 62%, var(--no-ink)); }
+.display-panel { position: absolute; right: 0; top: calc(100% + 6px); z-index: 10; width: min(300px, 100%); padding: 12px 12px 10px; border: 1px solid var(--ink); border-radius: 3px; background: var(--page); box-shadow: 0 10px 28px rgb(0 0 0 / .22); } .display-panel[hidden] { display: none; }
+.display-panel h2 { margin: 0 0 8px; font-size: 16px; } .display-panel [aria-pressed] { width: 100%; min-height: 46px; padding: 0 10px; gap: 12px; justify-content: flex-start; border: 0; background: none; } .display-panel [aria-pressed]:focus-visible { outline-offset: -3px; }
+.display-panel [aria-pressed]:hover { background: var(--faint); } .display-panel [aria-pressed=true], .display-panel [aria-pressed=true]:hover:not(:disabled) { background: var(--pick); color: var(--pick-ink); font-weight: 600; }
+.mode { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--line); font-weight: 600; }
+@media (max-width: 760px) { .display-panel { top: calc(100% - 4px); } } @media (max-width: 380px) { header { gap: 10px; } header nav { gap: 12px; } }
 .trio { display: flex; gap: 3px; } .trio i { width: 11px; height: 20px; border: 1px solid var(--edge); border-radius: 2px; background: var(--yes); } .trio i:nth-child(2) { background: var(--maybe); } .trio i:nth-child(3) { background: var(--no); }
+/* The standard colours again, for their row in the panel while another set is in use. */
+.trio[data-answers=standard] { --yes: #a9dcb1; --maybe: #fbdc85; --no: #f6bfb6; } .trio[data-theme=dark][data-answers=standard] { --yes: #1f6b3a; --maybe: #7a5a00; --no: #8a2f24; }
 /* A light grey line around small dark blocks makes their colour look different from the answers. */
 /* A light outline of the same colour on all three: next to each other on a dark page, colours of different brightness look as if they were not level. */
 [data-theme=dark] .trio i { border-color: var(--ink); }
-.flip i { animation: flip .28s ease-out both; } .flip i:nth-child(2) { animation-delay: .09s; } .flip i:nth-child(3) { animation-delay: .18s; } @keyframes flip { from { transform: scaleX(0); } }
 .theme { position: relative; display: grid; grid-template-columns: 40px 40px; width: 82px; height: 44px; padding: 0; border-color: var(--edge); color: var(--soft); } .pic { display: grid; place-items: center; position: relative; } .pic svg { width: 20px; height: 20px; }
 .brick { position: absolute; left: 3px; top: 4px; width: 34px; height: 34px; border-radius: 2px; background: #9fb0e6; } .theme[aria-checked=true] .brick { transform: translateX(40px); } .theme[aria-checked=false] .brick + .pic, .theme[aria-checked=true] .pic:last-child { color: #14224f; }
 .hit .brick { animation: to-sun .38s; } .hit[aria-checked=true] .brick { animation-name: to-moon; }
@@ -161,7 +167,7 @@ dialog { background: var(--page); border: 2px solid var(--ink); border-radius: 3
    themselves move, on the root, so that everything stays in step. A browser that does not know @property changes at once. */
 @property --page { syntax: '<color>'; inherits: true; initial-value: #000; } @property --raise { syntax: '<color>'; inherits: true; initial-value: #000; } @property --line { syntax: '<color>'; inherits: true; initial-value: #000; } @property --faint { syntax: '<color>'; inherits: true; initial-value: #000; } @property --stripe { syntax: '<color>'; inherits: true; initial-value: #000; } @property --edge { syntax: '<color>'; inherits: true; initial-value: #000; } @property --hours { syntax: '<color>'; inherits: true; initial-value: #000; } @property --yes { syntax: '<color>'; inherits: true; initial-value: #000; } @property --maybe { syntax: '<color>'; inherits: true; initial-value: #000; } @property --no { syntax: '<color>'; inherits: true; initial-value: #000; } @property --ink { syntax: '<color>'; inherits: true; initial-value: #000; } @property --soft { syntax: '<color>'; inherits: true; initial-value: #000; } @property --danger { syntax: '<color>'; inherits: true; initial-value: #000; } @property --brand { syntax: '<color>'; inherits: true; initial-value: #000; } @property --on-brand { syntax: '<color>'; inherits: true; initial-value: #000; } @property --yes-ink { syntax: '<color>'; inherits: true; initial-value: #000; } @property --maybe-ink { syntax: '<color>'; inherits: true; initial-value: #000; } @property --no-ink { syntax: '<color>'; inherits: true; initial-value: #000; }
 .switching { --flip: .1s; transition: --page .24s linear, --raise .24s linear, --line .24s linear, --faint .24s linear, --stripe .24s linear, --edge .24s linear, --hours .24s linear, --yes .24s linear, --maybe .24s linear, --no .24s linear, --ink 0s var(--flip), --soft 0s var(--flip), --danger 0s var(--flip), --brand 0s var(--flip), --on-brand 0s var(--flip), --yes-ink 0s var(--flip), --maybe-ink 0s var(--flip), --no-ink 0s var(--flip); } .switching[data-theme=dark] { --flip: .14s; }
-@media (prefers-reduced-motion: reduce) { .switching { transition: none; } .flip i, .hit .brick { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .switching { transition: none; } .hit .brick { animation: none; } }
 
 /* Rankings. The first choice has the strongest colour, and each next one is paler: js/display.js works out --rank. */
 .how { margin: 18px 0 8px; padding-left: 26px; max-width: 68ch; } .how li { margin: 4px 0; padding-left: 4px; } .how li::marker { font-weight: 700; } .landing .how { padding-left: 0; } .landing .how p { margin: 4px 0; } .ranking > .quiet { margin: 0; }
@@ -225,7 +231,6 @@ dialog { background: var(--page); border: 2px solid var(--ink); border-radius: 3
 :root { --pick: #9fb0e6; --pick-ink: #14224f; --deep: #2340a8; }
 [data-theme=dark] { --deep: #9fb0e6; }
 [data-theme=dark] .link { color: #9fb0e6; }
-.palette { display: flex; justify-content: flex-end; margin: 0 0 10px; }
 dialog.ask { width: min(460px, 94vw); max-height: 92vh; overflow: auto; } .ask .acts { margin-top: 16px; } .ask input, .ask select { width: 100%; }
 .link.gone { color: #a11b1b; margin-top: 16px; } [data-theme=dark] .link.gone { color: #f5a99e; }
 /* Safari on an iPhone adds padding and borders to the width of a date, so those go on the box around it. */
@@ -287,7 +292,6 @@ h3.todo { margin: 22px 0 0; } .private { max-width: 640px; }
 .slot.three { max-width: 560px; } .slot.three .pick { padding: 0 6px; } .idbox { text-transform: uppercase; font-size: 20px; max-width: 320px; }
 /* The home page example of cascading bookings: blocks that point to the next person. The fill is the background, with the outline as a larger shape behind it. */
 .hatch { height: 50px; width: calc(100% - var(--gap)); border: 1px solid var(--edge); background: repeating-linear-gradient(135deg, var(--edge) 0 1.5px, transparent 1.5px 9px); } .hatch.s2 { grid-column: span 2; }
-.casc .palette { margin-top: 14px; }
 .casc { --tip: 8px; --gap: 4px; } .fl-row { display: grid; grid-template-columns: 96px repeat(3, minmax(0, 1fr)); align-items: center; margin-top: 8px; } .fl-head { font-size: 16px; margin-top: 18px; } /* Marks and names sit midway between the square corners of a block. Blocks with a notch are centred from the notch to the tip or the edge. */ .fl-head b + b { text-align: center; padding-right: var(--gap); } .fl-head b:nth-child(n+3) { padding: 0 0 0 calc(var(--tip) - var(--gap)); } .fl-row > .seg:nth-child(n+3) { --mid: calc(var(--tip) / 2); }
 .seg, .seg:hover:not(:disabled) { --in: 0px; --out: 0px; position: relative; z-index: 0; height: 50px; min-height: 0; padding: 0; border: 0; border-radius: 0; background: var(--page); font-size: 16px; width: calc(100% - var(--gap) + var(--out)); clip-path: polygon(0 0, calc(100% - var(--out)) 0, 100% 50%, calc(100% - var(--out)) 100%, 0 100%, var(--in) 50%); }
 .seg::before, .seg::after { content: ''; position: absolute; z-index: -1; inset: 0; clip-path: inherit; background: var(--edge); } .seg::after { inset: 1px; background: inherit; } .seg.on, .seg.on:hover:not(:disabled) { --in: var(--tip); } .seg.pass, .seg.pass:hover:not(:disabled) { --out: var(--tip); }
