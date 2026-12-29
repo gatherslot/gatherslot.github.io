@@ -70,6 +70,10 @@ test('a sign-up sheet says how many places are left', async () => {
   assert.deepEqual((await a.locator('.slot .pick').allInnerTexts()).map(t => t.trim()), ['3 of 3 left', '1 of 1 left', 'Free']);
   await pick(a, 0).click(); assert.match(await pick(a, 0).innerText(), /Selected\s+2 of 3 left/); await send(a, 'Ann'); await says(b, 0, '2 of 3 left');
   await b.setViewportSize({ width: 320, height: 700 }); await pick(b, 1).click(); await shot(b, 'b2-places'); assert.equal(await b.locator('.slot .time').nth(1).evaluate(e => getComputedStyle(e).backgroundColor), 'rgb(159, 176, 230)'); await b.getByRole('button', { name: 'Calendar', exact: true }).click(); await b.locator('.ev', { hasText: '2 left' }).waitFor(); await shot(b, 'b2-places-calendar');
+  // The first press on the calendar only highlights a time. The next ones take the place or give it up, and the chosen times are listed below it.
+  { const ev = i => b.locator('button.ev').nth(i), rows = b.locator('.chosen .slot'), n = await rows.count(), free = await b.locator('button.ev[aria-pressed=false]:enabled').first().getAttribute('data-id'), it = b.locator(`button.ev[data-id="${free}"]`); assert.ok(await ev(0).isVisible());
+    await it.click(); assert.equal(await it.getAttribute('aria-pressed'), 'false'); assert.equal(await rows.count(), n); await b.getByText('Press it again to select it.').waitFor(); await shot(b, 'b2-highlight'); await it.click(); assert.equal(await it.getAttribute('aria-pressed'), 'true'); assert.equal(await rows.count(), n + 1); await it.click(); assert.equal(await it.getAttribute('aria-pressed'), 'false'); assert.equal(await rows.count(), n);
+    await it.click(); await b.locator(`.chosen .slot[data-id="${free}"] button`).click(); assert.equal(await it.getAttribute('aria-pressed'), 'false'); assert.equal(await b.evaluate(() => document.activeElement.dataset.id), free); }
   await b.locator('.ev[data-a=mine]').click(); await shot(b, 'b2-mine-open'); await b.getByRole('button', { name: 'Display settings' }).click(); await b.getByRole('switch', { name: 'Dark mode' }).click(); await b.keyboard.press('Escape'); await b.waitForTimeout(400); await shot(b, 'b2-dark');
   await org.getByText('1 of 3 taken').waitFor();
 });
@@ -88,5 +92,16 @@ test('the organiser’s page notices a place that was given up while it was load
   let release; const held = new Promise(r => { release = r; }); await org.route('**/js/live.js', async r => { await held; await r.continue(); });
   await org.reload(); await org.getByText('1 of 2 taken').waitFor(); await a.getByRole('button', { name: 'Edit response' }).click(); await pick(a, 0).click(); await pick(a, 1).click(); await send(a, 'Ann');
   assert.equal(await org.getByText('1 of 2 taken').count(), 1); release(); await org.getByText('0 of 2 taken').waitFor(); await org.unroute('**/js/live.js');
+});
+test('a row changes in one movement from the point pressed, also when it is cleared', async () => {
+  const url = await poll('Spread', /^Booking page/), p = await open(url), row = i => p.locator('.slot[data-id]').nth(i);
+  // Stops the movement halfway and returns what is on top: the row as it is now, over one copy of how it was, with nothing that shows through.
+  const press = async (i, name) => { await pick(p, i).click(); await p.evaluate(() => document.getAnimations().forEach(a => { a.pause(); a.currentTime = 90; })); await shot(p, `b3-${name}`);
+    const now = await p.evaluate(() => [...document.querySelectorAll('.spreading')].map(e => { const c = document.querySelector(`[data-of="${e.dataset.id}"]`), a = e.getBoundingClientRect(), b = c.getBoundingClientRect(); return [e.dataset.a, c.dataset.a, e.getAnimations().length, getComputedStyle(e).backgroundColor === getComputedStyle(document.body).backgroundColor, Math.abs(a.left - b.left) + Math.abs(a.top - b.top) + Math.abs(a.width - b.width) + Math.abs(a.height - b.height) < 1, c.inert]; }));
+    await p.evaluate(() => document.getAnimations().forEach(a => a.finish())); await p.waitForFunction(() => !document.querySelector('.before, .spreading')); return now; };
+  assert.deepEqual(await press(0, 'select'), [['mine', '', 1, true, true, true]]); assert.deepEqual(await press(1, 'move'), [['', 'mine', 1, true, true, true], ['mine', '', 1, true, true, true]]); assert.deepEqual(await press(1, 'clear'), [['', 'mine', 1, true, true, true]]);
+  // Two quick presses leave no copy behind, and people who prefer less motion see the change at once.
+  await pick(p, 2).click(); await pick(p, 2).click(); await p.waitForFunction(() => !document.querySelector('.before, .spreading')); assert.equal(await row(2).getAttribute('data-a'), '');
+  await p.emulateMedia({ reducedMotion: 'reduce' }); await pick(p, 2).click(); assert.equal(await p.locator('.before').count(), 0); assert.equal(await row(2).getAttribute('data-a'), 'mine');
 });
 test('no page errors', () => assert.deepEqual(errors, []));

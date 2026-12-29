@@ -1,4 +1,5 @@
-import { h } from './dom.js';
+import { dialog } from './allocation.js';
+import { h, toast } from './dom.js';
 import * as S from './slots.js';
 import { ANSWERS, WAITING, dayGrid, fmtClock, fmtTime, groupByDay, isLong, sortSlots } from './slots.js';
 import { week } from './week.js';
@@ -11,18 +12,41 @@ export function icon(answer) {
   return box;
 }
 
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+/**
+ * Runs `change` and lets each row of `box` that looks different afterwards spread over a copy of how it looked before, from the point `at` in the row `pressed`.
+ * Selecting, clearing and joining a waiting list are the same single movement. The copy comes last, so that it does not move the rows.
+ */
+function spread(box, change, pressed = null, at = null) {
+  const rows = calm.matches || !box.isConnected ? [] : [...box.querySelectorAll('.slot[data-id]')].map(el => ({ el, was: el.dataset.a, copy: el.cloneNode(true) }));
+  change();
+  for (const { el, was, copy } of rows) {
+    if (el.dataset.a === was || !el.isConnected) continue;
+    el.getAnimations().forEach(a => a.cancel()); box.querySelectorAll(`[data-of="${el.dataset.id}"]`).forEach(c => c.remove());
+    box.style.position = 'relative'; const b = el.getBoundingClientRect(), o = box.getBoundingClientRect(), press = el === pressed && at;
+    for (const k of ['role', 'aria-label', 'data-id']) copy.removeAttribute(k);
+    copy.dataset.of = el.dataset.id; copy.inert = true; copy.setAttribute('aria-hidden', 'true'); copy.classList.add('before');
+    Object.assign(copy.style, { left: `${b.left - o.left}px`, top: `${b.top - o.top}px`, right: `${o.right - b.right}px`, height: `${b.height}px` }); box.append(copy); el.classList.add('spreading');
+    const x = press ? at.x - b.left : b.width * .7, y = press ? at.y - b.top : b.height / 2, far = Math.ceil(Math.hypot(Math.max(x, b.width - x), Math.max(y, b.height - y))), time = { duration: 420, easing: 'cubic-bezier(.2, .7, .2, 1)' };
+    const path = el.querySelector('.pick:not([hidden]) svg path');
+    if (path) { path.setAttribute('pathLength', 1); path.animate([{ strokeDasharray: 1, strokeDashoffset: 1 }, { strokeDasharray: 1, strokeDashoffset: 0 }], { ...time, duration: 290, delay: 130, fill: 'backwards' }); }
+    const end = () => { copy.remove(); if (!box.querySelector(`[data-of="${el.dataset.id}"]`)) el.classList.remove('spreading'); };
+    el.animate([{ clipPath: `circle(0px at ${x}px ${y}px)` }, { clipPath: `circle(${far}px at ${x}px ${y}px)` }], time).finished.then(end, end);
+  }
+}
+
 /**
  * The answer board: one equal row per time, grouped by day. In a poll every row has a button for
  * each answer; for sign-up sheets and bookings there is a single button that takes the place.
  * The row fills with the colour of the answer. With `views` people can switch to a calendar (or start there, with 'calendar'), where
- * they pick a time and answer it in the same kind of row underneath. If there are times on several
+ * a first press highlights a time and the next one takes or gives up the place, with the chosen times listed underneath. In a poll they pick a time and answer it in the same kind of row there. If there are times on several
  * days, there is also a grid, where each press on a time moves on to the next answer.
  * `wait` is for waiting lists: { count(slot), place(slot) } with the others who wait and one's own place in line.
  * Proposed times have a `by` and come last, each with `below(slot)`, and `after` closes the list.
  */
 export function board(poll, answers, { tz, left = () => null, readonly = false, isNew = () => false, views = false, wait = null, below = null, after = null }) {
   const isPoll = poll.type === 'poll', days = h('div'), rows = new Map(), choices = isPoll && !readonly;
-  let view = views === 'calendar' ? views : 'list', cal = null, picked = null, table = null;
+  let view = views === 'calendar' ? views : 'list', cal = null, picked = null, table = null, chosen = null;
   const cells = new Map();
 
   const full = s => left(s) === 0 && !answers[s.id];
@@ -36,7 +60,7 @@ export function board(poll, answers, { tz, left = () => null, readonly = false, 
   /** How many places are left on a sign-up sheet, counting the one just chosen. On a booking page there is only ever one. */
   const places = s => (poll.type === 'signup' && s.places ? `${Math.max(0, left(s) - (answers[s.id] === 'y' ? 1 : 0))} of ${s.places} left` : '');
   function refresh(s) {
-    cal?.refresh(s); refreshCell(s);
+    cal?.refresh(s); refreshCell(s); drawChosen(); if (s === picked) describe();
     if (!rows.has(s.id)) return;
     const { el, picks } = rows.get(s.id), a = answers[s.id];
     el.dataset.a = look(s);
@@ -73,7 +97,7 @@ export function board(poll, answers, { tz, left = () => null, readonly = false, 
   function row(s, title = null) {
     const picks = new Map();
     if (choices) for (const [k, t] of Object.entries(ANSWERS)) picks.set(k, h('button.pick', { type: 'button', 'data-pick': k, onclick: () => press(s, k) }, icon(k), t));
-    else picks.set('y', readonly ? h('div.pick.wide') : h('button.pick.wide', { type: 'button', onclick: () => press(s, 'y') }));
+    else picks.set('y', readonly ? h('div.pick.wide') : h('button.pick.wide', { type: 'button', onclick: e => spread(days, () => press(s, 'y'), el, e.detail ? { x: e.clientX, y: e.clientY } : null) }));
     const el = h('div.slot', { role: 'group', 'data-id': s.id, 'aria-label': `${fmtTime(s, tz)}${s.label ? `, ${s.label}` : ''}` },
       (labelled || title) && h('span.label', { title: title || s.label || null }, [choices && isNew(s) && !answers[s.id] ? 'New time' : '', title || s.label].filter(Boolean).join(': ')),
       h('span.time', s.allDay ? h('b', 'All day') : [h('b', fmtClock(s.start, tz)), ' ', h('small', `to ${fmtClock(s.end, tz)}`)]), wait && !readonly && h('div.pick.shut', 'Full'), [...picks.values()]);
@@ -92,13 +116,46 @@ export function board(poll, answers, { tz, left = () => null, readonly = false, 
         choices && h('button.link', { type: 'button', 'aria-label': `Yes to all of ${d.label}`, onclick: () => d.slots.forEach(s => set(s, 'y')) }, 'Yes to all')), d.slots.map(s => row(s)))),
       ...(extra.length ? [h('section.day.tall', { style: { '--lines': 1, '--wide-lines': 1 }, 'aria-label': 'Proposed alternatives' }, h('div.day-head', h('h3', 'Proposed alternatives')), extra.map(s => [row(s, title(s)), below?.(s)]))] : []));
   }
+  /** The times that were pressed on the calendar of a sign-up sheet or booking page, each in a row of its own. */
+  function drawChosen() {
+    if (!chosen) return;
+    const list = sortSlots(poll.slots).filter(s => answers[s.id]), now = list.map(s => s.id).join();
+    if (chosen.now === now) return;
+    const from = chosen.el.contains(document.activeElement) && document.activeElement.closest('.slot').dataset.id;
+    chosen.now = now; rows.clear();
+    chosen.el.replaceChildren(h('div.day-head', h('h3', 'Your selection')), ...(list.length ? groupByDay(list, tz).map(d => [h('p.pick-day', longDate(d.slots[0])), d.slots.map(s => row(s))]).flat(2) : [h('p.quiet', 'No time selected yet.')]));
+    // A row that was pressed is gone, so the keyboard continues at that time on the calendar.
+    if (from) (rows.get(from)?.el.querySelector('button') ?? days.querySelector(`.ev[data-id="${from}"]`))?.focus();
+  }
+  /** What the next press on the highlighted time does: [a word on the time itself, the sentence under the calendar]. */
+  const next = s => (answers[s.id] === 'w' ? ['', 'Press it again to leave the waiting list.'] : answers[s.id] ? ['', 'Press it again to clear it.'] : !full(s) ? ['Select', 'Press it again to select it.'] : wait ? ['Join', 'Press it again to join the waiting list.'] : ['Full', 'Choose another time.']);
+  /** Says under the calendar which time is highlighted. */
+  function describe() {
+    if (chosen) chosen.at.replaceChildren(...(picked ? [h('b', `${longDate(picked)}, ${fmtTime(picked, tz)}`), `${picked.label ? `, ${picked.label}` : ''}. ${word(picked)}. ${next(picked)[1]}`] : ['Press a time to highlight it. Press it again to select it.']));
+  }
+  /** On a calendar the first press only highlights a time, and the next one selects or clears it. A full time asks before anyone joins its waiting list. */
+  function pressTime(s) {
+    if (picked !== s) { const was = picked; picked = s; if (was) cal.refresh(was); cal.refresh(s); return describe(); }
+    if (!full(s)) return press(s, 'y');
+    if (!wait) return toast('This time is full. Choose another time.');
+    const n = wait.count(s), other = poll.type === 'booking' && poll.slots.find(x => answers[x.id]);
+    const d = dialog('This time is full', `${longDate(s)}, ${fmtTime(s, tz)}${s.label ? `, ${s.label}` : ''}. ${n === 1 ? '1 person is' : `${n || 'No'} people are`} on the waiting list.${other ? ` If you join it, your ${answers[other.id] === 'w' ? 'place on the waiting list for' : 'selection of'} ${longDate(other)}, ${fmtTime(other, tz)} is cleared.` : ''}`,
+      h('div.acts', h('button.primary', { type: 'button', onclick: () => { d.shut(); if (full(s)) press(s, 'y'); } }, 'Join waiting list'), h('button', { type: 'button', onclick: () => d.shut() }, 'Cancel')));
+  }
   function drawCalendar() {
+    if (!isPoll) {
+      cal = week(poll.slots, { tz, onpick: pressTime, state: s => ({ a: look(s), text: `${word(s)}${full(s) && wait ? `, ${wait.count(s)} waiting` : ''}${s === picked ? `. ${next(s)[1]}` : ''}`, pressed: !!answers[s.id], at: s === picked,
+        mark: s === picked && next(s)[0] ? h('small', next(s)[0]) : answers[s.id] === 'w' && wait ? h('small', S.nth(wait.place(s))) : full(s) ? h('small', 'Full') : !answers[s.id] && places(s) ? h('small', `${left(s)} left`) : icon(answers[s.id]) }) });
+      chosen = { el: h('div.chosen', { role: 'group', 'aria-label': 'Your selection' }), now: null, at: h('p.cal-at', { role: 'status' }) };
+      days.replaceChildren(cal.el, chosen.at, key(poll, true), chosen.el);
+      describe(); return drawChosen();
+    }
     const panel = h('div.answer-here');
     const pick = s => {
       picked = s; rows.clear(); cal.select(s);
       panel.replaceChildren(h('div.day-head', h('h3', longDate(s))), row(s));
     };
-    cal = week(poll.slots, { tz, onpick: pick, state: s => ({ a: look(s), text: isPoll ? ANSWERS[answers[s.id]] ?? 'Not answered' : word(s), mark: full(s) ? h('small', 'Full') : !answers[s.id] && places(s) ? h('small', `${left(s)} left`) : icon(answers[s.id]) }) });
+    cal = week(poll.slots, { tz, onpick: pick, state: s => ({ a: look(s), text: ANSWERS[answers[s.id]] ?? 'Not answered', mark: icon(answers[s.id]) }) });
     pick(poll.slots.find(s => s.id === picked?.id) ?? sortSlots(poll.slots).find(s => !answers[s.id] && !full(s)) ?? sortSlots(poll.slots)[0]);
     days.replaceChildren(cal.el, key(poll, true), panel);
   }
@@ -124,7 +181,7 @@ export function board(poll, answers, { tz, left = () => null, readonly = false, 
   }
   const lead = h('p.lead');
   function draw() {
-    rows.clear(); cells.clear(); cal = null; countRest(); labelled = hasLabels(); el?.classList.toggle('tall', labelled);
+    rows.clear(); cells.clear(); cal = null; chosen = null; countRest(); labelled = hasLabels(); el?.classList.toggle('tall', labelled);
     // Another time zone can move times to other days, so this is worked out each time.
     table = choices && views ? dayGrid(poll.slots, tz) : null;
     if (view === 'grid' && !table) view = 'list';
@@ -140,7 +197,7 @@ export function board(poll, answers, { tz, left = () => null, readonly = false, 
   const lines = per => String(Math.max(1, Math.ceil(long / per)));
   el = h(labelled ? 'div.board.tall' : 'div.board', { style: { '--lines': lines(30), '--wide-lines': lines(75) } }, views && !readonly && h('div.views', { role: 'group', 'aria-label': 'Show the times as' }, tabs), choices && h('div.lead-row', lead), days,
     after, rest);
-  return { el, draw, refresh: () => poll.slots.forEach(refresh), setZone(zone) { tz = zone; draw(); } };
+  return { el, draw, refresh: () => (choices ? poll.slots.forEach(refresh) : spread(days, () => poll.slots.forEach(refresh))), setZone(zone) { tz = zone; draw(); } };
 }
 
 /** What the colours on a calendar mean. */

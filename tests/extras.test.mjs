@@ -104,14 +104,14 @@ test('a booking page has the same waiting list', async () => {
   await start('Consultation', /^Booking page/); await times([['09', '10:00', '11:00']]); await org.locator('[name=waitlist]').selectOption('first'); const url = await save(), a = await page(), b = await page();
   await a.goto(url); await a.locator('.slot button').first().click(); await answer(a, 'Ann'); await see(a, 'Add to calendar');
   await a.locator('.add-cal summary').first().click(); assert.equal(await a.locator('.cal-menu img').evaluateAll(l => l.filter(i => i.complete && i.naturalWidth).length), 5); await check(a, 'calendar-menu');
-  await b.goto(url); await press(b, 'Calendar'); await b.locator('button.ev').first().click(); await check(b, 'wait-calendar'); await b.getByRole('button', { name: /Join the waiting list/ }).click(); await answer(b, 'Ben'); await see(b, 'You are on the waiting list');
+  await b.goto(url); await press(b, 'Calendar'); await b.locator('button.ev').first().click(); await see(b, 'Press it again to join the waiting list.'); assert.equal(await b.locator('dialog').count(), 0); await b.locator('button.ev').first().click(); await see(b, 'No people are on the waiting list.'); await press(b, 'Cancel'); assert.equal(await b.locator('.chosen .slot').count(), 0); await b.locator('button.ev').first().click(); await check(b, 'wait-ask'); await press(b, 'Join waiting list'); await check(b, 'wait-calendar'); await answer(b, 'Ben'); await see(b, 'You are on the waiting list');
 });
 test('home page: sign-up sheet and booking page differ, and both show the waiting list', async () => {
   const p = await page(); await p.goto(base); await p.locator('.kind').first().waitFor(); const card = n => p.getByRole('button', { name: new RegExp(`^${n}`) }).click();
   await card('Sign-up sheet'); await see(p, 'Many people can join the same session.'); assert.equal(await p.locator('.example .slot[data-a=mine]').count(), 2);
   await p.getByRole('button', { name: /Join the waiting list/ }).first().click(); await see(p, '3rd in line'); await check(p, 'home-signup');
-  await card('Booking page'); await see(p, 'Each time is for one person only.'); assert.equal(await p.locator('.example .week-grid').count(), 1); await p.locator('.example button.ev[data-a=full]').first().click();
-  await p.getByRole('button', { name: /Join the waiting list/ }).click(); await see(p, '3rd in line'); await check(p, 'home-booking');
+  await card('Booking page'); await see(p, 'Each time is for one person only.'); assert.equal(await p.locator('.example .week-grid').count(), 1); assert.equal(await p.locator('.example .slot[data-a=mine]').count(), 1); await p.locator('.example button.ev[data-a=full]').first().click(); await p.locator('.example button.ev[data-a=full]').first().click(); await see(p, 'is cleared.'); await check(p, 'wait-replace'); await press(p, 'Join waiting list');
+  await see(p, '3rd in line'); await check(p, 'home-booking');
   await card('Preference ranking'); assert.equal(await p.locator('.example ol').count(), 0); assert.equal(await p.locator('.example .how p').count(), 2); await check(p, 'home-rank');
   await start('No limit', /^Sign-up sheet/); await times([['09', '18:00', '19:00']]); await org.locator('[name=waitlist]').selectOption('first'); await press(org, 'Save and get link'); await see(org, 'A waiting list needs a limit.'); await check(org, 'waitlist-editor');
 });
@@ -163,7 +163,7 @@ test('the organiser previews the page of every type before saving, in light and 
   await org.getByRole('button', { name: 'Colour', exact: true }).click(); await org.getByLabel('Hex code').fill('1f6b4a'); await press(org, 'Preview page');
   const d = org.getByRole('dialog', { name: 'Preview of the page' }), theme = () => org.evaluate(() => document.documentElement.dataset.theme), brand = () => org.evaluate(() => document.documentElement.style.getPropertyValue('--brand'));
   await d.getByRole('heading', { name: 'Autumn doubles' }).waitFor(); assert.equal(await d.getByRole('button', { name: 'Yes', exact: false }).count() > 1, true); assert.equal(await brand(), '#1f6b4a'); await check(org, 'preview');
-  await press(d, 'Dark'); assert.deepEqual([await theme(), await brand()], ['dark', '#6d9f8b']); await press(d, 'Review response'); await see(org, 'Nothing is sent'); await press(d, 'Close'); await d.waitFor({ state: 'detached' });
+  await press(d, 'Dark'); assert.deepEqual([await theme(), await brand()], ['dark', '#6d9f8b']); await press(d, 'Review response'); await see(org, 'Nothing is sent'); await press(d, 'Close'); await org.locator('dialog.preview').waitFor({ state: 'detached' });
   assert.deepEqual([await theme(), await brand(), await org.evaluate(() => localStorage.getItem('gatherslot.theme'))], ['light', '#2340a8', null]);
   for (const type of [/^Preference ranking/, /^Sign-up sheet/, /^Booking page/, /^Date finder/, /^Cascading bookings/]) {
     await start('Autumn doubles', type); await org.getByText('Logo, colour and Zapier').click(); await press(org, 'Preview page'); await d.waitFor(); await check(org, `preview-${String(type).slice(2, 6).toLowerCase()}`); await org.keyboard.press('Escape'); await d.waitFor({ state: 'detached' });

@@ -76,7 +76,10 @@ test('six cards of the same size, each with an example', async () => {
   // The answers of the person who is selecting have only an outline in their colour, also under the pointer. The others are filled.
   const fill = (who, time) => block(who, time).evaluate(e => getComputedStyle(e).backgroundColor), rim = (who, time) => block(who, time).evaluate(e => { const r = e.querySelector('.rim'); return r && getComputedStyle(r).backgroundColor; }), [WHITE, GREEN, YELLOW, RED] = ['rgb(255, 255, 255)', 'rgb(169, 220, 177)', 'rgb(251, 220, 133)', 'rgb(246, 191, 182)'];
   await next('Presenter', 'Thu 14:00', 'maybe'); for (const [t, c] of [['Mon 09:00', GREEN], ['Thu 14:00', YELLOW]]) { assert.equal(await fill('Presenter', t), WHITE); assert.equal(await rim('Presenter', t), c); } assert.equal(await fill('Mentor', 'Thu 14:00'), YELLOW); assert.equal(await rim('Mentor', 'Thu 14:00'), null);
-  await next('Presenter', 'Thu 14:00', 'not available'); assert.equal(await rim('Presenter', 'Thu 14:00'), RED); await check(p, 'home-cascade-own'); await next('Judge', 'Tue 11:00', 'available'); assert.ok(await block('Judge', 'Tue 11:00').evaluate(e => e.matches(':hover'))); assert.equal(await fill('Judge', 'Tue 11:00'), WHITE); assert.equal(await rim('Judge', 'Tue 11:00'), GREEN); assert.equal(await fill('Presenter', 'Mon 09:00'), GREEN); await check(p, 'home-cascade-judge');
+  await next('Presenter', 'Thu 14:00', 'not available'); assert.equal(await rim('Presenter', 'Thu 14:00'), RED); await check(p, 'home-cascade-own');
+  // A block in each column has the same area, although only the first two end in a point.
+  { const w = await p.locator('.fl-row[aria-label="Mon 09:00"] .seg').evaluateAll(l => l.map((e, i) => e.getBoundingClientRect().width - (i < 2 ? 4 : 0) - (i ? 4 : 0))); assert.equal(w.length, 3); assert.ok(Math.max(...w) - Math.min(...w) < .5, w.join()); }
+  await next('Judge', 'Tue 11:00', 'available'); assert.ok(await block('Judge', 'Tue 11:00').evaluate(e => e.matches(':hover'))); assert.equal(await fill('Judge', 'Tue 11:00'), WHITE); assert.equal(await rim('Judge', 'Tue 11:00'), GREEN); assert.equal(await fill('Presenter', 'Mon 09:00'), GREEN); await check(p, 'home-cascade-judge');
 });
 test('date finder: mark, see numbers only, edit, results and chosen dates', async () => {
   await start('Weekend away', /^Date finder/); assert.equal(await org.locator('[name=timezone]').isVisible(), false); await press(org, 'Save and get link'); await see(org, 'Fill in the first and last date.');
@@ -93,11 +96,17 @@ test('date finder: mark, see numbers only, edit, results and chosen dates', asyn
   await press(b, 'Edit response'); await day(b, 12).click(); await press(b, 'Submit response'); await see(b, 'Sat 10 July to Mon 12 July');
   await press(b, 'Edit response'); await day(b, 20).click(); await press(b, 'Cancel'); assert.match(await day(b, 20).getAttribute('aria-label'), /no answer/);
   await org.reload(); await see(org, 'Dates by availability'); assert.match(await org.locator('.date-card').first().innerText(), /Sat 10 July to Sun 11 July[\s\S]*2 of 2/); await see(org, 'Maybe: Ann.'); await check(org, 'dates-results');
+  // With a number of days, the results compare periods of that length, and the table shows who can attend which part.
+  const table = () => org.locator('.attend tbody tr').evaluateAll(l => l.map(r => `${r.querySelector('th').textContent}: ${[...r.querySelectorAll('td .sr')].map(x => x.textContent[0]).join('')}`));
+  assert.deepEqual(await table(), ['Ann: NNNNAAA', 'Bo: NNNNNAA']); await press(org, 'Later dates'); assert.deepEqual(await table(), ['Ann: MNNNNNN', 'Bo: ANNNNNN']);
+  await org.getByRole('link', { name: 'Edit dates and details' }).click(); await org.getByLabel('Number of days needed').fill('47'); await press(org, 'Save changes'); await see(org, 'must be a whole number from 1 to 46'); await org.getByLabel('Number of days needed').fill('3'); await check(org, 'dates-days'); await press(org, 'Save changes'); await see(org, '3 days in a row are needed.');
+  assert.match(await org.locator('.date-card').first().innerText(), /Sat 10 July to Mon 12 July[\s\S]*Maybe: Ann\.[\s\S]*1 of 2/); assert.match(await org.locator('.date-card').nth(1).innerText(), /Fri 9 July to Sun 11 July[\s\S]*Part of the time: Bo \(Sat 10 July to Sun 11 July\)/); await org.locator('.date-card').nth(1).getByRole('button', { name: 'Show who is available' }).click(); assert.equal(await org.locator('.attend').count(), 1); await check(org, 'dates-runs');
+  await a.reload(); await press(a, 'Edit response'); await see(a, '3 days in a row are planned.');
   await excel('Download Excel', ['Available', 'Maybe', 'Not available']);
   const [file] = await Promise.all([org.waitForEvent('download'), press(org, 'Download CSV')]); assert.match(readFileSync(await file.path(), 'utf8'), /Available/);
   await org.getByText('Announce the dates (optional)').click(); assert.equal(await org.getByLabel('First date').inputValue(), '2027-07-10'); await press(org, 'Save choice'); await org.locator('.announce .add-cal summary').waitFor();
   await a.reload(); await see(a, 'Chosen dates'); await a.locator('.add-cal summary').click(); const links = await a.locator('.cal-menu a').evaluateAll(l => l.map(e => e.href));
-  assert.equal(links.length, 4); assert.match(links[0], /dates=20270710%2F20270712/); assert.match(links[3], /st=20270710&et=20270711/); await check(a, 'dates-chosen');
+  assert.equal(links.length, 4); assert.match(links[0], /dates=20270710%2F20270713/); assert.match(links[3], /st=20270710&et=20270712/); await check(a, 'dates-chosen');
 });
 test('allocation: suggest, move, confirm, and a respondent sees only their own time', async () => {
   await start('Reading group', /^Preference ranking/); await times([['05', '09:00', '10:00'], ['05', '14:00', '16:00'], ['06', '11:00', '12:00']]); const url = await save();

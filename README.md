@@ -105,6 +105,8 @@ The first three solve a minimum-cost maximum-flow problem with successive shorte
 
 People mark whole days as available, maybe or not available on a calendar of at most 184 days. The organiser chooses whether respondents see nothing of others, the number of people for each date, or names. The results combine neighbouring dates with the same answers.
 
+The organiser can enter the number of days needed. The results then rank every period of that length by who is available on all of it, and name the people who are available for part of it. Under each result, the organiser can open a table with a row for each respondent and a column for each day of the week.
+
 ## Cascading bookings
 
 For times that depend on other people, such as a presentation that needs a judge and a mentor. There are two or more stages. Each stage offers only the times that the people in earlier stages leave, and respondents mark every time as available, maybe or not available. A maybe stays on offer in the next stage. The organiser then selects the final times.
