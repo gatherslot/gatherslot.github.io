@@ -1,5 +1,5 @@
 import { dialog } from './allocation.js';
-import { h } from './dom.js';
+import { h, toast } from './dom.js';
 import * as S from './slots.js';
 import { ANSWERS, WAITING, dayGrid, fmtClock, fmtTime, groupByDay, isLong, sortSlots } from './slots.js';
 import { week } from './week.js';
@@ -16,7 +16,7 @@ export function icon(answer) {
  * The answer board: one equal row per time, grouped by day. In a poll every row has a button for
  * each answer; for sign-up sheets and bookings there is a single button that takes the place.
  * The row fills with the colour of the answer. With `views` people can switch to a calendar (or start there, with 'calendar'), where
- * a press takes or gives up a place, with the chosen times listed underneath. In a poll they pick a time and answer it in the same kind of row there. If there are times on several
+ * a first press highlights a time and the next one takes or gives up the place, with the chosen times listed underneath. In a poll they pick a time and answer it in the same kind of row there. If there are times on several
  * days, there is also a grid, where each press on a time moves on to the next answer.
  * `wait` is for waiting lists: { count(slot), place(slot) } with the others who wait and one's own place in line.
  * Proposed times have a `by` and come last, each with `below(slot)`, and `after` closes the list.
@@ -37,7 +37,7 @@ export function board(poll, answers, { tz, left = () => null, readonly = false, 
   /** How many places are left on a sign-up sheet, counting the one just chosen. On a booking page there is only ever one. */
   const places = s => (poll.type === 'signup' && s.places ? `${Math.max(0, left(s) - (answers[s.id] === 'y' ? 1 : 0))} of ${s.places} left` : '');
   function refresh(s) {
-    cal?.refresh(s); refreshCell(s); drawChosen();
+    cal?.refresh(s); refreshCell(s); drawChosen(); if (s === picked) describe();
     if (!rows.has(s.id)) return;
     const { el, picks } = rows.get(s.id), a = answers[s.id];
     el.dataset.a = look(s);
@@ -104,20 +104,28 @@ export function board(poll, answers, { tz, left = () => null, readonly = false, 
     // A row that was pressed is gone, so the keyboard continues at that time on the calendar.
     if (from) (rows.get(from)?.el.querySelector('button') ?? days.querySelector(`.ev[data-id="${from}"]`))?.focus();
   }
-  /** On a calendar a press selects a free time at once. A full time asks first, so that nobody joins a waiting list by accident. */
+  /** What the next press on the highlighted time does: [a word on the time itself, the sentence under the calendar]. */
+  const next = s => (answers[s.id] === 'w' ? ['', 'Press it again to leave the waiting list.'] : answers[s.id] ? ['', 'Press it again to clear it.'] : !full(s) ? ['Select', 'Press it again to select it.'] : wait ? ['Join', 'Press it again to join the waiting list.'] : ['Full', 'Choose another time.']);
+  /** Says under the calendar which time is highlighted. */
+  function describe() {
+    if (chosen) chosen.at.replaceChildren(...(picked ? [h('b', `${longDate(picked)}, ${fmtTime(picked, tz)}`), `${picked.label ? `, ${picked.label}` : ''}. ${word(picked)}. ${next(picked)[1]}`] : ['Press a time to highlight it. Press it again to select it.']));
+  }
+  /** On a calendar the first press only highlights a time, and the next one selects or clears it. A full time asks before anyone joins its waiting list. */
   function pressTime(s) {
+    if (picked !== s) { const was = picked; picked = s; if (was) cal.refresh(was); cal.refresh(s); return describe(); }
     if (!full(s)) return press(s, 'y');
+    if (!wait) return toast('This time is full. Choose another time.');
     const n = wait.count(s), other = poll.type === 'booking' && poll.slots.find(x => answers[x.id]);
     const d = dialog('This time is full', `${longDate(s)}, ${fmtTime(s, tz)}${s.label ? `, ${s.label}` : ''}. ${n === 1 ? '1 person is' : `${n || 'No'} people are`} on the waiting list.${other ? ` If you join it, your ${answers[other.id] === 'w' ? 'place on the waiting list for' : 'selection of'} ${longDate(other)}, ${fmtTime(other, tz)} is cleared.` : ''}`,
       h('div.acts', h('button.primary', { type: 'button', onclick: () => { d.shut(); if (full(s)) press(s, 'y'); } }, 'Join waiting list'), h('button', { type: 'button', onclick: () => d.shut() }, 'Cancel')));
   }
   function drawCalendar() {
     if (!isPoll) {
-      cal = week(poll.slots, { tz, onpick: pressTime, state: s => ({ a: look(s), text: full(s) && wait ? `Full. Join the waiting list, ${wait.count(s)} waiting` : word(s), pressed: !!answers[s.id], off: full(s) && !wait,
-        mark: answers[s.id] === 'w' && wait ? h('small', S.nth(wait.place(s))) : full(s) ? h('small', 'Full') : !answers[s.id] && places(s) ? h('small', `${left(s)} left`) : icon(answers[s.id]) }) });
-      chosen = { el: h('div.chosen', { role: 'group', 'aria-label': 'Your selection' }), now: null };
-      days.replaceChildren(h('p.quiet.cal-how', `Press a time to select it, and again to clear it.${wait ? ' Full times have a waiting list that you can join.' : ''}`), cal.el, key(poll, true), chosen.el);
-      return drawChosen();
+      cal = week(poll.slots, { tz, onpick: pressTime, state: s => ({ a: look(s), text: `${word(s)}${full(s) && wait ? `, ${wait.count(s)} waiting` : ''}${s === picked ? `. ${next(s)[1]}` : ''}`, pressed: !!answers[s.id], at: s === picked,
+        mark: s === picked && next(s)[0] ? h('small', next(s)[0]) : answers[s.id] === 'w' && wait ? h('small', S.nth(wait.place(s))) : full(s) ? h('small', 'Full') : !answers[s.id] && places(s) ? h('small', `${left(s)} left`) : icon(answers[s.id]) }) });
+      chosen = { el: h('div.chosen', { role: 'group', 'aria-label': 'Your selection' }), now: null, at: h('p.cal-at', { role: 'status' }) };
+      days.replaceChildren(cal.el, chosen.at, key(poll, true), chosen.el);
+      describe(); return drawChosen();
     }
     const panel = h('div.answer-here');
     const pick = s => {
