@@ -169,7 +169,7 @@ function landing() {
   const USES = {
     poll: 'team meetings, study groups and committee meetings',
     dates: 'group trips, family visits and conferences',
-    rank: 'presentation times, shift preferences and tutorial groups',
+    rank: 'presentation times and shift preferences, to increase individual satisfaction',
     signup: 'classes, workshops and volunteer shifts',
     booking: 'interviews, consultations and one-to-one meetings',
     cascade: 'project presentations, panel interviews and auditions',

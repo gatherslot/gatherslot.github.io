@@ -93,4 +93,15 @@ test('the organiser’s page notices a place that was given up while it was load
   await org.reload(); await org.getByText('1 of 2 taken').waitFor(); await a.getByRole('button', { name: 'Edit response' }).click(); await pick(a, 0).click(); await pick(a, 1).click(); await send(a, 'Ann');
   assert.equal(await org.getByText('1 of 2 taken').count(), 1); release(); await org.getByText('0 of 2 taken').waitFor(); await org.unroute('**/js/live.js');
 });
+test('a row changes in one movement from the point pressed, also when it is cleared', async () => {
+  const url = await poll('Spread', /^Booking page/), p = await open(url), row = i => p.locator('.slot[data-id]').nth(i);
+  // Stops the movement halfway and returns what is on top: the row as it is now, over one copy of how it was, with nothing that shows through.
+  const press = async (i, name) => { await pick(p, i).click(); await p.evaluate(() => document.getAnimations().forEach(a => { a.pause(); a.currentTime = 90; })); await shot(p, `b3-${name}`);
+    const now = await p.evaluate(() => [...document.querySelectorAll('.spreading')].map(e => { const c = document.querySelector(`[data-of="${e.dataset.id}"]`), a = e.getBoundingClientRect(), b = c.getBoundingClientRect(); return [e.dataset.a, c.dataset.a, e.getAnimations().length, getComputedStyle(e).backgroundColor === getComputedStyle(document.body).backgroundColor, Math.abs(a.left - b.left) + Math.abs(a.top - b.top) + Math.abs(a.width - b.width) + Math.abs(a.height - b.height) < 1, c.inert]; }));
+    await p.evaluate(() => document.getAnimations().forEach(a => a.finish())); await p.waitForFunction(() => !document.querySelector('.before, .spreading')); return now; };
+  assert.deepEqual(await press(0, 'select'), [['mine', '', 1, true, true, true]]); assert.deepEqual(await press(1, 'move'), [['', 'mine', 1, true, true, true], ['mine', '', 1, true, true, true]]); assert.deepEqual(await press(1, 'clear'), [['', 'mine', 1, true, true, true]]);
+  // Two quick presses leave no copy behind, and people who prefer less motion see the change at once.
+  await pick(p, 2).click(); await pick(p, 2).click(); await p.waitForFunction(() => !document.querySelector('.before, .spreading')); assert.equal(await row(2).getAttribute('data-a'), '');
+  await p.emulateMedia({ reducedMotion: 'reduce' }); await pick(p, 2).click(); assert.equal(await p.locator('.before').count(), 0); assert.equal(await row(2).getAttribute('data-a'), 'mine');
+});
 test('no page errors', () => assert.deepEqual(errors, []));

@@ -12,6 +12,29 @@ export function icon(answer) {
   return box;
 }
 
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+/**
+ * Runs `change` and lets each row of `box` that looks different afterwards spread over a copy of how it looked before, from the point `at` in the row `pressed`.
+ * Selecting, clearing and joining a waiting list are the same single movement. The copy comes last, so that it does not move the rows.
+ */
+function spread(box, change, pressed = null, at = null) {
+  const rows = calm.matches || !box.isConnected ? [] : [...box.querySelectorAll('.slot[data-id]')].map(el => ({ el, was: el.dataset.a, copy: el.cloneNode(true) }));
+  change();
+  for (const { el, was, copy } of rows) {
+    if (el.dataset.a === was || !el.isConnected) continue;
+    el.getAnimations().forEach(a => a.cancel()); box.querySelectorAll(`[data-of="${el.dataset.id}"]`).forEach(c => c.remove());
+    box.style.position = 'relative'; const b = el.getBoundingClientRect(), o = box.getBoundingClientRect(), press = el === pressed && at;
+    for (const k of ['role', 'aria-label', 'data-id']) copy.removeAttribute(k);
+    copy.dataset.of = el.dataset.id; copy.inert = true; copy.setAttribute('aria-hidden', 'true'); copy.classList.add('before');
+    Object.assign(copy.style, { left: `${b.left - o.left}px`, top: `${b.top - o.top}px`, right: `${o.right - b.right}px`, height: `${b.height}px` }); box.append(copy); el.classList.add('spreading');
+    const x = press ? at.x - b.left : b.width * .7, y = press ? at.y - b.top : b.height / 2, far = Math.ceil(Math.hypot(Math.max(x, b.width - x), Math.max(y, b.height - y))), time = { duration: 420, easing: 'cubic-bezier(.2, .7, .2, 1)' };
+    const path = el.querySelector('.pick:not([hidden]) svg path');
+    if (path) { path.setAttribute('pathLength', 1); path.animate([{ strokeDasharray: 1, strokeDashoffset: 1 }, { strokeDasharray: 1, strokeDashoffset: 0 }], { ...time, duration: 290, delay: 130, fill: 'backwards' }); }
+    const end = () => { copy.remove(); if (!box.querySelector(`[data-of="${el.dataset.id}"]`)) el.classList.remove('spreading'); };
+    el.animate([{ clipPath: `circle(0px at ${x}px ${y}px)` }, { clipPath: `circle(${far}px at ${x}px ${y}px)` }], time).finished.then(end, end);
+  }
+}
+
 /**
  * The answer board: one equal row per time, grouped by day. In a poll every row has a button for
  * each answer; for sign-up sheets and bookings there is a single button that takes the place.
@@ -74,7 +97,7 @@ export function board(poll, answers, { tz, left = () => null, readonly = false, 
   function row(s, title = null) {
     const picks = new Map();
     if (choices) for (const [k, t] of Object.entries(ANSWERS)) picks.set(k, h('button.pick', { type: 'button', 'data-pick': k, onclick: () => press(s, k) }, icon(k), t));
-    else picks.set('y', readonly ? h('div.pick.wide') : h('button.pick.wide', { type: 'button', onclick: () => press(s, 'y') }));
+    else picks.set('y', readonly ? h('div.pick.wide') : h('button.pick.wide', { type: 'button', onclick: e => spread(days, () => press(s, 'y'), el, e.detail ? { x: e.clientX, y: e.clientY } : null) }));
     const el = h('div.slot', { role: 'group', 'data-id': s.id, 'aria-label': `${fmtTime(s, tz)}${s.label ? `, ${s.label}` : ''}` },
       (labelled || title) && h('span.label', { title: title || s.label || null }, [choices && isNew(s) && !answers[s.id] ? 'New time' : '', title || s.label].filter(Boolean).join(': ')),
       h('span.time', s.allDay ? h('b', 'All day') : [h('b', fmtClock(s.start, tz)), ' ', h('small', `to ${fmtClock(s.end, tz)}`)]), wait && !readonly && h('div.pick.shut', 'Full'), [...picks.values()]);
@@ -174,7 +197,7 @@ export function board(poll, answers, { tz, left = () => null, readonly = false, 
   const lines = per => String(Math.max(1, Math.ceil(long / per)));
   el = h(labelled ? 'div.board.tall' : 'div.board', { style: { '--lines': lines(30), '--wide-lines': lines(75) } }, views && !readonly && h('div.views', { role: 'group', 'aria-label': 'Show the times as' }, tabs), choices && h('div.lead-row', lead), days,
     after, rest);
-  return { el, draw, refresh: () => poll.slots.forEach(refresh), setZone(zone) { tz = zone; draw(); } };
+  return { el, draw, refresh: () => (choices ? poll.slots.forEach(refresh) : spread(days, () => poll.slots.forEach(refresh))), setZone(zone) { tz = zone; draw(); } };
 }
 
 /** What the colours on a calendar mean. */
