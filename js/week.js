@@ -8,6 +8,7 @@ const day = (ms, o) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', ...o 
  * The poll's times as week calendars, one per week, showing only the days that have times.
  * `state(slot)` gives { a, text, mark }: the answer, its wording and its icon. With `onpick` each
  * time is a button; without it the calendar is only for reading.
+ * With `pressed` in the state, a press answers the time at once; `off` is for a time that cannot be pressed.
  * `corner(slot)` gives a second button for the corner of each time, which then also gets more room.
  * `tone` in the state is a colour of its own, as [rank, places].
  * Every day is equally wide. Days that do not fit are reached by swiping or with the buttons.
@@ -23,10 +24,11 @@ export function week(slots, { tz, state, onpick, corner }) {
   const shortest = Math.min(1, ...timed.map(s => (s.end - s.start) / 3600e3)), px = corner ? Math.min(176, Math.max(58, Math.ceil(44 / shortest))) : Math.min(152, Math.max(40, Math.ceil((lanes > 1 ? 41 : 28) / shortest)));
 
   function refresh(s) {
-    const { a, text, mark, tone, pressed } = state(s);
+    const { a, text, mark, tone, pressed, off = false } = state(s);
     for (const { el: outer, main: el, clock } of parts.get(s.id)) {
       outer.dataset.a = a;
       if (corner) { if (tone) setTone(outer, ...tone); else delete outer.dataset.rank; el.setAttribute('aria-pressed', String(!!pressed)); outer.lastChild.setAttribute('aria-pressed', String(a === 'n')); }
+      else if (pressed !== undefined) { el.classList.add('direct'); el.setAttribute('aria-pressed', String(pressed)); el.disabled = off; }
       el.replaceChildren(h('b', clock), mark, s.label ? h('span.what', s.label) : '');
       el.setAttribute(onpick ? 'aria-label' : 'title', `${fmtSlot(s, tz)}${s.label ? `, ${s.label}` : ''}: ${text}`);
       if (!onpick) el.replaceChildren(...el.childNodes, h('span.sr', `${fmtSlot(s, tz)}: ${text}`));

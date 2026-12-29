@@ -104,14 +104,14 @@ test('a booking page has the same waiting list', async () => {
   await start('Consultation', /^Booking page/); await times([['09', '10:00', '11:00']]); await org.locator('[name=waitlist]').selectOption('first'); const url = await save(), a = await page(), b = await page();
   await a.goto(url); await a.locator('.slot button').first().click(); await answer(a, 'Ann'); await see(a, 'Add to calendar');
   await a.locator('.add-cal summary').first().click(); assert.equal(await a.locator('.cal-menu img').evaluateAll(l => l.filter(i => i.complete && i.naturalWidth).length), 5); await check(a, 'calendar-menu');
-  await b.goto(url); await press(b, 'Calendar'); await b.locator('button.ev').first().click(); await check(b, 'wait-calendar'); await b.getByRole('button', { name: /Join the waiting list/ }).click(); await answer(b, 'Ben'); await see(b, 'You are on the waiting list');
+  await b.goto(url); await press(b, 'Calendar'); await b.locator('button.ev').first().click(); await see(b, 'No people are on the waiting list.'); await press(b, 'Cancel'); assert.equal(await b.locator('.chosen .slot').count(), 0); await b.locator('button.ev').first().click(); await check(b, 'wait-ask'); await press(b, 'Join waiting list'); await check(b, 'wait-calendar'); await answer(b, 'Ben'); await see(b, 'You are on the waiting list');
 });
 test('home page: sign-up sheet and booking page differ, and both show the waiting list', async () => {
   const p = await page(); await p.goto(base); await p.locator('.kind').first().waitFor(); const card = n => p.getByRole('button', { name: new RegExp(`^${n}`) }).click();
   await card('Sign-up sheet'); await see(p, 'Many people can join the same session.'); assert.equal(await p.locator('.example .slot[data-a=mine]').count(), 2);
   await p.getByRole('button', { name: /Join the waiting list/ }).first().click(); await see(p, '3rd in line'); await check(p, 'home-signup');
-  await card('Booking page'); await see(p, 'Each time is for one person only.'); assert.equal(await p.locator('.example .week-grid').count(), 1); await p.locator('.example button.ev[data-a=full]').first().click();
-  await p.getByRole('button', { name: /Join the waiting list/ }).click(); await see(p, '3rd in line'); await check(p, 'home-booking');
+  await card('Booking page'); await see(p, 'Each time is for one person only.'); assert.equal(await p.locator('.example .week-grid').count(), 1); assert.equal(await p.locator('.example .slot[data-a=mine]').count(), 1); await p.locator('.example button.ev[data-a=full]').first().click(); await see(p, 'is cleared.'); await check(p, 'wait-replace'); await press(p, 'Join waiting list');
+  await see(p, '3rd in line'); await check(p, 'home-booking');
   await card('Preference ranking'); assert.equal(await p.locator('.example ol').count(), 0); assert.equal(await p.locator('.example .how p').count(), 2); await check(p, 'home-rank');
   await start('No limit', /^Sign-up sheet/); await times([['09', '18:00', '19:00']]); await org.locator('[name=waitlist]').selectOption('first'); await press(org, 'Save and get link'); await see(org, 'A waiting list needs a limit.'); await check(org, 'waitlist-editor');
 });
