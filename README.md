@@ -121,7 +121,9 @@ For times that depend on other people, such as a presentation that needs a judge
 
 ## Display
 
-The button with sliders in the header opens the display settings: the answer colours, with a standard set and one for each type of colour blindness, and a switch for light and dark. The sliders show the colours in use. Without a choice, the page follows the device's light or dark setting. Both choices stay in the browser. The colours are at the top of `css/style.css`. Emails and downloads always use the standard colours.
+The button with sliders in the header opens the display settings: the answer colours, with a standard set and one for each type of colour blindness, and a switch for light and dark. The sliders show the colours in use. The first visit is always light, whatever the device uses. Both choices then stay in the browser. The colours are at the top of `css/style.css`. Emails and downloads always use the standard colours.
+
+The colour of a poll is chosen in the editor with the selector in `js/colour.js`, which also takes a hex code. “Preview page” shows the page of respondents with that colour and logo before anything is saved.
 
 ## Limits
 
@@ -133,9 +135,14 @@ The button with sliders in the header opens the display settings: the answer col
 
 ## Privacy
 
+The page “Privacy and use” on the site explains this to users in plain language, with the purpose of the site, its limits, the use of AI and where to report a problem. Keep that page and its date up to date when a change affects what is stored or who can see it. The text is in `js/app.js`.
+
+- Whoever manages the Firebase project can technically open everything that is stored, except passwords. Emails that the script sends can remain in the Google account that runs it.
 - Poll links hold a 22-character random id. The database refuses to list polls to anyone but their organiser.
 - Answers are hidden from other respondents unless the organiser shows them. This is enforced in `firestore.rules`, not only in the page.
-- Organisers without a Google account must confirm their email address before they can save a poll or have emails sent. `firestore.rules` enforces this.
+- Organisers must have a confirmed email address before they can save a poll or have emails sent. Google confirms it itself. `firestore.rules` enforces this.
+- Organisers can add a second way to sign in under **My account > Profile**. All ways open the same account.
+- Every email to an invited person has a link that stops further emails about that poll. The mail script skips anyone who used it.
 - In a date finder that shows numbers, the names and comments of others are not sent to the page. Numbers come from separate documents without names.
 - In cascading bookings, an ID opens one document whose name is a hash of the ID. Only the organiser can list these documents or read the table of names and IDs. Automatic IDs have eight random characters. An organiser's own IDs, such as student numbers, can be guessed, so the page then shows no name.
 - A response made with an ID can be opened only in the browser that sent it. The organiser can clear it.
@@ -144,6 +151,7 @@ The button with sliders in the header opens the display settings: the answer col
 - Names and times of earlier respondents are readable only while a stage is open in which people select who must be present. Respondents are told about this before they submit.
 - An uploaded spreadsheet is read in the browser and is not stored. An allocation is readable only by the organiser, and each confirmed time only by its respondent.
 - Invited email addresses are readable only by the organiser and the mail script.
+- Respondents can delete their own response while a poll is open, as `firestore.rules` allows. Organisers can download the Excel files of all their polls in one zip file and delete their account under **My account > Profile**.
 - Polls are deleted 90 days after their last date or closing date. The mail script does this, so step 3 is needed for it.
 - The Firebase values in `js/config.js` are public identifiers, not secrets. Never commit a service account key.
 

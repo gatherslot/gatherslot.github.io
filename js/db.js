@@ -18,19 +18,36 @@ if (emulator) {
 export const user = () => auth.currentUser;
 export const authReady = () => auth.authStateReady();
 export const signOut = () => fb.signOut(auth);
-/** Google, Microsoft or GitHub, in their own window. This site never sees that password. */
-export async function signIn(kind) {
+function providerOf(kind) {
   const provider = { google: () => new fb.GoogleAuthProvider(), microsoft: () => new fb.OAuthProvider('microsoft.com'), github: () => new fb.GithubAuthProvider() }[kind]();
   provider.setCustomParameters({ prompt: 'select_account' });
   // GitHub leaves out an address that is set to private unless it is asked for.
   if (kind === 'github') provider.addScope('user:email');
-  if (emulator) {
-    const id = new URLSearchParams(location.search).get('emulator') || 'ann';
-    const token = JSON.stringify({ sub: id, email: `${id}@example.com`, email_verified: kind === 'google', name: id[0].toUpperCase() + id.slice(1) });
-    await fb.signInWithCredential(auth, kind === 'microsoft' ? provider.credential({ idToken: token }) : provider.constructor.credential(token));
-  } else await fb.signInWithPopup(auth, provider);
+  return provider;
+}
+/** A made-up account of that provider, for the tests. */
+function testCredential(kind, provider) {
+  const id = new URLSearchParams(location.search).get('emulator') || 'ann';
+  const token = JSON.stringify({ sub: id, email: `${id}@example.com`, email_verified: kind === 'google', name: id[0].toUpperCase() + id.slice(1) });
+  return kind === 'microsoft' ? provider.credential({ idToken: token }) : provider.constructor.credential(token);
+}
+/** Google, Microsoft or GitHub, in their own window. This site never sees that password. */
+export async function signIn(kind) {
+  const provider = providerOf(kind);
+  if (emulator) await fb.signInWithCredential(auth, testCredential(kind, provider)); else await fb.signInWithPopup(auth, provider);
   if (!confirmed() && auth.currentUser.email) await sendConfirmation();
 }
+/** Adds another way to sign in to the same account. The email address of the account stays as it is. */
+export async function addWay(kind, password) {
+  const u = auth.currentUser;
+  if (kind === 'email') {
+    // An account with a confirmed address gets a password in this way, and the address stays confirmed.
+    await fb.updatePassword(u, password); await u.reload();
+    if (!signInWays().includes('password')) await fb.linkWithCredential(u, fb.EmailAuthProvider.credential(u.email, password));
+  }
+  else if (emulator) await fb.linkWithCredential(u, testCredential(kind, providerOf(kind))); else await fb.linkWithPopup(u, providerOf(kind));
+}
+export const removeWay = id => fb.unlink(auth.currentUser, id);
 export const signInWithPassword = (email, password) => fb.signInWithEmailAndPassword(auth, email, password);
 export async function newAccount(email, password) {
   await fb.createUserWithEmailAndPassword(auth, email, password);
@@ -61,15 +78,56 @@ export async function resetPassword(email, plain = false) {
   await fb.sendPasswordResetEmail(auth, email, back());
 }
 /**
- * Emails are sent in the name of the organiser's address, so it has to be theirs. Google checks
+ * Emails are sent in the name of the organiser's address, so it has to be theirs. Google confirms
  * that itself. Other addresses are confirmed with a link. firestore.rules enforces the same.
  */
-export const confirmed = () => auth.currentUser.emailVerified || auth.currentUser.providerData.some(p => p.providerId === 'google.com');
+export const confirmed = () => auth.currentUser.emailVerified;
 /** Looks again after the link was opened, and fetches a pass that says so to the database. */
 export async function checkConfirmed() {
   await auth.currentUser.reload();
   if (confirmed()) await auth.currentUser.getIdToken(true);
   return confirmed();
+}
+
+// ---- Profile
+
+/** The ways to sign in to this account, such as google.com or password. */
+export const signInWays = () => auth.currentUser.providerData.map(p => p.providerId);
+export const setName = name => fb.updateProfile(auth.currentUser, { displayName: name });
+/** Firebase deletes an account only within five minutes of signing in. The times come from the server, because the clock of a device can be wrong. */
+export async function signedInJustNow() {
+  const { authTime, issuedAtTime } = await auth.currentUser.getIdTokenResult(true);
+  return Date.parse(issuedAtTime) - Date.parse(authTime) < 3 * 60000;
+}
+/** Sends a link to the new address. The account keeps the old one until that link is opened. */
+export const changeEmail = email => fb.verifyBeforeUpdateEmail(auth.currentUser, email, back());
+/** Every poll keeps the address for its notifications and invitations. They follow the account after its address has changed. */
+export async function followEmail(polls) {
+  const { email, uid } = auth.currentUser, key = 'gatherslot.address', now = `${uid} ${email}`;
+  try { if (localStorage.getItem(key) === now) return; } catch { /* Then it looks every time. */ }
+  await Promise.all(polls.map(async p => { const s = await getSettings(p.id); if (s && s.email !== email) await fb.updateDoc(settingsRef(p.id), { email }); }));
+  try { localStorage.setItem(key, now); } catch { /* As before. */ }
+}
+/** Every poll of this account with all that belongs to it: { poll, lists }, with the documents of each list by id. */
+export const everything = async () => Promise.all((await listPolls()).map(async poll => ({ poll, lists: Object.fromEntries(await Promise.all(LISTS.map(async n => [n, new Map((await fb.getDocs(sub(db, poll.id, n))).docs.map(d => [d.id, d.data()]))]))) })));
+/** The same as plain text for a file, with the account and with times in a form that people can read. */
+export function asText(all) {
+  const u = auth.currentUser, plain = x => (x instanceof fb.Timestamp ? x.toDate().toISOString() : Array.isArray(x) ? x.map(plain) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, plain(v)])) : x);
+  const polls = all.map(({ poll, lists }) => ({ ...poll, ...Object.fromEntries(Object.entries(lists).filter(([, l]) => l.size).map(([n, l]) => [n, [...l].map(([id, d]) => ({ id, ...d }))])) }));
+  return JSON.stringify(plain({ account: { id: u.uid, name: u.displayName ?? '', email: u.email, signInMethods: signInWays(), created: new Date(u.metadata.creationTime).toISOString() }, polls }), null, 2);
+}
+/** What a page or a spreadsheet of one poll needs from its lists. */
+export const partsOf = lists => ({
+  responses: [...lists.responses].map(([id, d]) => ({ ...d, id, updatedAt: d.updatedAt?.toMillis() })).sort(byTime),
+  claims: [...lists.claims].map(([id, d]) => ({ slot: id.split('__')[0], rid: d.rid })),
+  docs: new Map(['tickets', 'people'].flatMap(n => [...lists[n]].map(([id, d]) => [`${n}/${id}`, d]))),
+});
+/** Deletes the polls first, because nobody could delete them once the account is gone. */
+export async function deleteAccount() {
+  for (const p of await listPolls()) await deletePoll(p.id);
+  // The mail script keeps the times of recent requests for a new password.
+  await fb.deleteDoc(fb.doc(db, 'resets', auth.currentUser.uid)).catch(e => console.warn('Times of password requests not deleted:', e.code));
+  await fb.deleteUser(auth.currentUser);
 }
 
 const pollRef = (d, id) => fb.doc(d, 'polls', id);
@@ -89,6 +147,15 @@ export async function listPolls() {
 export const countResponses = async id => (await fb.getCount(sub(db, id, 'responses'))).data().count;
 export const getOwnPoll = async id => readPoll(await fb.getDoc(pollRef(db, id)));
 export const getSettings = async id => (await fb.getDoc(settingsRef(id))).data();
+const stopRef = (d, id, token) => fb.doc(d, 'polls', id, 'private', `stop_${token}`);
+/** The codes of the invited people who want no more emails about this poll. */
+export const getStopped = async id => new Set((await fb.getDocs(sub(db, id, 'private'))).docs.map(d => d.id).filter(x => x.startsWith('stop_')).map(x => x.slice(5)));
+export const hasStopped = async (id, token) => (await fb.getDoc(stopRef(guestDb, id, token))).exists();
+export async function stopEmails(id, token, on) {
+  const batch = fb.writeBatch(guestDb), ref = stopRef(guestDb, id, token);
+  if (on) batch.set(ref, { at: fb.serverTimestamp() }); else batch.delete(ref);
+  await batch.commit();
+}
 export const getMailLog = async id => (await fb.getDoc(fb.doc(db, 'polls', id, 'private', 'mail'))).data()?.sent ?? {};
 export const getResponses = async id => (await fb.getDocs(sub(db, id, 'responses'))).docs.map(readResponse).sort(byTime);
 
@@ -236,6 +303,17 @@ export async function submitResponse(poll, response, proposals = null) {
   // The limits may have changed since the page was opened.
   poll = await getPoll(poll.id) ?? poll;
   return writeResponse(guestDb, poll, u.uid, u.uid, response, true, proposals);
+}
+
+/** Takes back the response of this browser. Places are given up first, so that they pass on to anyone who waits. */
+export async function withdraw(poll, mine) {
+  const uid = guestId(), id = poll.id; poll = await getPoll(id) ?? poll;
+  if (Object.keys(poll.caps ?? {}).length) await writeResponse(guestDb, poll, mine.id, uid, { name: mine.name, answers: {}, comment: '', invite: mine.invite ?? '' }, false);
+  const batch = fb.writeBatch(guestDb);
+  if (poll.proposals) (await getProposals(id)).filter(p => p.uid === uid).forEach(p => batch.delete(fb.doc(guestDb, 'polls', id, 'proposals', p.doc)));
+  if (poll.type === 'dates') batch.delete(fb.doc(guestDb, 'polls', id, 'tally', uid));
+  batch.delete(fb.doc(guestDb, 'polls', id, 'responses', mine.id));
+  await batch.commit();
 }
 
 /** The dates that others marked, without names. The id of each is only used to leave out one's own. */

@@ -20,6 +20,11 @@ test('wall time keeps the clock reading over a daylight-saving change and conver
   for (const z of [tz, 'America/St_Johns', 'Asia/Kathmandu', 'Pacific/Kiritimati', 'UTC'])
     for (let d = 0; d < 365; d += 7) { const t = Date.UTC(2027, 0, 1 + d, 13, 15); assert.equal(S.fromWall(S.toWall(t, z), z), t); }
 });
+test('a time follows the clocks of each zone, also in the weeks in which only one of them has changed', () => {
+  const read = (day, zone) => S.toField(S.fromField(`${day}T15:00`, 'Europe/London'), zone).slice(11);
+  assert.deepEqual(['2027-03-10', '2027-03-20', '2027-03-30', '2027-10-20', '2027-11-03', '2027-11-10'].map(d => read(d, 'America/New_York')), ['10:00', '11:00', '10:00', '10:00', '11:00', '10:00']);
+  assert.deepEqual(['2027-03-20', '2027-03-30'].map(d => read(d, 'Africa/Johannesburg')), ['17:00', '16:00']);
+});
 test('conversion is offered only when the clocks differ', () => {
   const s = [{ start: Date.UTC(2027, 0, 5, 9), end: Date.UTC(2027, 0, 5, 10) }];
   assert.ok(S.sameClock(s, 'Europe/Amsterdam', 'Europe/Paris')); assert.ok(!S.sameClock(s, 'Europe/Amsterdam', 'Europe/London'));
@@ -144,4 +149,10 @@ test('proposals read well and weekly ones repeat in calendars', () => {
   const ics = S.toIcs(poll, [week], 'https://x/'); assert.match(ics, /RRULE:FREQ=WEEKLY/); assert.match(ics, /DTSTART;TZID=Europe\/London:20270706T/);
   assert.match(S.calendarLinks(poll, week, 'https://x/')[0][1], /recur=RRULE/);
   assert.deepEqual(S.withProposals({ ...poll, slots: [week] }, [week, days]).slots.map(s => s.id), ['w', 'd']);
+});
+
+test('a hex code is read with or without #, and the colour selector gives back the same colour', async () => {
+  const { fromHsv, toHex, toHsv } = await import('../js/colour.js');
+  assert.deepEqual(['#1f6b4a', '1F6B4A', ' abc ', '1f6b', 'green', ''].map(toHex), ['#1f6b4a', '#1f6b4a', '#aabbcc', null, null, null]);
+  for (let n = 0; n < 0xffffff; n += 4999) { const c = `#${n.toString(16).padStart(6, '0')}`; assert.equal(fromHsv(...toHsv(c)), c); }
 });

@@ -7,8 +7,8 @@ const lib = (contents, outfile) => build({
 });
 await Promise.all([
   lib(`export { initializeApp } from 'firebase/app';
-export { getAuth, connectAuthEmulator, signInAnonymously, signInWithPopup, signInWithCredential, GoogleAuthProvider, OAuthProvider, GithubAuthProvider, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, applyActionCode, verifyPasswordResetCode, confirmPasswordReset, signOut, onAuthStateChanged } from 'firebase/auth';
-export { getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, getCount, query, where, writeBatch, updateDoc, deleteDoc, serverTimestamp } from 'firebase/firestore/lite';`, 'vendor/firebase.js'),
+export { getAuth, connectAuthEmulator, signInAnonymously, signInWithPopup, signInWithCredential, linkWithPopup, linkWithCredential, unlink, updatePassword, EmailAuthProvider, GoogleAuthProvider, OAuthProvider, GithubAuthProvider, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, applyActionCode, verifyPasswordResetCode, confirmPasswordReset, updateProfile, verifyBeforeUpdateEmail, deleteUser, signOut, onAuthStateChanged } from 'firebase/auth';
+export { getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, getCount, query, where, writeBatch, updateDoc, deleteDoc, serverTimestamp, Timestamp } from 'firebase/firestore/lite';`, 'vendor/firebase.js'),
   lib(`export { initializeApp } from 'firebase/app';
 export { getFirestore, connectFirestoreEmulator, collection, onSnapshot } from 'firebase/firestore';`, 'vendor/live.js'),
   lib(`export { default } from 'write-excel-file/universal-single-thread';`, 'vendor/xlsx.js'),

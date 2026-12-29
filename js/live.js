@@ -6,7 +6,9 @@ import { firebaseConfig } from './config.js';
 const db = fb.getFirestore(fb.initializeApp(firebaseConfig, 'live'));
 if (['localhost', '127.0.0.1'].includes(location.hostname) && new URLSearchParams(location.search).has('emulator')) fb.connectFirestoreEmulator(db, '127.0.0.1', 8080);
 
-const watch = (id, name, changed, read) => fb.onSnapshot(fb.collection(db, 'polls', id, name), s => changed(read(s)),
+const watch = (id, name, changed, read) => fb.onSnapshot(fb.collection(db, 'polls', id, name), { includeMetadataChanges: true },
+  // What the browser still remembers can be older than what the page has just loaded, so only the server counts.
+  s => { if (!s.metadata.fromCache) changed(read(s)); },
   // Without live updates everything still works: places are checked again on sending.
   e => console.warn('No live updates:', e.code));
 const claimsOf = s => s.docs.map(d => ({ slot: d.id.split('__')[0], n: +d.id.split('__')[1], who: d.id.split('__')[1], rid: d.data().rid }));

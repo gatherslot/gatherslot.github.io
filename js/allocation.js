@@ -139,5 +139,5 @@ export function allocation({ poll, responses, tz, saved, save, xlsx, file, invit
       sharing(), calendarList(poll, people.flatMap((p, i) => (s.got[i] === null ? [] : [{ id: p.id, name: p.name, slots: [all[s.got[i]]], email: invitees.find(x => x.token === responses[i].invite)?.email }])), url, { file: `${file}-allocation`, tz }),
       !endless() && comparison(), h('details', { open, ontoggle: e => { open = e.target.open; } }, h('summary', 'Change the number of spaces'), spacesForm())].flat(Infinity).filter(Boolean));
   }
-  draw(); return el;
+  draw(); if (s.got) el.excel = excel; return el;
 }

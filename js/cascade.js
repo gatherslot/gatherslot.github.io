@@ -26,7 +26,7 @@ const tick = (v, on, label, onclick) => h(on ? 'button.pick.on' : 'button.pick',
 // ---------------------------------------------------------------- Organiser
 
 /** `priv` is the organiser's private table, and `docs` are the documents that respondents can open now. */
-export function cascadeManager({ poll, responses, priv, docs, tz, redo, linkFor, copy, xlsx, file }) {
+export function cascadeManager({ poll, responses, priv, docs, tz, redo, linkFor, copy, xlsx, file, idle = false }) {
   const slots = S.sortSlots(poll.slots), J = slots.map(x => x.id), byId = new Map(slots.map(x => [x.id, x]));
   const date = j => S.fmtDay(byId.get(j), tz).replace(/ \d{4}$/, ''), from = j => (byId.get(j).allDay ? 'Whole day' : S.fmtClock(byId.get(j).start, tz)), hours = j => S.fmtTime(byId.get(j), tz), short = j => `${date(j)}, ${from(j)}`, long = j => `${date(j)}, ${hours(j)}`;
   let view = 'time', table = false; const el = h('div.tb');
@@ -112,7 +112,13 @@ export function cascadeManager({ poll, responses, priv, docs, tz, redo, linkFor,
     for (const r of used) { if (!r.name.trim()) out.set(`${r.id}name`, 'Every row needs a name.'); else if (N.get(r.name.trim().toLowerCase()) > 1) out.set(`${r.id}name`, `${r.name.trim()} is in the table more than once.`); if (!db.plainCode(r.code)) out.set(`${r.id}code`, 'Every row needs an ID.'); else if (C.get(db.plainCode(r.code)) > 1) out.set(`${r.id}code`, `The ID ${r.code.trim()} is used more than once.`); }
     return out;
   }
-  const links = st => xlsx(`${file}-links`, [['Name', 'ID', 'Personal link', 'Response'], ...named(st).map(p => [p.name, p.code, linkFor(poll.id, `${st.id}/${encodeURIComponent(p.code)}`), p.a ? 'Received' : 'Not received'])], [24, 16, 90, 16], { from: 4, words: [['Received', ...S.TINTS.y], ['Not received', ...S.TINTS.m]] });
+  // The last stage first, then everyone they depend on. An answer takes in the people someone depends on, so a respondent is not available where one of them is not.
+  function schedule(st, k) {
+    const cats = s.stages.slice(0, k).flatMap(x => x.cats), order = p => (p.at ? J.indexOf(p.at) : J.length), list = [...named(st).sort((a, b) => order(a) - order(b)), ...earlier(k)], before = 4 + cats.length;
+    return xlsx(`${file}-schedule`, [['Name', 'Category', ...cats.map(catLabel), 'Final date', 'Final time', ...J.map(long)], ...list.map(p => [p.name, cat(p), ...cats.map(c => everyone(p).filter(q => q.cat === c.id).map(q => q.name).join(', ')), p.at ? S.fmtDay(byId.get(p.at), tz) : '', p.at ? hours(p.at) : '', ...J.map(j => (p.a ? S.DATES[level(p, j)] : ''))])], null,
+      { from: before + 1, words: Object.entries(S.DATES).map(([v, t]) => [t, ...S.TINTS[v]]) });
+  }
+  const links = (st, extra = '') => xlsx(`${file}-links${extra}`, [['Name', 'ID', 'Personal link', 'Response'], ...named(st).map(p => [p.name, p.code, linkFor(poll.id, `${st.id}/${encodeURIComponent(p.code)}`), p.a ? 'Received' : 'Not received'])], [24, 16, 90, 16], { from: 4, words: [['Received', ...S.TINTS.y], ['Not received', ...S.TINTS.m]] });
   const HEAD = { name: ['name', 'full name', 'names', 'respondent', 'respondents'], code: ['id', 'ids', 'code', 'number'], cat: ['category', 'role'] };
   /** Puts rows from a file or from copied cells into the table, below what is there. A row for a name that is there already changes that row. */
   function take(st, rows, from = null) {
@@ -203,12 +209,7 @@ export function cascadeManager({ poll, responses, priv, docs, tz, redo, linkFor,
       h('select', { 'aria-label': `Final time of ${p.name}`, disabled: !all.length, onchange: e => setFinal(p, e.target.value || null) }, h('option', { value: '' }, 'Not selected'), all.map(j => { const b = busy(p, j), u = unsure(p, j); return h('option', { value: j, selected: j === p.at }, long(j) + (b.length ? ` (${and(b)} already needed)` : '') + (u.length ? ` (maybe: ${and(u)})` : '')); }))); };
     const byTime = () => { const used = J.filter(j => booked().some(p => p.at === j)); return used.length ? days(used, j => h('div', booked().filter(p => p.at === j).map(row))) : h('p.quiet', 'No final times yet.'); };
     const byPerson = () => earlier(k).map(q => { const l = booked().filter(p => everyone(p).includes(q)).sort((a, b) => J.indexOf(a.at) - J.indexOf(b.at)); return h('div.who', h('span', h('b', q.name), h('small', cat(q))), h('span', l.length ? l.map(p => h('small', `${short(p.at)}: ${p.name}`)) : h('small', 'No final times'))); });
-    // The last stage first, then everyone they depend on. An answer takes in the people someone depends on, so a respondent is not available where one of them is not.
-    const excel = () => {
-      const cats = s.stages.slice(0, k).flatMap(x => x.cats), order = p => (p.at ? J.indexOf(p.at) : J.length), list = [...named(st).sort((a, b) => order(a) - order(b)), ...earlier(k)], before = 4 + cats.length;
-      return xlsx(`${file}-schedule`, [['Name', 'Category', ...cats.map(catLabel), 'Final date', 'Final time', ...J.map(long)], ...list.map(p => [p.name, cat(p), ...cats.map(c => everyone(p).filter(q => q.cat === c.id).map(q => q.name).join(', ')), p.at ? S.fmtDay(byId.get(p.at), tz) : '', p.at ? hours(p.at) : '', ...J.map(j => (p.a ? S.DATES[level(p, j)] : ''))])], null,
-        { from: before + 1, words: Object.entries(S.DATES).map(([v, t]) => [t, ...S.TINTS[v]]) });
-    };
+    const excel = () => schedule(st, k);
     const calendar = () => download(`${file}.ics`, S.toIcs(poll, booked().map(p => ({ ...byId.get(p.at), id: `${p.at}-${p.id}`, label: [p.name, ...everyone(p).map(q => q.name)].join(', ') })), linkFor(poll.id)), 'text/calendar');
     return [
       bad.length > 0 && [h('h3.todo', n(bad.length, 'decision needed', 'decisions needed')), bad],
@@ -228,14 +229,16 @@ export function cascadeManager({ poll, responses, priv, docs, tz, redo, linkFor,
   draw();
   // The times or the responses may have changed since the last visit, so what respondents can open is brought up to date.
   // In the first version the last stage took bookings of one time. Such a poll takes availability from now on.
-  if (s.open) flush(poll.books ? { books: false } : undefined).catch(failed);
-  return { el, done };
+  if (s.open && !idle) flush(poll.books ? { books: false } : undefined).catch(failed);
+  /** The schedule, and the IDs and links of every stage that has them, for the download of all data. */
+  const sheets = () => { schedule(s.stages.at(-1), s.stages.length - 1); s.stages.forEach((st, k) => { if (k && st.ids && named(st).length) links(st, `-${k + 1}`); }); };
+  return { el, done, sheets };
 }
 
 // ---------------------------------------------------------------- Respondent
 
 /** `sid` and `code` come from the link. The stage is never mentioned here. */
-export async function cascadePage({ poll, sid, code, intro, show, linkFor }) {
+export async function cascadePage({ poll, sid, code, intro, show, linkFor, withdrawButton }) {
   sid ||= poll.stage || poll.stages[0].id; const st = poll.stages.find(x => x.id === sid), first = st === poll.stages[0], open = S.isOpen(poll) && poll.stage === sid, last = st === poll.stages.at(-1);
   const slots = S.sortSlots(poll.slots), byId = new Map(slots.map(x => [x.id, x])), own = S.localZone(); let tz = poll.timezone;
   const m = { step: 1, wrong: '', code: code ? decodeURIComponent(code) : '', name: '', cat: st.cats[0].id, team: [], a: {}, rid: '', needs: [], ticket: null, mine: null, sent: false }; let people = [];
@@ -262,7 +265,7 @@ export async function cascadePage({ poll, sid, code, intro, show, linkFor }) {
     m.rid = rid; m.mine = await db.getCascadeResponse(poll.id, rid); m.sent = true; page(); scrollTo(0, 0);
   });
   const day = (list, row) => S.groupByDay(list.map(j => byId.get(j)), tz).map(d => h('div', h('h3.day-h', d.label), d.slots.map(x => row(x.id))));
-  const marks = list => [day(list, j => { const x = byId.get(j), box = h('div.slot.three'); const paint = () => { box.dataset.a = m.a[j] === 'y' ? 'mine' : m.a[j] ?? ''; /* Blue, because it is a selection and not a confirmation. */ box.replaceChildren(h('div.time', x.allDay ? h('b', 'Whole day') : [h('b', S.fmtClock(x.start, tz)), h('small', S.fmtTime(x, tz).slice(6))]), ...['y', 'm', 'n'].map((v, i) => tick(v, m.a[j] === v, long(j), () => { if (m.a[j] === v) delete m.a[j]; else m.a[j] = v; paint(); box.children[i + 1].focus({ preventScroll: true }); }))); }; paint(); return box; })];
+  const marks = list => [day(list, j => { const x = byId.get(j), box = h('div.slot.three'); const paint = () => { box.dataset.a = m.a[j] ?? ''; box.replaceChildren(h('div.time', x.allDay ? h('b', 'Whole day') : [h('b', S.fmtClock(x.start, tz)), h('small', S.fmtTime(x, tz).slice(6))]), ...['y', 'm', 'n'].map((v, i) => tick(v, m.a[j] === v, long(j), () => { if (m.a[j] === v) delete m.a[j]; else m.a[j] = v; paint(); box.children[i + 1].focus({ preventScroll: true }); }))); }; paint(); return box; })];
   const left = list => { const k = list.filter(j => !m.a[j]).length; if (k) toast(`${n(k, 'time')} still ${k === 1 ? 'needs' : 'need'} an answer.`); return k > 0; };
   const nameBox = () => h('label.field', h('span', 'Your name'), h('input', { type: 'text', value: m.name, maxlength: 60, autocomplete: 'name', oninput: e => { m.name = e.target.value; } }));
   const catBox = () => st.cats.length > 1 && h('label.field', h('span', 'Your category'), h('select', { onchange: e => { m.cat = e.target.value; } }, st.cats.map(c => h('option', { value: c.id, selected: c.id === m.cat }, c.name || 'Other'))));
@@ -274,7 +277,7 @@ export async function cascadePage({ poll, sid, code, intro, show, linkFor }) {
     const final = byId.get(m.mine.reasons?.final), those = v => slots.filter(x => m.mine.answers[x.id] === v).map(x => S.fmtSlot(x, tz)), yes = those('y'), maybe = those('m');
     draw(m.mine.ask ? h('div.al-issue.info', h('b', 'Request sent to the organiser'), h('p', 'Open the same link again later to see whether a time has become available.')) : h('div.al-issue.ok', h('b', 'Response submitted'), last && !final && h('p', 'Open the same link again later to see the final time that the organiser selects.')), m.mine.name && h('p', h('b', m.ticket && !m.ticket.name ? '' : 'Name: '), m.mine.name),
       final && h('section.final', h('h2', 'Your final time'), h('p', h('b', S.fmtSlot(final, tz))), addToCalendar(poll, [final], linkFor(poll.id, sid), { tz })), !m.mine.ask && h('p', h('b', 'Available: '), yes.length ? and(yes) : 'none'), maybe.length > 0 && h('p', h('b', 'Maybe: '), and(maybe)),
-      !open && h('p.quiet', 'Responses can no longer be changed here. Contact the organiser if something has changed.'), h('div.acts', open && h('button', { type: 'button', onclick: step(() => { m.sent = false; m.step = m.ticket ? 2 : 1; }) }, 'Edit response'), m.ticket && h('button', { type: 'button', onclick: step(() => { Object.assign(m, { sent: false, ticket: null, code: '', rid: '', needs: [], mine: null, a: {}, step: 1 }); }) }, 'Use another ID')), open && h('p.quiet', 'To change it later, open the same link again in this browser.'));
+      !open && h('p.quiet', 'Responses can no longer be changed here. Contact the organiser if something has changed.'), h('div.acts', open && h('button', { type: 'button', onclick: step(() => { m.sent = false; m.step = m.ticket ? 2 : 1; }) }, 'Edit response'), open && withdrawButton(poll, { ...m.mine, id: m.rid }), m.ticket && h('button', { type: 'button', onclick: step(() => { Object.assign(m, { sent: false, ticket: null, code: '', rid: '', needs: [], mine: null, a: {}, step: 1 }); }) }, 'Use another ID')), open && h('p.quiet', 'To change it later, open the same link again in this browser.'));
   }
   function page() {
     if (m.sent && m.mine) return sent();
@@ -310,15 +313,15 @@ export async function cascadePage({ poll, sid, code, intro, show, linkFor }) {
  */
 export function cascadeExample() {
   const T = ['Mon 09:00', 'Mon 14:00', 'Tue 11:00', 'Thu 09:00', 'Thu 14:00'], who = ['Judge', 'Mentor', 'Presenter'], a = [['y', 'n', 'y', 'y', 'y'], ['y', 'y', 'y', 'n', 'm'], ['', '', '', '', '']], el = h('div.casc');
-  let now = 2; // Whose turn it is. What this person selects is blue, because it is not confirmed yet.
+  let now = 2; // Whose turn it is. The answers of this person have only an outline in their colour, because they can still change.
   const draw = focus => {
     const open = (p, i) => a.slice(0, p).every(l => l[i] === 'y' || l[i] === 'm'), all = T.filter((_, i) => a.every(l => l[i] === 'y')), some = T.filter((t, i) => open(3, i) && !all.includes(t));
     const block = (p, i) => {
       const v = a[p][i], pass = p < 2 && v !== 'n';
       if (!open(p, i)) return open(p - 1, i) && h(`span.hatch.s${3 - p}`, { role: 'img', 'aria-label': `${T[i]} can no longer be booked` });
-      return h(`button.seg.${v === 'y' && p === now ? 'mine' : v || 'ask'}${p ? '.on' : ''}${pass ? '.pass' : ''}`, { type: 'button', 'data-k': `${p}-${i}`, 'aria-label': `${who[p]}, ${T[i]}: ${v ? S.DATES[v].toLowerCase() : 'not answered'}`,
+      return h(`button.seg${p === now ? '.own' : ''}.${v || 'ask'}${p ? '.on' : ''}${pass ? '.pass' : ''}`, { type: 'button', 'data-k': `${p}-${i}`, 'aria-label': `${who[p]}, ${T[i]}: ${v ? S.DATES[v].toLowerCase() : 'not answered'}`,
         // The last person starts without answers, and can also clear one.
-        onclick: () => { a[p][i] = v === 'n' && p === 2 ? '' : NEXT[v] ?? 'y'; now = p; draw(`${p}-${i}`); } }, h('span', v ? icon(v) : 'Select'));
+        onclick: () => { a[p][i] = v === 'n' && p === 2 ? '' : NEXT[v] ?? 'y'; now = p; draw(`${p}-${i}`); } }, p === now && v && h('i.rim'), h('span', v ? icon(v) : 'Select'));
     };
     el.replaceChildren(h('p.lead', 'Press a block to change it. The underlined person is selecting now. A maybe passes the time on, and diagonal lines mean that it can no longer be booked.'),
       h('div.fl-row.fl-head', h('b', 'Time'), who.map((x, p) => h(p === now ? 'b.now' : 'b', h('span', x)))), ...T.map((t, i) => h('div.fl-row', { role: 'group', 'aria-label': t }, h('b', t), who.map((_, p) => block(p, i)))),

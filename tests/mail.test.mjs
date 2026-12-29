@@ -55,6 +55,12 @@ test('invitations go once per person, and reminders only to those still waiting'
   ctx.write('polls/p1', { remindAt: now - 1 }); assert.deepEqual(run(), ['c@x.org']); assert.deepEqual(run(), []);
   assert.equal(ctx.read('polls/p1').data.remindAt, 0); assert.equal(ctx.read('polls/p1').data.organiser, 'Ann');
 });
+test('someone who stopped the emails about a poll gets no more of them, and others do', () => {
+  set('p7', { finalIds: ['s1'] }); queue('p7', 'invite', 'ann'); assert.deepEqual(run(), ['b@x.org', 'c@x.org']);
+  assert.ok(mails[0].body.includes('Stop emails about this poll: https://gatherslot.github.io/#/stop/p7/tb')); assert.match(mails[0].htmlBody, /<a href="https:\/\/gatherslot\.github\.io\/#\/stop\/p7\/tb"[^>]*>Stop emails about this poll</);
+  ctx.write('polls/p7/private/stop_tb', { at: now }); for (const kind of ['reminder', 'final', 'invite']) { queue('p7', kind, 'ann'); assert.deepEqual(run(), kind === 'invite' ? [] : ['c@x.org']); assert.equal(ctx.read(`queue/p7_${kind}_ann`), null); }
+  ctx.write('polls/p7/responses/Bo', { name: 'Bo', invite: '' }); queue('p7', 'response', 'Bo'); assert.deepEqual(run(), ['ann@example.com']); assert.ok(mails[0].body.includes('Change the notifications: https://gatherslot.github.io/#/edit/p7'));
+});
 test('chosen time and passed deadline', () => {
   ctx.write('polls/p1', { finalIds: ['s1'], deadlineMailAt: now - 1 }); queue('p1', 'final', 'ann');
   assert.deepEqual(run().sort(), ['ann@example.com', 'b@x.org', 'c@x.org']);
