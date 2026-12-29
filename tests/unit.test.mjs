@@ -156,3 +156,14 @@ test('a hex code is read with or without #, and the colour selector gives back t
   assert.deepEqual(['#1f6b4a', '1F6B4A', ' abc ', '1f6b', 'green', ''].map(toHex), ['#1f6b4a', '#1f6b4a', '#aabbcc', null, null, null]);
   for (let n = 0; n < 0xffffff; n += 4999) { const c = `#${n.toString(16).padStart(6, '0')}`; assert.equal(fromHsv(...toHsv(c)), c); }
 });
+
+test('a date finder ranks periods of the needed length by who can attend all of it', async () => {
+  const { bestRuns, DAY } = await import('../js/slots.js'), slots = Array.from({ length: 14 }, (_, i) => ({ id: `d${i}`, start: Date.UTC(2027, 2, i + 1), end: Date.UTC(2027, 2, i + 1) + DAY, allDay: true })), at = d => slots[d - 1].id;
+  const who = (id, yes, maybe = [], no = []) => ({ id, name: id, answers: Object.fromEntries([...yes.map(d => [at(d), 'y']), ...maybe.map(d => [at(d), 'm']), ...no.map(d => [at(d), 'n'])]) }), days = p => p.slots.map(s => slots.indexOf(s) + 1);
+  // Five people are there on Friday the 5th and four on the whole weekend: the weekend comes first, with the fifth person for part of it.
+  const all = [who('a', [5, 6, 7]), who('b', [5, 6, 7]), who('c', [5, 6, 7]), who('d', [5, 6], [7]), who('e', [5], [], [6, 7])], runs = bestRuns({ slots }, all, 3), [p] = runs;
+  assert.deepEqual(days(p), [5, 6, 7]); assert.equal(p.y.length, 3); assert.deepEqual(p.m.map(r => r.id), ['d']); assert.deepEqual(p.part.map(x => [x.r.id, x.days.length]), [['e', 1]]); assert.equal(runs.length, 1);
+  // Overlapping periods that suit the same people are one entry.
+  const long = bestRuns({ slots }, [who('a', [2, 3, 4, 5, 6]), who('b', [4, 5, 6], [], [2])], 3); assert.deepEqual(long.map(days), [[4, 5, 6], [2, 3, 4, 5]]); assert.deepEqual(long[1].part.map(x => x.days.length), [2]);
+  assert.deepEqual(bestRuns({ slots }, [who('a', [1, 3, 5])], 2), []);
+});

@@ -315,6 +315,23 @@ export function periods(slots) {
 }
 export const fmtPeriod = (s, tz) => (s.allDay ? (s.end - s.start > DAY ? `${fmtDay(s, tz)} to ${fmtDay({ start: s.end - DAY, allDay: true }, tz)}` : fmtDay(s, tz)) : fmtSlot(s, tz));
 
+/**
+ * Every run of `n` dates in a row, best first: `y` are available on all of them, `m` too but with a maybe, and `part` on some of them.
+ * Runs that overlap and suit the same people are one entry with all their dates.
+ */
+export function bestRuns(poll, responses, n) {
+  const slots = sortSlots(poll.slots), can = (r, s) => r.answers[s.id] === 'y' || r.answers[s.id] === 'm', out = [];
+  for (let i = 0; i + n <= slots.length; i++) {
+    const days = slots.slice(i, i + n), y = responses.filter(r => days.every(s => r.answers[s.id] === 'y')), m = responses.filter(r => !y.includes(r) && days.every(s => can(r, s))), key = [y, m].map(l => l.map(r => r.id)).join('|'), last = out.at(-1);
+    if (last?.key === key && y.length + m.length) last.slots.push(days.at(-1)); else out.push({ key, slots: [...days], y, m });
+  }
+  for (const p of out) {
+    const rest = responses.filter(r => !p.y.includes(r) && !p.m.includes(r));
+    p.part = rest.map(r => ({ r, days: p.slots.filter(s => can(r, s)) })).filter(x => x.days.length); p.n = rest.filter(r => !p.part.some(x => x.r === r) && p.slots.some(s => r.answers[s.id] === 'n'));
+  }
+  return out.filter(p => p.y.length + p.m.length).sort((a, b) => b.y.length + b.m.length - a.y.length - a.m.length || b.y.length - a.y.length || b.part.length - a.part.length || a.slots[0].start - b.slots[0].start);
+}
+
 const EMAIL = /[^\s,;<>"'()@]+@[^\s,;<>"'()@]+\.[^\s,;<>"'()@.]+/g;
 export const findEmails = text => [...new Set(text.toLowerCase().match(EMAIL) ?? [])];
 export const isEmail = text => new RegExp(`^${EMAIL.source}$`).test(text);

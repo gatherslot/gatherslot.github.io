@@ -163,7 +163,7 @@ test('the organiser previews the page of every type before saving, in light and 
   await org.getByRole('button', { name: 'Colour', exact: true }).click(); await org.getByLabel('Hex code').fill('1f6b4a'); await press(org, 'Preview page');
   const d = org.getByRole('dialog', { name: 'Preview of the page' }), theme = () => org.evaluate(() => document.documentElement.dataset.theme), brand = () => org.evaluate(() => document.documentElement.style.getPropertyValue('--brand'));
   await d.getByRole('heading', { name: 'Autumn doubles' }).waitFor(); assert.equal(await d.getByRole('button', { name: 'Yes', exact: false }).count() > 1, true); assert.equal(await brand(), '#1f6b4a'); await check(org, 'preview');
-  await press(d, 'Dark'); assert.deepEqual([await theme(), await brand()], ['dark', '#6d9f8b']); await press(d, 'Review response'); await see(org, 'Nothing is sent'); await press(d, 'Close'); await d.waitFor({ state: 'detached' });
+  await press(d, 'Dark'); assert.deepEqual([await theme(), await brand()], ['dark', '#6d9f8b']); await press(d, 'Review response'); await see(org, 'Nothing is sent'); await press(d, 'Close'); await org.locator('dialog.preview').waitFor({ state: 'detached' });
   assert.deepEqual([await theme(), await brand(), await org.evaluate(() => localStorage.getItem('gatherslot.theme'))], ['light', '#2340a8', null]);
   for (const type of [/^Preference ranking/, /^Sign-up sheet/, /^Booking page/, /^Date finder/, /^Cascading bookings/]) {
     await start('Autumn doubles', type); await org.getByText('Logo, colour and Zapier').click(); await press(org, 'Preview page'); await d.waitFor(); await check(org, `preview-${String(type).slice(2, 6).toLowerCase()}`); await org.keyboard.press('Escape'); await d.waitFor({ state: 'detached' });

@@ -7,7 +7,7 @@ import { answerCalendar, board, icon } from './board.js';
 import { colourField } from './colour.js';
 import { display, forDark, inkOn, isDark, setTheme, shade } from './display.js';
 import { LAYOUTS, rankBoard, rankCell, rankDemo, rankResults, rankSummary } from './rank.js';
-import { OTHERS, bestDates, dateCalendar, dateExample, dateRange, dateResults, dateSummary } from './dates.js';
+import { OTHERS, dateCalendar, dateExample, dateRange, dateResults, dateSummary, needed, suggested } from './dates.js';
 import { allocation, dialog } from './allocation.js';
 import { cascadeExample, cascadeManager, cascadePage, freshCascade } from './cascade.js';
 import { addToCalendar, calendarList } from './addtocalendar.js';
@@ -169,7 +169,7 @@ function landing() {
   const USES = {
     poll: 'team meetings, study groups and committee meetings',
     dates: 'group trips, family visits and conferences',
-    rank: 'presentation times, shift preferences and lesson times',
+    rank: 'presentation times, shift preferences and tutorial groups',
     signup: 'classes, workshops and volunteer shifts',
     booking: 'interviews, consultations and one-to-one meetings',
     cascade: 'project presentations, panel interviews and auditions',
@@ -380,7 +380,7 @@ async function editor(mode, id) {
     zonesFor = day;
   }
 
-  const range = dateRange(poll.type === 'dates' ? poll.slots : [], dirty);
+  const range = dateRange(poll.type === 'dates' ? poll.slots : [], poll.days, dirty);
   const emails = emailTable(settings.invitees.map(i => i.email), dirty);
   const rankings = h('fieldset.rankings', { hidden: poll.type !== 'rank' }, h('legend', 'Ranking layout'),
     h('p.quiet', 'All five lead to the same kind of results. Press “Try it” for a demo with example times, where you can rank them yourself and see what you would get.',
@@ -471,7 +471,7 @@ async function editor(mode, id) {
     }));
     const same = mode === 'edit' && source.deadline === deadline;
     const data = {
-      type: poll.type, ...(poll.type === 'rank' ? { rankBy: f.rankBy } : poll.type === 'dates' ? { others: f.others } : poll.type === 'poll' ? { proposals: !!f.proposals } : ['signup', 'booking'].includes(poll.type) ? { waitlist: f.waitlist } : {}), title: f.title.trim(), description: f.description.trim(), location: f.location.trim(), organiser: f.organiser.trim(),
+      type: poll.type, ...(poll.type === 'rank' ? { rankBy: f.rankBy } : poll.type === 'dates' ? { others: f.others, days: Number(f.days || 0) } : poll.type === 'poll' ? { proposals: !!f.proposals } : ['signup', 'booking'].includes(poll.type) ? { waitlist: f.waitlist } : {}), title: f.title.trim(), description: f.description.trim(), location: f.location.trim(), organiser: f.organiser.trim(),
       slots, deadline, showResponses: dates ? f.others === 'names' : !!f.showResponses && !cascade, comments: !!f.comments, colour: f.colour, logo, timezone: tz, site: location.origin + location.pathname,
       closed: mode === 'edit' ? source.closed : false,
       finalIds: mode === 'edit' ? source.finalIds.filter(x => slots.some(s => s.id === x)) : [],
@@ -626,7 +626,7 @@ async function manage(id, seen = null) {
   const allocated = isRank && responses.length > 0 ? allocation({ poll, responses, tz, saved: await db.getAllocation(id), file, invitees: settings.invitees, url,
     save: (data, share) => db.saveAllocation(id, data, share), xlsx: (...file) => sheetFile(...file).catch(e => toast(explain(e))) }) : null;
   // In a date finder the choice is a first and a last date, filled in with the best ones.
-  const finalDates = slots.filter(s => poll.finalIds.includes(s.id)), value = t => new Date(t).toISOString().slice(0, 10), top5 = isDates && responses.length ? bestDates(poll, responses)[0]?.slots : null, start = finalDates.length ? finalDates : top5 ?? slots.slice(0, 1);
+  const finalDates = slots.filter(s => poll.finalIds.includes(s.id)), value = t => new Date(t).toISOString().slice(0, 10), top5 = isDates && responses.length ? suggested(poll, responses) : null, start = finalDates.length ? finalDates : top5 ?? slots.slice(0, 1);
   const dateField = (label, s) => h('input', { type: 'date', 'aria-label': label, value: value(s.start), min: value(slots[0].start), max: value(slots.at(-1).start) }), firstDay = isDates && dateField('First date', start[0]), lastDay = isDates && dateField('Last date', start.at(-1));
   const saveChoice = list => act(async () => {
     if (isDates && list !== null) { list = slots.filter(s => value(s.start) >= firstDay.value && value(s.start) <= lastDay.value).map(s => s.id); if (!list.length) return toast('Choose dates from the calendar of this poll, with the first one before the last.'); }
@@ -659,7 +659,7 @@ async function manage(id, seen = null) {
 
   show(poll.title,
     ...manageHead(poll),
-    h('p', `${TYPES[poll.type][0]}. ${poll.others === 'count' ? 'Respondents see how many others are available, without names.' : poll.showResponses ? 'Respondents can see each other’s answers.' : 'Only you can see the answers.'}${isRank ? ` People rank with “${LAYOUTS[poll.rankBy].name}”.` : ''}${poll.proposals ? ' Respondents can propose alternatives.' : poll.waitlist ? ` Waiting list: ${poll.waitlist === 'first' ? 'a free space goes to the first person waiting' : 'you choose who gets a free space'}.` : ''}${isDates ? '' : ` Times are in ${S.zoneName(tz, poll.slots)}.`}`),
+    h('p', `${TYPES[poll.type][0]}. ${poll.others === 'count' ? 'Respondents see how many others are available, without names.' : poll.showResponses ? 'Respondents can see each other’s answers.' : 'Only you can see the answers.'}${isRank ? ` People rank with “${LAYOUTS[poll.rankBy].name}”.` : ''}${poll.proposals ? ' Respondents can propose alternatives.' : poll.waitlist ? ` Waiting list: ${poll.waitlist === 'first' ? 'a free space goes to the first person waiting' : 'you choose who gets a free space'}.` : ''}${isDates ? (needed(poll) ? ` ${poll.days} days in a row are needed.` : '') : ` Times are in ${S.zoneName(tz, poll.slots)}.`}`),
     h('div.share', h('input', { value: url, readonly: true, 'aria-label': 'Link to share', onfocus: e => e.target.select() }), h('button.primary', { onclick: copy(url) }, 'Copy link'), h('a.btn', { href: url, target: '_blank' }, 'Open')),
     !isDates && h('div.acts',
       h('button', { onclick: patch({ showResponses: !poll.showResponses }, poll.showResponses ? 'Answers are now hidden.' : 'Answers are now visible to respondents.') }, poll.showResponses ? 'Hide answers from respondents' : 'Show answers to respondents')),
@@ -838,6 +838,7 @@ async function respondDates(poll, token, intro) {
       !open && h('p.note', 'This poll is closed and no longer takes answers.'),
       open && poll.deadline && h('p', `Answer by ${S.fmtMoment(poll.deadline, S.localZone())}`),
       !editing && mine && h('div.al-issue.ok', h('b', 'Response submitted'), h('p', `${mine.name}, this is your response. ${open ? 'To change it, open the same link again in this browser.' : ''}`), open && h('div.acts', h('button', { type: 'button', onclick: () => { editing = true; draw(); } }, 'Edit response'), withdrawButton(poll, mine))),
+      editing && needed(poll) > 0 && h('p', h('b', `${poll.days} days in a row are planned.`), ' Mark every date that suits you, also if you are available for only part of the time.'),
       editing && h('p.lead', 'Press a date once for available, twice for maybe and three times for not available. A fourth press clears it.'),
       dateCalendar(poll, answers, { readonly: !editing, others }).el,
       !editing && mine && [dateSummary(poll, mine.answers), mine.comment && h('p.desc', h('b', 'Comment: '), mine.comment)],

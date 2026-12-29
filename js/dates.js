@@ -51,27 +51,61 @@ export function bestDates(poll, responses) {
   return out.filter(p => p.y.length + p.m.length).sort((a, b) => b.y.length + b.m.length - a.y.length - a.m.length || b.y.length - a.y.length || a.n.length - b.n.length || b.slots.length - a.slots.length || a.slots[0].start - b.slots[0].start);
 }
 
+/** The number of dates in a row that the organiser needs, or 0. */
+export const needed = poll => (poll.days > 1 ? poll.days : 0);
+/** The dates to announce unless the organiser chooses others. */
+export function suggested(poll, responses) { const n = needed(poll), run = n && S.bestRuns(poll, responses, n)[0]; return run ? run.slots.slice(0, n) : bestDates(poll, responses)[0]?.slots; }
+
+/** Who answered what in one week: a row for each respondent and a column for each date, with the dates of `p` marked. Starts on the Monday before, or on the first date of a period that does not fit in that week. */
+function whoTable(poll, responses, p) {
+  const slots = S.sortSlots(poll.slots), first = p.slots[0].start, end = p.slots.at(-1).end, monday = first - ((new Date(first).getUTCDay() + 6) % 7) * S.DAY, chosen = new Set(p.slots.map(s => s.id)), box = h('div.who-box');
+  let from = end <= monday + 7 * S.DAY ? monday : first;
+  const score = r => p.slots.reduce((t, s) => t + ({ y: 1, m: .99 }[r.answers[s.id]] ?? 0), 0), people = [...responses].sort((a, b) => score(b) - score(a));
+  const draw = focus => {
+    const days = slots.filter(s => s.start >= from && s.start < from + 7 * S.DAY), look = s => (chosen.has(s.id) ? 'in' : ''), edge = s => [look(s), s === p.slots[0] && 'from', s === p.slots.at(-1) && 'to'].filter(Boolean).join(' ');
+    const step = (name, by, sign, off) => h('button', { type: 'button', 'aria-label': name, 'data-by': by, disabled: off, onclick: () => { from += by * S.DAY; draw(by); } }, sign);
+    const early = !slots.some(s => s.start < from), late = !slots.some(s => s.start >= from + 7 * S.DAY);
+    box.replaceChildren(...[!(early && late) && h('div.monhead', step('Earlier dates', -7, '‹', early), h('b', { 'aria-live': 'polite' }, spell(days)), step('Later dates', 7, '›', late)),
+      h('table.attend', { style: { '--n': days.length } }, h('thead', h('tr', h('th', { scope: 'col' }, h('span.sr', 'Name')), days.map(s => h('th', { scope: 'col', class: edge(s) }, h('small', fmt(s.start, { weekday: 'short' })), h('b', fmt(s.start, { day: 'numeric' })))))),
+        h('tbody', people.map(r => h('tr', h('th', { scope: 'row' }, r.name), days.map(s => { const a = r.answers[s.id]; return h('td', { class: edge(s) }, h(a ? `i.${a}` : 'i', a && icon(a)), h('span.sr', a ? S.DATES[a] : 'No answer')); })))),
+        h('tfoot', h('tr', h('th', { scope: 'row' }, 'Available'), days.map(s => h('td', { class: edge(s) }, String(responses.filter(r => r.answers[s.id] === 'y').length))))))].filter(Boolean));
+    if (focus) box.querySelector(`[data-by="${focus}"]:enabled, [data-by="${-focus}"]`)?.focus({ preventScroll: true });
+  };
+  draw(); return box;
+}
+
 /** The organiser's view of the results. `edit` and `remove` get a response. */
 export function dateResults(poll, responses, { edit, remove }) {
-  const list = bestDates(poll, responses), total = responses.length, box = h('div'); let all = false;
-  const draw = () => box.replaceChildren(...list.slice(0, all ? 200 : 5).map(p => { const quiet = total - p.y.length - p.m.length - p.n.length; return h('div.date-card', h('div.t', h('b', spell(p.slots)), h('small', [p.m.length ? `Maybe: ${and(p.m.map(r => r.name))}.` : '', p.n.length ? `Not available: ${and(p.n.map(r => r.name))}.` : '', quiet ? `No answer: ${quiet === 1 ? '1 person' : `${quiet} people`}.` : ''].filter(Boolean).join(' ') || 'Everyone is available.')), h('div.v', h('b', `${p.y.length} of ${total}`), 'available')); }),
+  const n = needed(poll), runs = n ? S.bestRuns(poll, responses, n) : [], list = runs.length ? runs : bestDates(poll, responses), total = responses.length, box = h('div'), names = l => and(l.map(r => r.name)); let all = false, open = 0;
+  const card = (p, i) => {
+    const part = p.part ?? [], quiet = total - p.y.length - p.m.length - p.n.length - part.length, wide = p.part && p.slots.length > n;
+    const text = [p.m.length ? `Maybe: ${names(p.m)}.` : '', part.length ? `Part of the time: ${part.map(x => `${x.r.name} (${spell(x.days)})`).join(', ')}.` : '', p.n.length ? `Not available: ${names(p.n)}.` : '', quiet ? `No answer: ${quiet === 1 ? '1 person' : `${quiet} people`}.` : ''].filter(Boolean).join(' ');
+    return h('div.date-card', h('div.t', h('b', wide ? `Any ${n} days from ${spell(p.slots)}` : spell(p.slots)), h('small', text || 'Everyone is available.'),
+      h('button.link', { type: 'button', 'data-i': i, 'aria-expanded': String(open === i), onclick: () => { open = open === i ? -1 : i; draw(); box.querySelector(`[data-i="${i}"]`).focus({ preventScroll: true }); } }, open === i ? 'Hide who is available' : 'Show who is available')), h('div.v', h('b', `${p.y.length} of ${total}`), 'available'),
+      open === i && whoTable(poll, responses, p));
+  };
+  const draw = () => box.replaceChildren(...list.slice(0, all ? 200 : 5).map(card),
     ...(list.length > 5 ? [h('button.link', { onclick: () => { all = !all; draw(); } }, all ? 'Show fewer dates' : 'Show all dates')] : []));
   draw();
-  return [h('h2', 'Dates by availability'), h('p.quiet', 'Neighbouring dates with the same answers are combined.'), list.length ? box : h('p', 'Nobody has marked a date as available yet.'),
+  const about = !n ? 'Neighbouring dates with the same answers are combined.' : runs.length ? `Each option is ${n} days in a row, and the number shows how many people are available on all of them.` : `Nobody is available for ${n} days in a row. These are the best single dates and shorter periods.`;
+  return [h('h2', 'Dates by availability'), list.length ? [h('p.quiet', about), box] : h('p', 'Nobody has marked a date as available yet.'),
     h('h2', 'Calendar'), dateCalendar(poll, {}, { readonly: true, everyone: true, others: responses }).el,
     h('h2', 'Individual responses'), h('div.date-people', responses.map(r => h('section', h('div.head', h('h3', r.name), h('div.acts', h('button.link', { 'aria-label': `Edit ${r.name}`, onclick: () => edit(r) }, 'Edit'), h('button.link', { 'aria-label': `Remove ${r.name}`, onclick: () => remove(r) }, 'Remove'))), dateSummary(poll, r.answers), r.comment && h('p', h('b', 'Comment: '), r.comment))))];
 }
 
 /** The two fields of the editor that replace the week calendar. Returns { el, read }, where `read` gives the days or null after telling what is wrong. */
-export function dateRange(slots, changed) {
+export function dateRange(slots, days, changed) {
   const value = t => new Date(t).toISOString().slice(0, 10), l = S.sortSlots(slots), box = (name, v) => h('input', { type: 'date', name, value: v, oninput: () => { say(); changed(); } });
   const a = box('firstDate', l.length ? value(l[0].start) : ''), b = box('lastDate', l.length ? value(l.at(-1).start) : ''), out = h('p.quiet', { role: 'status' });
+  const run = h('input', { type: 'number', name: 'days', inputmode: 'numeric', min: 1, max: MAX_DAYS, value: days || '', placeholder: 'Any', oninput: changed });
   const count = () => (a.value && b.value ? Math.round((Date.parse(b.value) - Date.parse(a.value)) / S.DAY) + 1 : 0);
   const say = () => { const n = count(); out.textContent = n > 0 ? `${n === 1 ? '1 date' : `${n} dates`} on the calendar.${n > MAX_DAYS ? ` Choose at most ${MAX_DAYS}.` : ''}` : ''; }; say();
-  return { el: h('div.date-range', h('p.quiet', 'Respondents mark each date from the first to the last as available, maybe or not available.'), h('div.two', h('label.field', h('span', 'First date'), h('span.inbox', a)), h('label.field', h('span', 'Last date'), h('span.inbox', b))), out),
+  return { el: h('div.date-range', h('p.quiet', 'Respondents mark each date from the first to the last as available, maybe or not available.'), h('div.two', h('label.field', h('span', 'First date'), h('span.inbox', a)), h('label.field', h('span', 'Last date'), h('span.inbox', b))), out,
+    h('label.field', h('span', 'Number of days needed (optional)'), h('small', 'For example 3 for a long weekend. The results then compare every 3 days in a row by who is available on all of them. Respondents still mark single dates.'), h('span.inbox', run))),
     read() {
       const n = count(); if (!a.value || !b.value) { (a.value ? b : a).focus(); toast('Fill in the first and last date.'); return null; }
       if (n < 1) { b.focus(); toast('The last date must not be before the first.'); return null; } if (n > MAX_DAYS) { b.focus(); toast(`Choose at most ${MAX_DAYS} dates, which is about six months.`); return null; }
+      const need = Number(run.value || 0); if (!Number.isInteger(need) || need < 0 || need > n) { run.focus(); toast(`The number of days needed must be a whole number from 1 to ${n}, the number of dates on the calendar.`); return null; }
       return daySlots(Date.parse(a.value), Date.parse(b.value));
     } };
 }
