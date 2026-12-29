@@ -884,7 +884,7 @@ const SEEN = [
 const CONTACT = 'gatherslot@gmail.com', ISSUES = 'https://github.com/gatherslot/gatherslot.github.io/issues';
 const items = (...list) => h('ul', list.map(t => h('li', t)));
 const privacy = () => show('Privacy and use', h('div.prose', h('h1', 'Privacy and use'),
-  h('p.quiet', 'Last updated on 28 December 2026'),
+  h('p.quiet', 'Last updated on 29 December 2026'),
   h('p', 'GatherSlot is a personal scheduling tool that is available to the public free of charge. One person runs it in their own time. It is not a company, an organisation or a commercial service, and it has no adverts, paid plans or tracking. The site was made with artificial intelligence (AI), as described below.'),
   h('p', 'It is a small project that runs within the free limits of the services it uses. If demand grows, it could be expanded to accommodate more users.'),
   h('p', 'This page explains in plain language how the site handles information and how it is meant to be used. It is a statement of intent, not a contract or legal advice.'),
@@ -924,11 +924,15 @@ const privacy = () => show('Privacy and use', h('div.prose', h('h1', 'Privacy an
   h('h2', 'Other services'),
   h('p', 'GatherSlot relies on services that have their own privacy policies and can process technical information, such as your IP address. They may store information in other countries.'),
   items('Google Firebase stores the polls and accounts, and Google sends the emails.', 'GitHub hosts the pages of the site.', 'Google, Microsoft or GitHub confirms who you are, if you choose to sign in that way.', '“Add to calendar” opens Google, Outlook or Yahoo with the title, time, place, description and link of the poll filled in, so that company receives them. The calendar file stays on your device. If an organiser adds guests, the calendar sends the invitations, and guests may see the addresses of others.'),
+  h('h2', 'Future changes'),
+  h('p', 'Features may be added, changed or removed. The site may also start to collect statistics about visits, such as how often a page is opened, the type of device and the country, possibly with a service from another company. The site does not do this at present.'),
+  h('p', 'If statistics about visits are introduced:'),
+  items('this page will first say what is collected, for what purpose and by which service', 'they will be used only to understand and improve how the site is used, and not for advertising', 'names, email addresses, answers, comments, IDs and poll links will not be included', 'you will be asked for permission first where the law requires it'),
+  h('p', 'A new feature that stores other information, or shows it to other people, will also be described here before it is available. The date at the top shows the latest version of this page.'),
   h('h2', 'Questions and problems'),
   items('Ask the organiser about the content of a poll, an invitation, or a response that you want corrected or deleted.', ['Write to the site owner at ', h('a', { href: `mailto:${CONTACT}` }, CONTACT), ' about a fault, misuse, a privacy concern or an account. You can delete your account yourself under “Profile”. If that does not work, write from the email address of that account.'],
     ['Faults can also be reported on the ', h('a', { href: ISSUES }, 'GatherSlot page on GitHub'), '. Reports there are public, so leave out names, email addresses, IDs and poll links.']),
-  h('p', 'Never send a password. If you write, the site owner sees your email address and message, and uses them only to deal with your question. Messages are read in the site owner’s own time, and a reply by a certain date cannot be promised.'),
-  h('p', 'This page may change when the site changes. The date at the top shows the latest version.')));
+  h('p', 'Never send a password. If you write, the site owner sees your email address and message, and uses them only to deal with your question. Messages are read in the site owner’s own time, and a reply by a certain date cannot be promised.')));
 
 let current = location.hash;
 // ---------------------------------------------------------------- Links in account emails
