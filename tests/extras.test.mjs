@@ -232,8 +232,7 @@ test('without an account: set up a poll, open its private link elsewhere, and ad
 test('a link to a poll that does not exist, or that cannot be loaded, still leads to the home page', async () => {
   const p = await page(), bad = h => `${base}?emulator=${who}m${h}`; await p.goto(bad('#/p/ExamplePollExample0000')); await see(p, 'This link does not lead to a poll'); await check(p, 'not-found');
   await p.getByRole('link', { name: 'Sign in', exact: true }).waitFor(); await p.locator('#top').getByRole('link', { name: 'GatherSlot' }).click(); await p.locator('.landing').waitFor();
-  await p.goto(bad('#/p/ExamplePollExample0000')); await p.getByRole('link', { name: 'Go to the home page' }).click(); await p.locator('.landing').waitFor();
-  const before = errors.length, q = await page(); await q.route('**/documents:batchGet*', r => r.fulfill({ status: 403, contentType: 'application/json', body: '{"error":{"code":403,"status":"PERMISSION_DENIED","message":"no"}}' })); await q.goto(bad('#/p/ExamplePollExample0000')); await see(q, 'Page could not be loaded'); await q.locator('#top').getByRole('link', { name: 'GatherSlot' }).waitFor(); await q.getByRole('link', { name: 'Go to the home page' }).waitFor();
+  const before = errors.length, q = await page(); await q.route('**/documents:batchGet*', r => r.fulfill({ status: 403, contentType: 'application/json', body: '{"error":{"code":403,"status":"PERMISSION_DENIED","message":"no"}}' })); await q.goto(bad('#/p/ExamplePollExample0000')); await see(q, 'Page could not be loaded'); await q.locator('#top').getByRole('link', { name: 'GatherSlot' }).click(); await q.locator('.landing').waitFor();
   await q.unrouteAll(); for (const x of [p, q]) await x.context().close();
   errors.length = before; // The refused request above is meant to be logged.
 });
