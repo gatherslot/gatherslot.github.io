@@ -139,7 +139,7 @@ The colour of a poll is chosen in the editor with the selector in `js/colour.js`
 
 ## QR codes and links
 
-Under **QR codes and links**, every poll has two cards with QR codes, one for the organiser and one for respondents. The browser draws them (`js/cards.js`) and saves each as an A5 PDF in which the codes can also be pressed. The organiser can add a date to respond by, which does not close the poll. The links can also be emailed to the organiser, opened in WhatsApp, passed to the share menu of the device or copied as text. WhatsApp needs no account or key, because the button is an ordinary `wa.me` link.
+Under **QR codes and links**, every poll has two cards with a QR code, one for the organiser and one for respondents. The browser draws them (`js/cards.js`) at 100 by 150 mm and saves each as a picture or as a PDF, in which the code and a button open the link. The organiser can add a date to respond by, which does not close the poll. The links can also be emailed to the organiser, opened in WhatsApp, passed to the share menu of the device or copied as text. WhatsApp needs no account or key, because the button is an ordinary `wa.me` link.
 
 ## Privacy
 

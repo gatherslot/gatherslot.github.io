@@ -212,7 +212,7 @@ const keyBox = (poll, key) => h('section.keyed', h('h2', 'Your private link'), h
     : h('p', h('a', { href: '#/signin' }, 'Sign in to add this poll to an account'), ' and receive emails about it.'));
 
 const DUE = ['Respond by', 'RSVP by', 'Complete by'], unfolded = new Map(), ICONS = { download: 'M12 4v11M7 10.5l5 5 5-5M5 20h14', share: 'M12 15V4M7.5 8.5L12 4l4.5 4.5M7 12H5v8h14v-8h-2' };
-const iconButton = (name, label, onclick) => { const b = h('button.icon-button', { type: 'button', 'aria-label': label, title: label, onclick }); b.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`; return b; };
+const iconButton = (name, word, label, onclick) => { const b = h('button.icon-button', { type: 'button', 'aria-label': label, title: label, onclick }); b.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`; b.append(h('small', word)); return b; };
 /** The date that the organiser asks people to respond by, until it has passed. It does not close the poll. */
 const dueText = poll => { const { label, date } = poll.respondBy ?? {}; return !date || date < S.toField(Date.now(), poll.timezone).slice(0, 10) ? '' : `${label} ${new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${date}T00:00Z`))}`; };
 /**
@@ -220,7 +220,7 @@ const dueText = poll => { const { label, date } = poll.respondBy ?? {}; return !
  * Without a link for respondents yet, only the organiser has a card.
  */
 function linkBox(poll, key, fresh) {
-  const sid = poll.type === 'cascade' ? poll.stage : null, urls = { manage: manageLink(poll, key), respond: sid === '' ? null : linkFor(poll.id, sid) }, title = poll.title.replace(/\s+/g, ' '), file = fileName(poll), kind = TYPES[poll.type][0];
+  const sid = poll.type === 'cascade' ? poll.stage : null, urls = { manage: manageLink(poll, key), respond: sid === '' ? null : linkFor(poll.id, sid) }, title = poll.title.replace(/\s+/g, ' '), file = fileName(poll);
   const due = () => dueText(poll) || (S.isOpen(poll) && poll.deadline ? `Respond by ${S.fmtMoment(poll.deadline, poll.timezone)}` : '');
   const forGuests = () => [`${title}${due() ? `\n${due()}` : ''}`, urls.respond].join('\n');
   const text = () => [`GatherSlot: ${title}`, `${poll.keyed ? 'Private link to manage the poll. Do not share it with respondents:' : 'Link to manage the poll, after signing in:'}\n${urls.manage}`, ...(urls.respond ? [`Link for respondents:\n${urls.respond}`] : []), ...(due() ? [due()] : [])].join('\n\n');
@@ -232,11 +232,11 @@ function linkBox(poll, key, fresh) {
   const pictures = h('div.cards', { 'aria-live': 'polite' }, h('p.quiet', 'Drawing the cards…')), area = h('textarea', { readonly: true, rows: 9, 'aria-label': 'Links as text', onfocus: e => e.target.select() }), whatsapp = h('a.btn', { target: '_blank', rel: 'noopener noreferrer' }, h('img', { src: 'logos/whatsapp.svg', alt: '', width: 20, height: 20 }), 'WhatsApp');
   async function draw() {
     area.value = text(); requestAnimationFrame(() => { area.style.height = 'auto'; area.style.height = `${area.scrollHeight + 4}px`; }); whatsapp.href = `https://wa.me/?text=${encodeURIComponent(text())}`;
-    const { cards, pdf } = await import('./cards.js'), c = await cards({ poll, kind, ...urls, due: due() });
+    const { cards } = await import('./cards.js'), c = await cards({ poll, ...urls, due: due() });
     const figure = (card, name, about, ...buttons) => h('figure', h('div.card-top', h('figcaption', h('b', name), h('small', about)), h('div', buttons)), card.canvas);
-    const save = (card, end) => () => download(`${file}-${end}.pdf`, pdf(card), 'application/pdf');
-    pictures.replaceChildren(figure(c.own, 'For you', poll.keyed ? 'Private' : 'Opens after signing in', iconButton('download', 'Download the card for you', save(c.own, 'organiser-card'))),
-      c.guests ? figure(c.guests, 'For respondents', 'To share or print', iconButton('share', 'Share the card for respondents', share(() => ({ title, text: forGuests(), files: [new File([pdf(c.guests)], `${file}-respondents.pdf`, { type: 'application/pdf' })] }))), iconButton('download', 'Download the card for respondents', save(c.guests, 'respondents')))
+    const saves = (card, end, who) => [iconButton('download', 'Picture', `Download the card for ${who} as a picture`, () => download(`${file}-${end}.png`, card.png(), 'image/png')), iconButton('download', 'PDF', `Download the card for ${who} as a PDF`, () => download(`${file}-${end}.pdf`, card.pdf(), 'application/pdf'))];
+    pictures.replaceChildren(figure(c.own, 'For you', poll.keyed ? 'Private' : 'Opens after signing in', saves(c.own, 'organiser-card', 'you')),
+      c.guests ? figure(c.guests, 'For respondents', 'To share or print', iconButton('share', 'Share', 'Share the card for respondents', share(() => ({ title, text: forGuests(), files: [new File([c.guests.png()], `${file}-respondents.png`, { type: 'image/png' })] }))), saves(c.guests, 'respondents', 'respondents'))
         : h('p.quiet', 'The card for respondents appears here once a stage is open, because each stage has its own link.'));
   }
   const paint = () => draw().catch(e => { console.error(e); pictures.replaceChildren(h('p', 'The cards could not be drawn. Reload the page to try again.')); });
@@ -254,7 +254,7 @@ function linkBox(poll, key, fresh) {
   const open = unfolded.get(poll.id) ?? fresh; let drawn = false; const first = () => { if (!drawn) { drawn = true; paint(); } };
   if (open) first();
   return h('details.link-box', { open, ontoggle: e => { unfolded.set(poll.id, e.target.open); if (e.target.open) first(); } }, h('summary', 'QR codes and links'),
-    h('p.quiet', 'Each card downloads as an A5 PDF, which is half an A4 page. The codes can be scanned, and pressed in the PDF.'), pictures,
+    h('p.quiet', 'Each card downloads as a picture, for chats and slides, or as a PDF, in which the button opens the poll. Both have the shape of a phone and fit a photo print of 100 by 150 mm.'), pictures,
     h('h3', 'Date to respond by (optional)'), h('p.quiet', `The cards and the page for respondents show this date. It does not close the poll.${poll.type === 'cascade' ? '' : ' Without it, the cards show the closing date, if there is one.'}`), h('div.due', label, date, h('button', { type: 'button', onclick: add }, 'Add to cards'), off),
     h('h3', 'Send the links to yourself'), h('p.quiet', `GatherSlot sends the email, up to three times a day${poll.keyed ? ', and then deletes your address from its database' : ''}. WhatsApp and “Share” open with the details filled in, and you choose where they go.`), send,
     poll.keyed && h('p', h('b', 'These details include your private link.'), ' To share the poll with respondents, use their card or link.'),
