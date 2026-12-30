@@ -229,4 +229,11 @@ test('without an account: set up a poll, open its private link elsewhere, and ad
   await r.goto(at('#/new')); await r.getByRole('radio', { name: /^Cascading bookings/ }).check(); await r.getByLabel('Title').fill('Stages'); await r.getByLabel('Date', { exact: true }).fill('2027-07-09'); await press(r, 'Add time'); await press(r, 'Save and get link'); await see(r, 'Your private link'); await see(r, 'once a stage is open'); assert.equal(await r.locator('.cards canvas').count(), 1); await check(r, 'keyed-cascade');
   for (const x of [p, q, r, guest]) await x.context().close();
 });
+test('a link to a poll that does not exist, or that cannot be loaded, still leads to the home page', async () => {
+  const p = await page(), bad = h => `${base}?emulator=${who}m${h}`; await p.goto(bad('#/p/ExamplePollExample0000')); await see(p, 'This link does not lead to a poll'); await check(p, 'not-found');
+  await p.getByRole('link', { name: 'Sign in', exact: true }).waitFor(); await p.locator('#top').getByRole('link', { name: 'GatherSlot' }).click(); await p.locator('.landing').waitFor();
+  const before = errors.length, q = await page(); await q.route('**/documents:batchGet*', r => r.fulfill({ status: 403, contentType: 'application/json', body: '{"error":{"code":403,"status":"PERMISSION_DENIED","message":"no"}}' })); await q.goto(bad('#/p/ExamplePollExample0000')); await see(q, 'Page could not be loaded'); await q.locator('#top').getByRole('link', { name: 'GatherSlot' }).click(); await q.locator('.landing').waitFor();
+  await q.unrouteAll(); for (const x of [p, q]) await x.context().close();
+  errors.length = before; // The refused request above is meant to be logged.
+});
 test('no errors on any page, and all text stands out from its background', () => { assert.deepEqual(errors.filter(e => !/status of 40[03]/.test(e)), []); assert.deepEqual([...poor], []); });
