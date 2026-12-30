@@ -11,6 +11,8 @@ var BASE = 'https://firestore.googleapis.com/v1/projects/' + PROJECT + '/databas
 var ACCOUNTS = 'https://identitytoolkit.googleapis.com/v1/projects/' + PROJECT + '/accounts';
 // Account emails stop below this many emails left today, so new accounts cannot use up the invitations.
 var KEEP = 40;
+// Emails with the links of a poll, for a day: to one address, about one poll, and in total.
+var LINKS = { each: 3, all: 30 };
 // What fits in a free day. The owner gets an email once a day reaches WARN of either. Google shares its own database figures
 // only with projects that have billing, so answers stand in for them: each costs about 10 reads, and 50 000 a day are free.
 var FREE = { answers: 5000, emails: 100 }, WARN = 0.5;
@@ -51,6 +53,10 @@ function sendQueue() {
   find('queue', null, null, 300).forEach(function (q) {
     if (q.data.kind === 'verify' || q.data.kind === 'reset') {
       try { accountMail(q); } catch (e) { console.error('Account email: ' + e); }
+      return;
+    }
+    if (q.data.kind === 'links') {
+      try { linksMail(q); } catch (e) { console.error('Links: ' + e); }
       return;
     }
     var key = q.data.pollId + ' ' + q.data.kind;
@@ -98,6 +104,39 @@ function mayReset(uid) {
   var times = ((log && log.data.times) || []).filter(function (t) { return t > day; });
   if (times.length >= 3) return false;
   write('resets/' + uid, { times: times.concat(Date.now()) });
+  return true;
+}
+
+/**
+ * Sends organisers the links of their own poll. Without an account anyone can enter any address, so the email
+ * holds nothing that they wrote, and there are limits. The request, with the address, is deleted afterwards.
+ */
+function linksMail(q) {
+  if (Date.now() - new Date(q.data.at).getTime() > 86400000) return remove(q.path, q.updateTime);
+  if (MailApp.getRemainingDailyQuota() <= KEEP) return;
+  var id = q.data.pollId, poll = /^\w+$/.test(id) && read('polls/' + id), key = poll && poll.data.keyed && read('polls/' + id + '/private/key');
+  if (poll && (!poll.data.keyed || key) && mayLinks(q.data.email, id)) {
+    var p = poll.data, stage = /^\w+$/.test(p.stage || '') ? '/' + p.stage : '', guests = p.type !== 'cascade' || stage;
+    try {
+      send(q.data.email, 'The links of your GatherSlot poll', {
+        text: p.keyed ? 'These are the links of a poll that was set up on GatherSlot without an account.' : 'These are the links of your poll "' + line(p.title) + '".',
+        more: p.keyed ? 'The button holds the private link. Do not forward this email, because anyone with that link can see all answers and can edit or delete the poll.' : 'The button opens the poll after you sign in.',
+        button: 'Manage the poll', link: site(p) + '#/m/' + id + (p.keyed ? '/' + key.data.key : ''),
+        also: guests && { text: 'Link for respondents:', link: site(p) + '#/p/' + id + stage },
+        why: 'Someone, most likely you, entered this address on GatherSlot to receive these links. If it was not you, ignore this email. No more follow unless someone asks for them again.',
+      });
+    } catch (e) { console.error('Links not sent: ' + e); }
+  }
+  remove(q.path, q.updateTime);
+}
+
+/** Counts the emails of a day per address and per poll. Addresses are kept only in scrambled form. */
+function mayLinks(email, id) {
+  var props = PropertiesService.getScriptProperties(), key = 'links ' + quotaDay(Date.now()), log = JSON.parse(props.getProperty(key) || '{}');
+  var who = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, email.trim().toLowerCase())).slice(0, 16);
+  if ((log.all || 0) >= LINKS.all || (log[who] || 0) >= LINKS.each || (log[id] || 0) >= LINKS.each) return false;
+  [who, id, 'all'].forEach(function (k) { log[k] = (log[k] || 0) + 1; });
+  props.setProperty(key, JSON.stringify(log));
   return true;
 }
 
@@ -207,7 +246,7 @@ function trackUsage() {
   page.getRange(row, 1, 1, values.length).setValues([values]);
   page.getRange(row, values.length).setNumberFormat('0%').setBackground(share >= 0.8 ? '#f4b6ae' : share >= WARN ? '#f9dc8c' : '#ffffff');
   props.setProperty('lastDay', day);
-  ['sent ', 'answers '].forEach(function (k) { props.deleteProperty(k + quotaDay(start - 43200000)); });
+  ['sent ', 'answers ', 'links '].forEach(function (k) { props.deleteProperty(k + quotaDay(start - 43200000)); });
   console.log('Usage tracker: ' + sheet.getUrl());
   // At most one warning a week, so a busy period does not fill the inbox.
   if (share < WARN || now - Number(props.getProperty('warned') || 0) < 6.5 * 86400000 || MailApp.getRemainingDailyQuota() < 1) return;
@@ -265,11 +304,11 @@ var OWN = 'You get this email because notifications are switched on for this pol
 // "GatherSlot" in the site's typeface. Mail programs do not load web fonts, so it travels with the email as a small picture.
 var LOGO = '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';
 
-/** mail: { text, list, more, button, link, why, stop }. `stop` is a small link at the end, as { text, link }. Everyone gets a designed version and a plain one with the same words. */
+/** mail: { text, list, more, button, link, also, why, stop }. `also` is a second link with a text before it, and `stop` is a small link at the end, as { text, link }. Everyone gets a designed version and a plain one with the same words. */
 function send(to, subject, mail, replyTo) {
   var options = { name: 'GatherSlot', htmlBody: html(mail), inlineImages: { logo: Utilities.newBlob(Utilities.base64Decode(LOGO), 'image/png', 'GatherSlot.png') } };
   if (replyTo) options.replyTo = replyTo;
-  var plain = [mail.text, (mail.list || []).join('\n'), mail.more, mail.button + ': ' + mail.link, '--\nGatherSlot\n' + mail.why, mail.stop && mail.stop.text + ': ' + mail.stop.link];
+  var plain = [mail.text, (mail.list || []).join('\n'), mail.more, mail.button + ': ' + mail.link, mail.also && mail.also.text + ' ' + mail.also.link, '--\nGatherSlot\n' + mail.why, mail.stop && mail.stop.text + ': ' + mail.stop.link];
   MailApp.sendEmail(to, subject.slice(0, 200), plain.filter(Boolean).join('\n\n'), options);
   count('sent', 1);
 }
@@ -289,7 +328,8 @@ function html(mail) {
     row(mail.more && esc(mail.more), 20, TEXT) +
     '<tr><td style="padding:12px 0 16px">' + table + '><tr><td align="center" valign="middle" bgcolor="#2340a8" style="' + FONT + 'font-size:17px;line-height:24px;border-radius:3px;padding:14px 28px">' +
     '<a href="' + esc(mail.link) + '" style="' + FONT + 'color:#ffffff;font-weight:bold;text-decoration:none">' + esc(mail.button) + '</a></td></tr></table></td></tr>' +
-    row('The button opens ' + esc(mail.link.split('/')[2]) + '.', 36, SMALL) +
+    row('The button opens ' + esc(mail.link.split('/')[2]) + '.', mail.also ? 20 : 36, SMALL) +
+    (mail.also ? row(esc(mail.also.text), 4, TEXT) + row('<a href="' + esc(mail.also.link) + '" style="' + TEXT + 'color:#2340a8;text-decoration:underline;word-break:break-all">' + esc(mail.also.link) + '</a>', 36, TEXT) : '') +
     '<tr><td style="border-top:1px solid #c9ced6;padding:28px 0 16px"><img src="cid:logo" width="142" height="32" alt="GatherSlot" border="0" style="display:block"></td></tr>' +
     row(esc(mail.why), 12, SMALL) + row(mail.stop && '<a href="' + esc(mail.stop.link) + '" style="' + SMALL + 'text-decoration:underline">' + esc(mail.stop.text) + '</a>', 12, SMALL) + '</table></div>';
 }

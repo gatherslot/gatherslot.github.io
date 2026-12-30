@@ -208,10 +208,14 @@ test('a poll without an account is managed with its private link, and sends noth
   await no(join(g2, 'g2', 'b'.repeat(32))); await no(join(g2, 'g1')); await no(join(anyone, 'g2')); await no(join(unsure, 'u')); await no(setDoc(doc(g2, 'polls', P, 'private', 'manager_g2'), { key })); await yes(getDoc(at(g2, 'private', 'manager_g2'))); await no(getDoc(at(g2, 'private', 'manager_eve')));
   await yes(join(g2, 'g2')); await yes(getDocs(collection(g2, 'polls', K, 'responses'))); await yes(updateDoc(at(g2), { title: 'By link' })); await yes(setDoc(at(g2, 'private', 'settings'), settings(none))); await no(setDoc(at(g2, 'private', 'settings'), settings({ ...none, email: 'v@example.com' }))); await no(updateDoc(at(g2), { ownerUid: 'g2' }));
   const mail = (db, uid) => setDoc(doc(db, 'queue', `${K}_invite_${uid}`), { pollId: K, kind: 'invite', at: serverTimestamp() }); await no(mail(g1, 'g1')); await no(mail(g2, 'g2'));
+  // The links can go to any address, but only for someone who manages the poll. With an account they go to its own address.
+  const links = (db, uid, email = 'me@example.com', x = {}) => setDoc(doc(db, 'queue', `${K}_links_${uid}`), { pollId: K, kind: 'links', email, at: serverTimestamp(), ...x });
+  await yes(links(g1, 'g1')); await yes(links(g2, 'g2')); await no(links(g1, 'g2')); await no(links(eve, 'eve')); await no(links(anyone, 'g1')); await no(links(g1, 'g1', 'a@x.org,b@x.org')); await no(links(g1, 'g1', 'me@x.org', { text: 'Hi' }));
+  for (const d of [{ label: 'RSVP by', date: '2027-01-12' }, null]) await yes(updateDoc(at(g1), { respondBy: d })); for (const d of [{ label: 'Hi', date: '2027-01-12' }, { label: 'RSVP by', date: 'soon' }, { label: 'RSVP by', date: '2027-01-12', x: 1 }]) await no(updateDoc(at(g1), { respondBy: d }));
   // An account with the link can take the poll over, together with an end to the link.
   const { keyed, ...plain } = poll({ keyed: true, ownerUid: 'eve', remindAt: 0, deadlineMailAt: 0 }), take = (end = true) => { const b = writeBatch(eve); b.set(at(eve), plain); b.set(at(eve, 'private', 'settings'), settings({ email: 'eve@example.com' })); if (end) for (const x of ['key', 'manager_g2', 'manager_eve']) b.delete(at(eve, 'private', x)); return b.commit(); };
   await no(take()); await yes(join(eve, 'eve')); await no(mail(eve, 'eve')); await no(take(false)); await yes(take());
-  for (const db of [g1, g2]) { await no(updateDoc(at(db), { title: 'X' })); await no(getDocs(collection(db, 'polls', K, 'responses'))); } await no(join(g2, 'g2')); await yes(getDocs(collection(eve, 'polls', K, 'responses'))); await yes(mail(eve, 'eve'));
+  for (const db of [g1, g2]) { await no(updateDoc(at(db), { title: 'X' })); await no(getDocs(collection(db, 'polls', K, 'responses'))); } await no(join(g2, 'g2')); await yes(getDocs(collection(eve, 'polls', K, 'responses'))); await yes(mail(eve, 'eve')); await yes(links(eve, 'eve', 'eve@example.com')); await no(links(eve, 'eve')); await no(links(g2, 'g2'));
   // An account cannot turn its poll into one with a link.
   await no(updateDoc(at(eve), { keyed: true }));
 });

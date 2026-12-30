@@ -203,19 +203,63 @@ const deleteButton = poll => h('button.danger', { 'aria-label': `Delete ${poll.t
 }) }, 'Delete');
 
 const JOIN = 'In your account, a poll is available on every device and can send emails. Its private link then stops working. You receive an email about new responses, which you can switch off under “Edit”.';
+const manageLink = (poll, key) => `${location.origin}${location.pathname}${location.search}#/m/${poll.id}${key ? `/${key}` : ''}`;
 /** The private link of a poll without an account, on its page for the organiser. */
-const keyBox = (poll, key) => {
-  const url = `${location.origin}${location.pathname}${location.search}#/m/${poll.id}/${key}`, title = poll.title.replace(/\s+/g, ' ');
-  // Opens the organiser's own email program, so neither the address nor the message passes through GatherSlot. Each stage of a cascading booking has its own link, which its page shows.
-  const text = [`Private link to manage "${title}". Do not share it with respondents:`, url, ...(poll.type === 'cascade' ? [] : ['', 'Link for respondents:', `${location.origin}${location.pathname}${location.search}#/p/${poll.id}`]), '', 'Anyone who has the private link can see all answers and can edit or delete the poll.'].join('\r\n');
-  const mail = `mailto:?subject=${encodeURIComponent(`GatherSlot: private link for ${title}`)}&body=${encodeURIComponent(text)}`;
-  return h('section.keyed', h('h2', 'Your private link'), h('p', 'This link opens this page on any device. Save it in a bookmark or email it to yourself. Without it or this browser, nobody can recover the poll, including the site owner.'),
-    h('div.share', h('input', { value: url, readonly: true, 'aria-label': 'Private link', onfocus: e => e.target.select() }), h('button', { onclick: copy(url, 'Private link copied. Keep it to yourself.') }, 'Copy private link'), h('a.btn', { href: mail }, 'Email the links')),
-    h('p.quiet', '“Email the links” opens your own email program with a message that you address and send. GatherSlot does not receive the address.'),
-    h('p', h('b', 'Do not share it with respondents.'), ' Anyone who has it can see all answers and can edit or delete the poll.'),
-    db.user() ? [h('p', JOIN), h('button.primary', { type: 'button', onclick: act(async () => { await db.addToAccount(poll.id); toast('The poll is in your account.'); await manage(poll.id); }) }, 'Add to my account')]
-      : h('p', h('a', { href: '#/signin' }, 'Sign in to add this poll to an account'), ' and receive emails about it.'));
-};
+const keyBox = (poll, key) => h('section.keyed', h('h2', 'Your private link'), h('p', 'This link opens this page on any device. Save it in a bookmark or in one of the ways under “QR codes and links”. Without it or this browser, nobody can recover the poll, including the site owner.'),
+  h('div.share', h('input', { value: manageLink(poll, key), readonly: true, 'aria-label': 'Private link', onfocus: e => e.target.select() }), h('button', { onclick: copy(manageLink(poll, key), 'Private link copied. Keep it to yourself.') }, 'Copy private link')),
+  h('p', h('b', 'Do not share it with respondents.'), ' Anyone who has it can see all answers and can edit or delete the poll.'),
+  db.user() ? [h('p', JOIN), h('button.primary', { type: 'button', onclick: act(async () => { await db.addToAccount(poll.id); toast('The poll is in your account.'); await manage(poll.id); }) }, 'Add to my account')]
+    : h('p', h('a', { href: '#/signin' }, 'Sign in to add this poll to an account'), ' and receive emails about it.'));
+
+const DUE = ['Respond by', 'RSVP by', 'Complete by'], unfolded = new Map(), ICONS = { download: 'M12 4v11M7 10.5l5 5 5-5M5 20h14', share: 'M12 15V4M7.5 8.5L12 4l4.5 4.5M7 12H5v8h14v-8h-2' };
+const iconButton = (name, label, onclick) => { const b = h('button.icon-button', { type: 'button', 'aria-label': label, title: label, onclick }); b.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`; return b; };
+/** The date that the organiser asks people to respond by, until it has passed. It does not close the poll. */
+const dueText = poll => { const { label, date } = poll.respondBy ?? {}; return !date || date < S.toField(Date.now(), poll.timezone).slice(0, 10) ? '' : `${label} ${new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${date}T00:00Z`))}`; };
+/**
+ * Cards with QR codes, and ways to send or keep the links of a poll. `sid` is the open stage of a cascading booking, whose link differs from stage to stage.
+ * Without a link for respondents yet, only the organiser has a card.
+ */
+function linkBox(poll, key, fresh) {
+  const sid = poll.type === 'cascade' ? poll.stage : null, urls = { manage: manageLink(poll, key), respond: sid === '' ? null : linkFor(poll.id, sid) }, title = poll.title.replace(/\s+/g, ' '), file = fileName(poll), kind = TYPES[poll.type][0];
+  const due = () => dueText(poll) || (S.isOpen(poll) && poll.deadline ? `Respond by ${S.fmtMoment(poll.deadline, poll.timezone)}` : '');
+  const forGuests = () => [`${title}${due() ? `\n${due()}` : ''}`, urls.respond].join('\n');
+  const text = () => [`GatherSlot: ${title}`, `${poll.keyed ? 'Private link to manage the poll. Do not share it with respondents:' : 'Link to manage the poll, after signing in:'}\n${urls.manage}`, ...(urls.respond ? [`Link for respondents:\n${urls.respond}`] : []), ...(due() ? [due()] : [])].join('\n\n');
+  /** The share menu of the device. A browser without one copies the text. */
+  const share = data => act(async () => {
+    const d = data(); if (!navigator.share) { await navigator.clipboard.writeText(d.text); return toast('This browser has no share menu, so the text was copied. Paste it where you want to share it.'); }
+    try { await navigator.share(d.files && navigator.canShare?.(d) ? d : { title: d.title, text: d.text }); } catch (e) { if (e.name !== 'AbortError') throw e; }
+  });
+  const pictures = h('div.cards', { 'aria-live': 'polite' }, h('p.quiet', 'Drawing the cards…')), area = h('textarea', { readonly: true, rows: 9, 'aria-label': 'Links as text', onfocus: e => e.target.select() }), whatsapp = h('a.btn', { target: '_blank', rel: 'noopener noreferrer' }, h('img', { src: 'logos/whatsapp.svg', alt: '', width: 20, height: 20 }), 'WhatsApp');
+  async function draw() {
+    area.value = text(); requestAnimationFrame(() => { area.style.height = 'auto'; area.style.height = `${area.scrollHeight + 4}px`; }); whatsapp.href = `https://wa.me/?text=${encodeURIComponent(text())}`;
+    const { cards, pdf } = await import('./cards.js'), c = await cards({ poll, kind, ...urls, due: due() });
+    const figure = (card, name, about, ...buttons) => h('figure', h('div.card-top', h('figcaption', h('b', name), h('small', about)), h('div', buttons)), card.canvas);
+    const save = (card, end) => () => download(`${file}-${end}.pdf`, pdf(card), 'application/pdf');
+    pictures.replaceChildren(figure(c.own, 'For you', poll.keyed ? 'Private' : 'Opens after signing in', iconButton('download', 'Download the card for you', save(c.own, 'organiser-card'))),
+      c.guests ? figure(c.guests, 'For respondents', 'To share or print', iconButton('share', 'Share the card for respondents', share(() => ({ title, text: forGuests(), files: [new File([pdf(c.guests)], `${file}-respondents.pdf`, { type: 'application/pdf' })] }))), iconButton('download', 'Download the card for respondents', save(c.guests, 'respondents')))
+        : h('p.quiet', 'The card for respondents appears here once a stage is open, because each stage has its own link.'));
+  }
+  const paint = () => draw().catch(e => { console.error(e); pictures.replaceChildren(h('p', 'The cards could not be drawn. Reload the page to try again.')); });
+  const label = h('select', { 'aria-label': 'Wording' }, DUE.map(t => h('option', { selected: poll.respondBy?.label === t }, t))), date = h('input', { type: 'date', 'aria-label': 'Date to respond by', value: poll.respondBy?.date ?? '' }), off = h('button.link', { type: 'button', hidden: !poll.respondBy, onclick: act(async () => { await setDue(null); date.value = ''; toast('Date removed.'); }) }, 'Remove from cards');
+  const setDue = async respondBy => { await db.patchPoll(poll.id, { respondBy }); poll.respondBy = respondBy; off.hidden = !respondBy; await paint(); };
+  const add = act(async () => {
+    if (!date.value) { date.focus(); return toast('Fill in the date.'); }
+    if (date.value < S.toField(Date.now(), poll.timezone).slice(0, 10)) { date.focus(); return toast('Choose a date that has not passed yet.'); }
+    if (poll.deadline && date.value > S.toField(poll.deadline, poll.timezone).slice(0, 10)) { date.focus(); return toast('The poll closes before that date. Choose an earlier one, or change the closing date.'); }
+    await setDue({ label: label.value, date: date.value }); toast('Saved. The cards and the page for respondents show the date.');
+  });
+  const mine = db.user()?.email, email = poll.keyed && h('input', { type: 'email', 'aria-label': 'Your email address', placeholder: 'Your email address', autocomplete: 'email', maxlength: 254, required: true });
+  const send = h('form.send-links', { novalidate: true, onsubmit: e => { e.preventDefault(); const to = poll.keyed ? email.value.trim() : mine; if (!S.isEmail(to)) { email.focus(); return toast('Enter a complete email address.'); } act(async () => { await db.mailLinks(poll.id, to); if (email) email.value = ''; toast('The email usually arrives within a few minutes. Check your junk folder as well.'); })({ currentTarget: e.submitter }); } },
+    email, h('button.primary', poll.keyed ? 'Send email' : `Email to ${mine}`), whatsapp, h('button', { type: 'button', onclick: share(() => ({ title: `GatherSlot: ${title}`, text: text() })) }, 'Share'));
+  const open = unfolded.get(poll.id) ?? fresh; let drawn = false; const first = () => { if (!drawn) { drawn = true; paint(); } };
+  if (open) first();
+  return h('details.link-box', { open, ontoggle: e => { unfolded.set(poll.id, e.target.open); if (e.target.open) first(); } }, h('summary', 'QR codes and links'),
+    h('p.quiet', 'Each card downloads as an A5 PDF, which is half an A4 page. The codes can be scanned, and pressed in the PDF.'), pictures,
+    h('h3', 'Date to respond by (optional)'), h('p.quiet', `The cards and the page for respondents show this date. It does not close the poll.${poll.type === 'cascade' ? '' : ' Without it, the cards show the closing date, if there is one.'}`), h('div.due', label, date, h('button', { type: 'button', onclick: add }, 'Add to cards'), off),
+    h('h3', 'Send the links to yourself'), h('p.quiet', `GatherSlot sends the email, up to three times a day${poll.keyed ? ', and then deletes your address from its database' : ''}. WhatsApp and “Share” open with the details filled in, and you choose where they go.`), send,
+    poll.keyed && h('p', h('b', 'These details include your private link.'), ' To share the poll with respondents, use their card or link.'),
+    h('h3', 'Keep a copy'), h('p.quiet', 'Copy these details and store them wherever suits you, such as in your notes.'), area, h('button', { type: 'button', onclick: e => copy(area.value, 'Details copied.')(e) }, 'Copy details'));
+}
 /** Opens a poll for its organiser. Shows another page and gives false if that is not possible. */
 async function mayOpen(id, key) {
   if (db.user() && !key && !db.isKept(id)) return true; // The page then checks whose poll it is.
@@ -519,7 +563,7 @@ async function editor(mode, id) {
       deadlineMailAt: !mails ? 0 : same ? source.deadlineMailAt : deadline ?? 0,
     };
     if (cascade) Object.assign(data, mode === 'edit' ? Object.fromEntries(['stages', 'stage', 'closed', 'byId', 'books', 'people', 'rooms'].map(k => [k, source[k]])) : freshCascade(copying ? source.stages : null));
-    if (mode === 'edit') Object.assign(data, { createdAt: source.createdAt, ownerUid: source.ownerUid }, source.keyed ? { keyed: true } : {});
+    if (mode === 'edit') Object.assign(data, { createdAt: source.createdAt, ownerUid: source.ownerUid }, source.keyed ? { keyed: true } : {}, source.respondBy ? { respondBy: source.respondBy } : {});
     const saved = await db.savePoll(mode === 'edit' ? id : null, data, { notify: !!f.notify, reminders: !!f.reminders, webhook: f.webhook, invitees });
     leaveCheck = null;
     // New addresses are invited straight away. People who already had an invitation do not get a second one.
@@ -603,7 +647,7 @@ async function manage(id, seen = null) {
   if (!await mayOpen(id)) return;
   let [poll, settings, responses, sent, stopped] = await Promise.all([db.getOwnPoll(id), db.getSettings(id), db.getResponses(id), db.getMailLog(id), db.getStopped(id)]);
   if (!poll || (!poll.keyed && poll.ownerUid !== db.user()?.uid)) return missing();
-  const privateLink = poll.keyed && keyBox(poll, await db.getKey(id));
+  const key = poll.keyed && await db.getKey(id), privateLink = [key && keyBox(poll, key), linkBox(poll, key, !responses.length)];
   // Proposed times count like the others, and free places go to the people waiting before anything is shown.
   const stored = poll, proposals = poll.type === 'poll' && poll.proposals ? S.withProposals(poll, await db.getProposals(id, true)).slots.filter(s => s.by) : [];
   if (poll.type === 'poll') poll = S.withProposals(poll, proposals);
@@ -619,7 +663,7 @@ async function manage(id, seen = null) {
     let known = null, wait = 0;
     // The places that the loaded answers should hold.
     const due = held(responses.flatMap(r => Object.keys(poll.caps).filter(s => r.answers[s] === 'y').map(slot => ({ slot, rid: r.id }))), waiting);
-    const renew = () => { clearTimeout(wait); if (location.hash !== `#/m/${id}`) return; if (document.querySelector('dialog') || document.activeElement?.name === 'closes') wait = setTimeout(renew, 1000); else manage(id, known).catch(e => console.warn(e)); };
+    const renew = () => { clearTimeout(wait); if (location.hash !== `#/m/${id}`) return; if (document.querySelector('dialog') || document.activeElement?.name === 'closes' || document.activeElement?.closest('.link-box')) wait = setTimeout(renew, 1000); else manage(id, known).catch(e => console.warn(e)); };
     follow(id, (list, queue) => {
       // The first list shows whether someone took or left a place while the page was loading. `seen` is the list that made it load, so that it never keeps loading for the same one.
       const first = known === null, last = known; known = held(list, queue);
@@ -742,7 +786,8 @@ async function respond(id, token = '', code = '') {
   if (!poll) return missing('This link does not lead to a poll. It may have been deleted, or part of the link may be missing.');
   chrome(poll);
   const intro = [h('h1', poll.title), poll.organiser && h('p.quiet', `Organised by ${poll.organiser}`), poll.description && h('p.desc', poll.description),
-    poll.location && h('p', 'Place: ', /^https?:\/\/\S+$/.test(poll.location) ? h('a', { href: poll.location, target: '_blank', rel: 'noopener noreferrer' }, poll.location) : poll.location)];
+    poll.location && h('p', 'Place: ', /^https?:\/\/\S+$/.test(poll.location) ? h('a', { href: poll.location, target: '_blank', rel: 'noopener noreferrer' }, poll.location) : poll.location),
+    S.isOpen(poll) && dueText(poll) && h('p', h('b', `${dueText(poll)}.`))];
   if (poll.type === 'cascade') return cascadePage({ poll, sid: token, code, intro, show: (...nodes) => show(poll.title, ...nodes), linkFor, withdrawButton });
   if (poll.type === 'dates') return respondDates(poll, token, intro);
   const limited = Object.keys(poll.caps ?? {}).length > 0;
@@ -951,7 +996,7 @@ const privacy = () => show('Privacy and use', h('div.prose', h('h1', 'Privacy an
   h('p', 'You can change or delete your response yourself for as long as the poll is open. Afterwards, or in another browser, ask the organiser.'),
   h('h2', 'Organisers without an account'),
   h('p', 'You can set up a poll without an account or an email address, and the name of the organiser can stay empty. The site stores the poll, a random identifier for each browser that manages it, and the secret in its private link.'),
-  items('Anyone who has the private link can see all answers and can edit or delete the poll, so keep it to yourself.', 'If you lose the link and clear your browser, nobody can recover the poll, including the site owner.', 'You receive no emails and cannot send invitations, because these need a confirmed address.', 'If you sign in later, you can add the poll to your account. The private link then stops working.'),
+  items('Anyone who has the private link can see all answers and can edit or delete the poll, so keep it to yourself.', 'If you lose the link and clear your browser, nobody can recover the poll, including the site owner.', 'You receive no emails about responses and cannot send invitations, because these need a confirmed address.', 'You can enter your address to receive the links of the poll by email. The address is deleted from the database once the email is sent. The email itself remains with the site owner’s Google account, as described above. To limit misuse, a scrambled form of the address is kept for a few days.', 'If you sign in later, you can add the poll to your account. The private link then stops working.'),
   h('h2', 'Organisers with an account'),
   h('p', 'The site stores an account identifier, your email address, your name if Google, Microsoft or GitHub shares it, your sign-in methods with the email address of each, the times of recent requests for a new password, and the polls you set up, including any invited addresses, IDs and allocations. With Google, Microsoft or GitHub, your password never reaches this site. If you use a password of your own, Google Firebase keeps it in scrambled form.'),
   items('Respondents do not see your list of invited people. Invited people see your email address in the invitation.', 'A spreadsheet that you upload is read in your browser. Only the names, IDs and categories in the table are stored.', 'A logo that you add is stored with the poll as a smaller copy, and the original file stays on your device. Everyone who opens the link sees the logo. Use only a logo that you are allowed to use. It is deleted when you remove it and save, or when the poll is deleted.', 'An allocation is visible only to you until you confirm it. Each respondent then sees only their own time.', 'If you connect Zapier to a poll, Zapier receives its title, its link and the number of new responses.'),
@@ -969,7 +1014,7 @@ const privacy = () => show('Privacy and use', h('div.prose', h('h1', 'Privacy an
   h('p', 'Your browser keeps your sign-in or a random identifier, which lets you change your answers later, the private links of polls that you manage without an account, and your choice of colours and of light or dark. If you clear this information, you can no longer change earlier answers yourself, and you need the private link to manage a poll.'),
   h('h2', 'Other services'),
   h('p', 'GatherSlot relies on services that have their own privacy policies and can process technical information, such as your IP address. They may store information in other countries.'),
-  items('Google Firebase stores the polls and accounts, and Google sends the emails.', 'GitHub hosts the pages of the site.', 'Google, Microsoft or GitHub confirms who you are, if you choose to sign in that way.', '“Add to calendar” opens Google, Outlook or Yahoo with the title, time, place, description and link of the poll filled in, so that company receives them. The calendar file stays on your device. If an organiser adds guests, the calendar sends the invitations, and guests may see the addresses of others.'),
+  items('Google Firebase stores the polls and accounts, and Google sends the emails.', 'GitHub hosts the pages of the site.', 'Google, Microsoft or GitHub confirms who you are, if you choose to sign in that way.', 'The WhatsApp button opens WhatsApp with the title and links of the poll filled in, including the private link if there is one. “Share” passes them to the app that you choose. GatherSlot does not see where they go.', '“Add to calendar” opens Google, Outlook or Yahoo with the title, time, place, description and link of the poll filled in, so that company receives them. The calendar file stays on your device. If an organiser adds guests, the calendar sends the invitations, and guests may see the addresses of others.'),
   h('h2', 'Future changes'),
   h('p', 'Features may be added, changed or removed. The site may also start to collect statistics about visits, such as how often a page is opened, the type of device and the country, possibly with a service from another company. The site does not do this at present.'),
   h('p', 'If statistics about visits are introduced:'),

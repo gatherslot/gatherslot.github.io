@@ -294,6 +294,12 @@ export async function deleteResponse(id, rid) {
 }
 export const saveAsOrganiser = (poll, rid, response) => writeResponse(db, poll, rid ?? `manual-${newId(12)}`, auth.currentUser.uid, response, false);
 
+/** Asks the mail script to send the links of a poll to its organiser. Without an account the address is typed in, and it is deleted once the email is sent. */
+export async function mailLinks(id, email) {
+  const batch = fb.writeBatch(db);
+  batch.set(fb.doc(db, 'queue', `${id}_links_${auth.currentUser.uid}`), { pollId: id, kind: 'links', email, at: fb.serverTimestamp() });
+  await batch.commit();
+}
 /** Asks the mail script to send something. kind: invite, reminder or final. */
 export function requestMail(id, kind) {
   const batch = fb.writeBatch(db);

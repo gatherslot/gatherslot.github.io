@@ -137,6 +137,10 @@ The colour of a poll is chosen in the editor with the selector in `js/colour.js`
 | Email from a Gmail account | Google allows 100 recipients per day. GatherSlot adds no cap: longer lists continue the next day, and notifications go first |
 | New respondents from one network | Firebase limits new accounts per IP address, by default 100 per hour. Raise it temporarily under Authentication > Settings before a large room answers at once |
 
+## QR codes and links
+
+Under **QR codes and links**, every poll has two cards with QR codes, one for the organiser and one for respondents. The browser draws them (`js/cards.js`) and saves each as an A5 PDF in which the codes can also be pressed. The organiser can add a date to respond by, which does not close the poll. The links can also be emailed to the organiser, opened in WhatsApp, passed to the share menu of the device or copied as text. WhatsApp needs no account or key, because the button is an ordinary `wa.me` link.
+
 ## Privacy
 
 The page “Privacy and use” on the site explains this to users in plain language, with the purpose of the site, its limits, the use of AI and where to report a problem. Keep that page and its date up to date when a change affects what is stored or who can see it. The text is in `js/app.js`.
@@ -147,7 +151,7 @@ The page “Privacy and use” on the site explains this to users in plain langu
 - Organisers with an account must have a confirmed email address before they can save a poll or have emails sent. Google confirms it itself. `firestore.rules` enforces this.
 - A poll without an account has a private link with a random secret of 32 characters. A browser shows the secret once, the database compares it, and that browser can then manage the poll. Respondents and other visitors cannot read the secret. The page removes it from the address bar after opening.
 - Whoever has the private link has full control of the poll. If it is lost and the browser is cleared, the poll cannot be recovered in the site. It is still deleted 90 days after its last date.
-- Nothing can be emailed for a poll without an account, because there is no confirmed address. `firestore.rules` enforces this. An organiser who signs in can add the poll to the account, which ends the private link in every browser.
+- A poll without an account sends no invitations or notifications, because there is no confirmed address. `firestore.rules` enforces this. The one exception is an email with the links of the poll, which organisers can have sent to an address they enter. It holds no text written by the organiser. The mail script deletes the address from the database afterwards and sends at most three of these emails a day to one address or about one poll, and 30 in total (`LINKS` in `Code.gs`). It counts them with a scrambled form of the address, which it deletes after a few days. An organiser who signs in can add the poll to the account, which ends the private link in every browser.
 - The usage tracker counts organisers without an account as respondents, because both have only a random identifier.
 - Organisers can add a second way to sign in under **My account > Profile**. All ways open the same account.
 - Every email to an invited person has a link that stops further emails about that poll. The mail script skips anyone who used it.

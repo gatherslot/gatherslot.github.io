@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 const mails = [], hooks = [], triggers = []; let quota = 100;
@@ -14,7 +15,7 @@ const ctx = vm.createContext({
   MailApp: { getRemainingDailyQuota: () => quota, sendEmail: (to, subject, body, o) => { quota--; mails.push({ to, subject, body, ...o }); } },
   LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
   ScriptApp: { getOAuthToken: () => 'owner', getProjectTriggers: () => triggers.slice(), deleteTrigger: t => triggers.splice(triggers.indexOf(t), 1), newTrigger: name => ({ timeBased: () => ({ everyMinutes: n => ({ create: () => triggers.push(name + n) }), everyDays: () => ({ atHour: h => ({ create: () => triggers.push(name + h) }) }) }) }) },
-  Utilities: { base64Decode: s => Buffer.from(s, 'base64'), newBlob: (data, type, name) => ({ data, type, name }), formatDate: (d, timeZone, f) => f === 'yyyy-MM-dd' ? new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d) : f === 'Z' ? new Intl.DateTimeFormat('en-GB', { timeZone, timeZoneName: 'longOffset' }).formatToParts(d).find(p => p.type === 'timeZoneName').value.replace(/^GMT$/, 'GMT+00:00').replace(/GMT|:/g, '') : new Intl.DateTimeFormat('en-GB', { timeZone, ...(f === 'HH:mm' ? {} : { day: 'numeric', month: 'short', year: 'numeric' }), ...(f.includes('HH') ? { hour: '2-digit', minute: '2-digit' } : {}) }).format(d) },
+  Utilities: { DigestAlgorithm: { SHA_256: 'sha256' }, computeDigest: (a, s) => createHash(a).update(s).digest(), base64Encode: b => Buffer.from(b).toString('base64'), base64Decode: s => Buffer.from(s, 'base64'), newBlob: (data, type, name) => ({ data, type, name }), formatDate: (d, timeZone, f) => f === 'yyyy-MM-dd' ? new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d) : f === 'Z' ? new Intl.DateTimeFormat('en-GB', { timeZone, timeZoneName: 'longOffset' }).formatToParts(d).find(p => p.type === 'timeZoneName').value.replace(/^GMT$/, 'GMT+00:00').replace(/GMT|:/g, '') : new Intl.DateTimeFormat('en-GB', { timeZone, ...(f === 'HH:mm' ? {} : { day: 'numeric', month: 'short', year: 'numeric' }), ...(f.includes('HH') ? { hour: '2-digit', minute: '2-digit' } : {}) }).format(d) },
   PropertiesService: { getScriptProperties: () => ({ getProperty: k => props.get(k) ?? null, setProperty: (k, v) => { assert.equal(typeof v, 'string'); props.set(k, v); }, deleteProperty: k => props.delete(k) }) },
   SpreadsheetApp: { create: () => { sheets++; rows.length = 0; return book; }, openById: () => book },
   Session: { getEffectiveUser: () => ({ getEmail: () => 'owner@example.com' }) },
@@ -86,6 +87,19 @@ test('names and titles cannot add code or links to an email', () => {
   const m = mails.find(x => x.htmlBody.includes('/p4/')).htmlBody; assert.match(m, /&lt;b&gt;Hi/); assert.doesNotMatch(m, /<b>|<img src=x|evil/);
 });
 test('links never point to an address outside the list', () => { assert.equal(ctx.site({ site: 'https://evil.example/' }), 'https://gatherslot.github.io/'); });
+test('organisers get the links of their poll, without anything they wrote if they have no account, and at most three times a day', () => {
+  const secret = 'a1B2'.repeat(8), ask = (id, email, at = Date.now()) => ctx.write(`queue/${id}_links_g1`, { pollId: id, kind: 'links', email, at: new Date(at).toISOString() }), waiting = id => !!ctx.read(`queue/${id}_links_g1`);
+  set('k1', { keyed: true, title: 'Buy now', organiser: 'Spam' }, { email: '', invitees: [] }); ctx.write('polls/k1/private/key', { key: secret });
+  quota = 40; ask('k1', 'me@x.org'); assert.deepEqual(run(), []); assert.ok(waiting('k1')); quota = 100; assert.deepEqual(run(), ['me@x.org']); assert.ok(!waiting('k1'));
+  const m = mails[0]; for (const t of [m.body, m.htmlBody]) { assert.ok(t.includes(`https://gatherslot.github.io/#/m/k1/${secret}`)); assert.ok(t.includes('https://gatherslot.github.io/#/p/k1')); } assert.doesNotMatch(m.subject + m.body + m.htmlBody, /Buy now|Spam/);
+  for (const [k, v] of props) assert.ok(!`${k}${v}`.includes('me@x.org'));
+  ask('k1', 'ME@x.org'); assert.equal(run().length, 1); ask('k1', 'me@x.org'); assert.equal(run().length, 1); ask('k1', 'me@x.org'); assert.deepEqual(run(), []); assert.ok(!waiting('k1')); ask('k1', 'other@x.org'); assert.deepEqual(run(), []);
+  // With an account the link holds no secret. Each stage of a cascading booking has its own link, and there is none before the first one opens.
+  set('k2', { title: 'Visit', type: 'cascade', stage: 'st1' }); ask('k2', 'ann@example.com'); assert.equal(run().length, 1); assert.match(mails[0].body, /Visit/); assert.match(mails[0].body, /#\/m\/k2\n/); assert.ok(mails[0].body.includes('#/p/k2/st1'));
+  ctx.write('polls/k2', { stage: '' }); ask('k2', 'ann@example.com'); run(); assert.ok(!mails[0].body.includes('#/p/'));
+  ask('gone', 'x@x.org'); assert.deepEqual(run(), []); assert.ok(!waiting('gone')); ask('k2', 'late@x.org', Date.now() - 25 * H); assert.deepEqual(run(), []); assert.ok(!waiting('k2'));
+  const day = [...props.keys()].find(k => k.startsWith('links ')); props.set(day, '{"all":30}'); ask('k2', 'new@x.org'); assert.deepEqual(run(), []); props.delete(day);
+});
 test('expired polls are deleted with everything in them', () => {
   set('p3', { expireAt: now - 1 }); ctx.write('polls/p3/responses/a', { name: 'A' }); ctx.write('polls/p3/claims/s1__0', { rid: 'a' });
   for (const l of ['tickets', 'people', 'tally', 'allocated']) ctx.write(`polls/p3/${l}/a`, { name: 'A' });
