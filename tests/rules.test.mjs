@@ -158,6 +158,8 @@ test('a booking keeps to the ticket and holds everyone who must be present', asy
   await no(send(g2, 'g2', 'p2', 's1')); await yes(send(g2, 'g2', 'p2', 's2')); // The same two people cannot be booked twice at one time.
   // Someone else with the same ID can neither open nor change the booking, nor release its time.
   await yes(getDoc(doc(g1, 'polls', C, 'responses', 'p1'))); await no(getDoc(doc(g2, 'polls', C, 'responses', 'p1'))); await no(send(g2, 'g2', 'p1', 's1')); await no(put(g2, [[`${C}/claims/s1__j1`, null]])); await no(put(g2, [[`${C}/claims/s1__j9`, { uid: 'g2', rid: 'p2' }]]));
+  // An order of preference holds only times that were answered.
+  await no(put(g1, [[`${C}/responses/p1`, book('g1', 'p1', 's1', { prefs: { s2: 1 } })]])); await no(put(g1, [[`${C}/responses/p1`, book('g1', 'p1', 's1', { prefs: 'x' })]])); await yes(put(g1, [[`${C}/responses/p1`, book('g1', 'p1', 's1', { prefs: { s1: 1 } })]]));
   await yes(getDoc(doc(g2, 'polls', C, 'responses', 'p3'))); // A page may ask whether an ID was used.
   await yes(put(g1, [[`${C}/responses/p1`, book('g1', 'p1', 's1', { comment: 'late' })]])); // The sender can change it.
   await yes(put(ann, [[`${C}/responses/p1`, null], [`${C}/claims/s1__j1`, null], [`${C}/claims/s1__j2`, null]])); await yes(send(g2, 'g2', 'p1', 's1'));

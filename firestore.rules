@@ -184,7 +184,9 @@ service cloud.firestore {
         function held(slot, who) { return getAfter(/databases/$(database)/documents/polls/$(id)/claims/$(slot + '__' + who)).data.rid == rid; }
 
         function validResponse(d) {
-          return d.keys().hasOnly(['uid', 'name', 'answers', 'reasons', 'comment', 'invite', 'updatedAt', 'stage', 'cat', 'team', 'ticket', 'room', 'ask'])
+          return d.keys().hasOnly(['uid', 'name', 'answers', 'reasons', 'comment', 'invite', 'updatedAt', 'stage', 'cat', 'team', 'ticket', 'room', 'ask', 'prefs'])
+            // The order of preference in the last stage of a cascading booking, only for times that were answered.
+            && (!('prefs' in d) || (d.prefs is map && d.prefs.size() <= 1000 && d.prefs.keys().hasOnly(d.answers.keys())))
             // An organiser who corrects a response leaves it with the browser that sent it.
             && (d.uid == request.auth.uid || (resource != null && d.uid == resource.data.uid && owns(id)))
             && (!('team' in d) || (d.team is list && d.team.size() <= 40)) && d.get('cat', '').size() <= 40 && d.get('ticket', '').size() <= 64

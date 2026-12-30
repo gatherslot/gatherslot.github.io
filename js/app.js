@@ -192,8 +192,8 @@ function landing() {
   show('', h('div.landing',
     h('div.intro', h('h1', 'Plan a time with any group'), h('p', 'Choose what you need and try the example. No account is needed, neither to set up a poll nor to respond.'), row), box,
     h('div.start', h('div.ways-in',
-      h('div', h('a.btn.primary.big', { href: '#/new' }, 'Set up a poll without an account'), h('p.quiet', 'No email address or other details needed. You manage the poll with a private link.')),
-      h('div', h('a.btn.big', { href: '#/signin' }, 'Sign in to set up a poll'), h('p.quiet', 'Adds email notifications and invitations, and shows your polls on every device.'))),
+      h('div', h('a.btn.primary.big', { href: '#/signin' }, 'Sign in to set up a poll'), h('p.quiet', 'Adds email notifications and invitations, and shows your polls on every device.')),
+      h('div', h('a.btn.big', { href: '#/new' }, 'Set up a poll without an account'), h('p.quiet', 'No email address or other details needed. You manage the poll with a private link.'))),
       h('p.quiet', 'No set limit on respondents, no adverts and no paid tier.'))));
 }
 
@@ -947,7 +947,7 @@ const privacy = () => show('Privacy and use', h('div.prose', h('h1', 'Privacy an
   h('h2', 'Respondents'),
   h('p', 'No account is needed, and a nickname is enough if the organiser knows who you are. The site stores the name you enter, your answers, optional comment and any reasons you add. The organiser can always see them. Other respondents can see them, or only the number of people for each date, if the organiser allows it. The page says so before you submit.'),
   items('If you open a personal invitation, the organiser can see that you have responded to it.', 'Every email to an invited person has a link that stops further emails about that poll. The organiser can see that you used it.', 'If a poll has a waiting list, others see how many people are waiting, without names.', 'If you propose another time in a group poll, everyone with the link sees it with your name and comment. You can remove it for as long as the poll is open.',
-    'In cascading bookings, your available times decide which times are offered to people who need you to be present. The organiser can let them see your name and available times.', 'An ID opens only the times offered to you. Keep it to yourself. A response can be opened only in the browser that sent it, and not by someone else with the same ID. If the organiser chose the ID, such as a student number, the page shows no name, because the ID can be easier to guess.'),
+    'In cascading bookings, your available times decide which times are offered to people who need you to be present. The organiser can let them see your name and available times. If you mark a time as maybe, they may see that it is not yet confirmed. Your order of preference is visible to the organiser only.', 'An ID opens only the times offered to you. Keep it to yourself. A response can be opened only in the browser that sent it, and not by someone else with the same ID. If the organiser chose the ID, such as a student number, the page shows no name, because the ID can be easier to guess.'),
   h('p', 'You can change or delete your response yourself for as long as the poll is open. Afterwards, or in another browser, ask the organiser.'),
   h('h2', 'Organisers without an account'),
   h('p', 'You can set up a poll without an account or an email address, and the name of the organiser can stay empty. The site stores the poll, a random identifier for each browser that manages it, and the secret in its private link.'),
