@@ -362,3 +362,9 @@ header .account-menu { position: absolute; right: 0; top: calc(100% + 6px); z-in
 .attend .in { background: var(--faint); } .attend .from { border-left: 2px solid var(--brand); } .attend .to { border-right: 2px solid var(--brand); } .attend thead .in { border-top: 2px solid var(--brand); } .attend tfoot .in { border-bottom: 2px solid var(--brand); }
 /* A row that changes on a sign-up sheet or booking page spreads over a copy of how it was. It needs a background of its own, or the copy would show through the time until the end. */
 .slot.spreading { position: relative; z-index: 1; background: var(--page); } .slot.before { position: absolute; margin: 0; pointer-events: none; }
+/* The private link of a poll without an account, and the polls that are not in an account yet. */
+.keyed { max-width: 760px; margin: 20px 0; padding: 14px 16px 16px; border: 1px solid var(--edge); border-left: 5px solid var(--brand); border-radius: 3px; } .keyed h2 { margin: 0 0 6px; font-size: 19px; } .keyed p { margin: 8px 0; overflow-wrap: anywhere; } .keyed .share { margin: 12px 0; }
+/* Setting up a poll with or without an account. */
+.ways-in { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; } .ways-in > div { display: grid; grid-row: span 2; grid-template-rows: subgrid; row-gap: 0; } .ways-in .btn { width: 100%; padding-inline: 10px; line-height: 1.25; text-align: center; } .ways-in p { margin: 8px 0 0; }
+@media (max-width: 1100px) { .ways-in { grid-template-columns: 1fr; } .ways-in > div { display: block; } }
+.no-account { max-width: 380px; margin-inline: auto; } .no-account .btn { width: 100%; } .no-account .quiet { text-align: center; } .or { display: flex; align-items: center; gap: 12px; color: var(--soft); margin: 18px 0; } .or::before, .or::after { content: ''; flex: 1; border-top: 1px solid var(--edge); }

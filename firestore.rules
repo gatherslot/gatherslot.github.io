@@ -8,23 +8,38 @@ service cloud.firestore {
     }
     function pollPath(id) { return /databases/$(database)/documents/polls/$(id); }
     function poll(id) { return get(pollPath(id)).data; }
-    function owns(id) { return isOrganiser() && poll(id).ownerUid == request.auth.uid; }
+    // An organiser without an account has a random identifier. Such a poll is `keyed`: whoever proves that they have its private link becomes one of its managers.
+    function mayOrganise() { return isOrganiser() || (signedIn() && request.auth.token.firebase.sign_in_provider == 'anonymous'); }
+    function manages(id, p) {
+      return p.get('keyed', false) == true
+        ? mayOrganise() && (p.ownerUid == request.auth.uid || exists(/databases/$(database)/documents/polls/$(id)/private/$('manager_' + request.auth.uid)))
+        : isOrganiser() && p.ownerUid == request.auth.uid;
+    }
+    function owns(id) { return signedIn() && manages(id, poll(id)); }
     function isOpen(p) { return !p.closed && (p.deadline == null || request.time.toMillis() < p.deadline); }
 
     match /polls/{id} {
       // Anyone who holds the link can open that one poll. Nobody can list polls but their own.
       allow get: if true;
       allow list: if signedIn() && resource.data.ownerUid == request.auth.uid;
-      allow create: if isOrganiser() && validPoll(request.resource.data) && id.size() >= 20;
-      allow update: if isOrganiser() && resource.data.ownerUid == request.auth.uid && validPoll(request.resource.data);
-      allow delete: if isOrganiser() && resource.data.ownerUid == request.auth.uid;
+      // Without an account a poll has a private link, and with an account it has none.
+      allow create: if mayOrganise() && request.resource.data.ownerUid == request.auth.uid && validPoll(request.resource.data) && id.size() >= 20
+        && request.resource.data.get('keyed', false) == !isOrganiser()
+        && (isOrganiser() || existsAfter(/databases/$(database)/documents/polls/$(id)/private/key));
+      allow update: if signedIn() && manages(id, resource.data) && validPoll(request.resource.data)
+        && ((request.resource.data.ownerUid == resource.data.ownerUid && request.resource.data.get('keyed', false) == resource.data.get('keyed', false))
+          // Someone with an account who has the private link can add the poll to that account. The link then no longer works.
+          || (isOrganiser() && resource.data.get('keyed', false) == true && request.resource.data.ownerUid == request.auth.uid && !('keyed' in request.resource.data)
+            && !existsAfter(/databases/$(database)/documents/polls/$(id)/private/key)));
+      allow delete: if signedIn() && manages(id, resource.data);
 
       function validPoll(d) {
-        return d.ownerUid == request.auth.uid
-          && d.type in ['poll', 'signup', 'booking', 'rank', 'dates', 'cascade']
+        return d.type in ['poll', 'signup', 'booking', 'rank', 'dates', 'cascade']
           && (d.type != 'dates' || (d.others in ['none', 'count', 'names'] && d.showResponses == (d.others == 'names')))
           && (d.type != 'cascade' || validCascade(d))
           && (d.type != 'rank' || d.rankBy in ['list', 'sort', 'board', 'calendar', 'podium'])
+          // The mail script never looks at a poll without an account.
+          && (d.get('keyed', false) == false || (d.keyed == true && d.remindAt == 0 && d.deadlineMailAt == 0))
           && (!('waitlist' in d) || d.waitlist in ['', 'first', 'choose']) && (!('proposals' in d) || d.proposals is bool)
           && d.title is string && d.title.size() > 0 && d.title.size() <= 150
           && d.description is string && d.description.size() <= 3000
@@ -50,10 +65,27 @@ service cloud.firestore {
 
       match /private/settings {
         allow read, delete: if owns(id);
+        // Without an account there is no confirmed address, so nothing can be sent.
+        allow create, update: if mayOrganise() && getAfter(pollPath(id)).data.get('keyed', false) == true
+          && (getAfter(pollPath(id)).data.ownerUid == request.auth.uid || owns(id))
+          && request.resource.data.email == '' && request.resource.data.webhook == '' && request.resource.data.invitees.size() == 0;
         allow write: if isOrganiser()
-          && getAfter(pollPath(id)).data.ownerUid == request.auth.uid
+          && getAfter(pollPath(id)).data.ownerUid == request.auth.uid && getAfter(pollPath(id)).data.get('keyed', false) == false
           && request.resource.data.email == request.auth.token.email
           && (request.resource.data.webhook == '' || request.resource.data.webhook.matches('^https://hooks[.]zapier[.]com/.*'));
+      }
+      // The secret in the private link of a poll without an account. Only its managers can read it, and it is set once, together with the poll.
+      match /private/key {
+        allow get, delete: if owns(id);
+        allow create: if signedIn() && !exists(pollPath(id)) && getAfter(pollPath(id)).data.ownerUid == request.auth.uid && getAfter(pollPath(id)).data.keyed == true
+          && request.resource.data.keys().hasOnly(['key']) && request.resource.data.key.matches('^[A-Za-z0-9]{32}$');
+      }
+      // A browser that opened the private link. It shows the secret once, and the database compares it.
+      match /private/{manager} {
+        allow get: if signedIn() && manager == 'manager_' + request.auth.uid;
+        allow create: if mayOrganise() && manager == 'manager_' + request.auth.uid && poll(id).get('keyed', false) == true
+          && request.resource.data.keys().hasOnly(['key']) && request.resource.data.key == get(/databases/$(database)/documents/polls/$(id)/private/key).data.key;
+        allow delete: if manager.matches('^manager_.*') && owns(id);
       }
       // Written only by the mail script.
       match /private/mail { allow read, delete: if owns(id); }
@@ -216,7 +248,7 @@ service cloud.firestore {
               && existsAfter(/databases/$(database)/documents/polls/$(request.resource.data.pollId)/responses/$(request.auth.uid)))
             || (request.resource.data.kind == 'response' && 'rid' in request.resource.data
               && getAfter(/databases/$(database)/documents/polls/$(request.resource.data.pollId)/responses/$(request.resource.data.rid)).data.uid == request.auth.uid)
-            || (request.resource.data.kind in ['invite', 'reminder', 'final'] && owns(request.resource.data.pollId)));
+            || (request.resource.data.kind in ['invite', 'reminder', 'final'] && isOrganiser() && poll(request.resource.data.pollId).get('keyed', false) == false && owns(request.resource.data.pollId)));
     }
   }
 }

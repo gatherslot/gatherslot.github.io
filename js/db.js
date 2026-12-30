@@ -2,7 +2,7 @@ import * as fb from '../vendor/firebase.js';
 import { firebaseConfig, RETENTION_DAYS } from './config.js';
 import { DAY, dueSpaces, newId, queueOf, reminderTime, spacesLeft } from './slots.js';
 
-// Two separate sign-ins: organisers use Google, and respondents get an anonymous id that
+// Two separate sign-ins: one for organisers, with an account or an anonymous id, and one for respondents, with an anonymous id that
 // only lets their own browser change their own answer. Neither replaces the other.
 const app = fb.initializeApp(firebaseConfig);
 const guestApp = fb.initializeApp(firebaseConfig, 'guest');
@@ -15,7 +15,8 @@ if (emulator) {
   for (const d of [db, guestDb]) fb.connectFirestoreEmulator(d, '127.0.0.1', 8080);
 }
 
-export const user = () => auth.currentUser;
+/** The account of the organiser, or null for someone who is not signed in or works without an account. */
+export const user = () => (auth.currentUser?.isAnonymous ? null : auth.currentUser);
 export const authReady = () => auth.authStateReady();
 export const signOut = () => fb.signOut(auth);
 function providerOf(kind) {
@@ -159,22 +160,77 @@ export async function stopEmails(id, token, on) {
 export const getMailLog = async id => (await fb.getDoc(fb.doc(db, 'polls', id, 'private', 'mail'))).data()?.sent ?? {};
 export const getResponses = async id => (await fb.getDocs(sub(db, id, 'responses'))).docs.map(readResponse).sort(byTime);
 
+// ---- Polls without an account
+
+// This browser remembers the private links of these polls. The secret in a link lets any browser manage the poll.
+const KEPT = 'gatherslot.polls', keyRef = id => fb.doc(db, 'polls', id, 'private', 'key'), opened = new Set();
+let links; // Used if the browser does not allow storage. The links then last until the page is closed.
+function kept() {
+  try { const l = JSON.parse(localStorage.getItem(KEPT)); if (Array.isArray(l)) return l.filter(x => typeof x?.id === 'string' && typeof x.key === 'string'); } catch { /* Then the list of this page counts. */ }
+  return links ?? [];
+}
+function store(list) { links = list; try { localStorage.setItem(KEPT, JSON.stringify(list)); } catch { /* As above. */ } }
+const keep = (id, key) => store([...kept().filter(x => x.id !== id), { id, key }]);
+function forget(id) { if (kept().some(x => x.id === id)) store(kept().filter(x => x.id !== id)); }
+export const isKept = id => kept().some(x => x.id === id);
+async function anyOrganiser() { await auth.authStateReady(); return auth.currentUser ?? (await fb.signInAnonymously(auth)).user; }
+/** Lets this browser manage a poll without an account. Gives 'open', 'account' if the poll belongs to one, 'link' if the private link is needed, or 'gone'. */
+export async function openKeyed(id, key = kept().find(x => x.id === id)?.key) {
+  await auth.authStateReady();
+  const name = () => `${id} ${auth.currentUser?.uid}`;
+  if (auth.currentUser && opened.has(name())) return 'open';
+  const poll = await getPoll(id);
+  if (!poll?.keyed) { forget(id); return poll ? 'account' : 'gone'; }
+  if (auth.currentUser?.uid !== poll.ownerUid) {
+    if (!auth.currentUser && !key) return 'link';
+    const { uid } = await anyOrganiser(), ref = fb.doc(db, 'polls', id, 'private', `manager_${uid}`);
+    if (uid !== poll.ownerUid && !(await fb.getDoc(ref)).exists()) {
+      if (!key) return 'link';
+      const batch = fb.writeBatch(db); batch.set(ref, { key });
+      try { await batch.commit(); } catch (e) { if (e.code !== 'permission-denied') throw e; return 'link'; }
+    }
+  }
+  opened.add(name()); keep(id, await getKey(id));
+  return 'open';
+}
+export const getKey = async id => (await fb.getDoc(keyRef(id))).data().key;
+/** The polls without an account that this browser manages. */
+export async function keptPolls() {
+  await auth.authStateReady();
+  // A browser that lost its list still finds the polls that were set up in it.
+  const ids = new Set([...kept().map(x => x.id), ...(auth.currentUser?.isAnonymous ? (await listPolls()).map(p => p.id) : [])]);
+  const polls = await Promise.all([...ids].map(async id => (await openKeyed(id) === 'open' ? getOwnPoll(id) : null)));
+  return polls.filter(Boolean).sort((a, b) => b.createdAt - a.createdAt);
+}
+/** Adds a poll to the account that is signed in. Its private link then stops working, in every browser. */
+export async function addToAccount(id) {
+  if (await openKeyed(id) !== 'open') throw new Error('This poll could not be added, because it was deleted or already belongs to an account.');
+  const [{ id: _, keyed, ...poll }, settings, priv] = await Promise.all([getOwnPoll(id), getSettings(id), fb.getDocs(sub(db, id, 'private'))]), batch = fb.writeBatch(db), now = Date.now();
+  batch.set(pollRef(db, id), { ...poll, ownerUid: auth.currentUser.uid, deadlineMailAt: !poll.closed && poll.deadline > now ? poll.deadline : 0, updatedAt: now });
+  batch.set(settingsRef(id), { ...settings, email: auth.currentUser.email, notify: true, reminders: true });
+  priv.docs.filter(d => /^(key$|manager_)/.test(d.id)).forEach(d => batch.delete(d.ref));
+  await batch.commit(); opened.clear(); forget(id);
+}
+
 const expiry = (poll, now) => Math.max(now, ...poll.slots.map(s => s.end), poll.deadline ?? 0) + RETENTION_DAYS * DAY;
 
 export async function savePoll(id, poll, settings) {
   const now = Date.now();
-  const isNew = !id;
+  const isNew = !id, keyed = isNew ? !user() : !!poll.keyed, key = newId(32);
+  if (isNew && keyed) await anyOrganiser(); // Only on saving, so that looking around leaves no trace.
   id ??= newId(22);
   const data = {
-    ...poll, ownerUid: auth.currentUser.uid, updatedAt: now, createdAt: poll.createdAt ?? now,
+    ...poll, ...(keyed ? { keyed: true } : {}), ownerUid: poll.ownerUid ?? auth.currentUser.uid, updatedAt: now, createdAt: poll.createdAt ?? now,
     caps: Object.fromEntries(poll.slots.filter(s => s.places).map(s => [s.id, s.places])),
     expireAt: expiry(poll, now),
   };
   delete data.id;
   const batch = fb.writeBatch(db);
   batch.set(pollRef(db, id), data);
-  batch.set(settingsRef(id), { ...settings, email: auth.currentUser.email });
+  batch.set(settingsRef(id), { ...settings, email: keyed ? '' : auth.currentUser.email });
+  if (isNew && keyed) batch.set(keyRef(id), { key });
   await batch.commit();
+  if (isNew && keyed) keep(id, key);
   if (!isNew && data.type !== 'cascade') await matchClaims(id, data.caps);
   return id;
 }
@@ -211,7 +267,7 @@ export const patchPoll = (id, changes) => fb.updateDoc(pollRef(db, id), { ...cha
 
 /** Opens a poll until the given moment, or without an end if there is none. Reminders and the closing notice follow the new date. */
 export const openUntil = (poll, settings, deadline) => patchPoll(poll.id, {
-  closed: false, deadline, deadlineMailAt: deadline ?? 0, expireAt: expiry({ ...poll, deadline }, Date.now()),
+  closed: false, deadline, deadlineMailAt: poll.keyed ? 0 : deadline ?? 0, expireAt: expiry({ ...poll, deadline }, Date.now()),
   remindAt: settings.reminders && settings.invitees.length ? reminderTime(deadline) : 0,
 });
 export const closeNow = id => patchPoll(id, { closed: true, deadlineMailAt: 0, remindAt: 0 });
@@ -226,7 +282,10 @@ async function deleteAll(refs) {
 export async function deletePoll(id) {
   const lists = await Promise.all(LISTS.map(n => fb.getDocs(sub(db, id, n))));
   // The poll goes with the last of its answers, so that open pages never find a poll that is half gone.
-  await deleteAll([...lists.flatMap(l => l.docs.map(d => d.ref)), pollRef(db, id)]);
+  // What gives access to a poll without an account goes with it as well, because nothing else could be deleted after that.
+  const refs = lists.flatMap(l => l.docs.map(d => d.ref)), access = r => r.parent.id === 'private' && /^(key$|manager_)/.test(r.id);
+  await deleteAll(refs.filter(r => !access(r))); await deleteAll([...refs.filter(access), pollRef(db, id)]);
+  forget(id);
 }
 export async function deleteResponse(id, rid) {
   // Places, waiting lists and proposals go with the response, because they hold its id or name.
@@ -353,7 +412,7 @@ async function writeResponse(d, poll, rid, uid, response, notify, proposals = nu
       proposals.remove.forEach(name => batch.delete(fb.doc(d, 'polls', poll.id, 'proposals', name)));
       proposals.add.slice(0, free.length).forEach((p, i) => batch.set(fb.doc(d, 'polls', poll.id, 'proposals', `${uid}_${free[i]}`), { uid, name: response.name, slot: p.id, start: p.start, end: p.end, allDay: !!p.allDay, weekly: !!p.weekly, note: p.note ?? '', at: fb.serverTimestamp() }));
     }
-    if (notify) batch.set(fb.doc(d, 'queue', `${poll.id}_response_${uid}`), { pollId: poll.id, kind: 'response', at: fb.serverTimestamp() });
+    if (notify && !poll.keyed) batch.set(fb.doc(d, 'queue', `${poll.id}_response_${uid}`), { pollId: poll.id, kind: 'response', at: fb.serverTimestamp() });
     try { await batch.commit(); return answers; } catch (e) {
       // Someone else took the same place between reading and writing: look again.
       if (!claiming || attempt >= 4 || e.code !== 'permission-denied') throw e;
@@ -419,7 +478,7 @@ export const guestKnown = async () => { await guestAuth.authStateReady(); return
 export async function submitCascade(poll, rid, response) {
   const uid = await guestReady(), batch = fb.writeBatch(guestDb);
   batch.set(fb.doc(guestDb, 'polls', poll.id, 'responses', rid), { comment: '', invite: '', ...response, uid, updatedAt: fb.serverTimestamp() });
-  batch.set(fb.doc(guestDb, 'queue', `${poll.id}_response_${uid}`), { pollId: poll.id, kind: 'response', at: fb.serverTimestamp(), rid });
+  if (!poll.keyed) batch.set(fb.doc(guestDb, 'queue', `${poll.id}_response_${uid}`), { pollId: poll.id, kind: 'response', at: fb.serverTimestamp(), rid });
   await batch.commit();
 }
 /** Changes only the final time, because the respondent may have changed their answers in the meantime. */

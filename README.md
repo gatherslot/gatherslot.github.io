@@ -2,7 +2,7 @@
 
 Group availability polls, date finders, preference rankings, sign-up sheets, booking pages and cascading bookings with no set limit on respondents. The site is static and runs on GitHub Pages. Data is stored in Firebase Firestore.
 
-Organisers sign in with Google, Microsoft, GitHub or an email address and password. Respondents open a link and give a name, without an account.
+No account is needed. Respondents open a link and give a name or nickname. An organiser without an account manages each poll with a private link. An account (Google, Microsoft, GitHub or an email address and password) adds notifications, invitations and Zapier, and shows all polls on every device.
 
 ## Setting up
 
@@ -10,7 +10,7 @@ Organisers sign in with Google, Microsoft, GitHub or an email address and passwo
 
 In the [Firebase console](https://console.firebase.google.com/project/gatherslot):
 
-1. **Authentication > Sign-in method:** enable **Google**, **Email/Password** and **Anonymous**, and **Microsoft** and **GitHub** as described below. Leave **Email link (passwordless sign-in)** off, because the site does not use it. Anonymous sign-in lets a respondent's browser change its own answer. Nobody sees a sign-in step.
+1. **Authentication > Sign-in method:** enable **Google**, **Email/Password** and **Anonymous**, and **Microsoft** and **GitHub** as described below. Leave **Email link (passwordless sign-in)** off, because the site does not use it. Anonymous sign-in lets a respondent's browser change its own answer, and lets an organiser set up a poll without an account. Nobody sees a sign-in step.
 2. **Authentication > Settings > Authorised domains:** add `gatherslot.github.io`.
 3. **Firestore > Rules:** replace everything with the contents of [`firestore.rules`](firestore.rules) and publish. The site cannot read or save anything until this is done. Publish the file again whenever a change to the site also changes it.
 4. **Authentication > Settings:** under **Password policy**, require at least 10 characters. Under **User actions**, keep **Email enumeration protection** on. Under **User account linking**, keep **Link accounts that use the same email**.
@@ -142,7 +142,11 @@ The page “Privacy and use” on the site explains this to users in plain langu
 - Whoever manages the Firebase project can technically open everything that is stored, except passwords. Emails that the script sends can remain in the Google account that runs it.
 - Poll links hold a 22-character random id. The database refuses to list polls to anyone but their organiser.
 - Answers are hidden from other respondents unless the organiser shows them. This is enforced in `firestore.rules`, not only in the page.
-- Organisers must have a confirmed email address before they can save a poll or have emails sent. Google confirms it itself. `firestore.rules` enforces this.
+- Organisers with an account must have a confirmed email address before they can save a poll or have emails sent. Google confirms it itself. `firestore.rules` enforces this.
+- A poll without an account has a private link with a random secret of 32 characters. A browser shows the secret once, the database compares it, and that browser can then manage the poll. Respondents and other visitors cannot read the secret. The page removes it from the address bar after opening.
+- Whoever has the private link has full control of the poll. If it is lost and the browser is cleared, the poll cannot be recovered in the site. It is still deleted 90 days after its last date.
+- Nothing can be emailed for a poll without an account, because there is no confirmed address. `firestore.rules` enforces this. An organiser who signs in can add the poll to the account, which ends the private link in every browser.
+- The usage tracker counts organisers without an account as respondents, because both have only a random identifier.
 - Organisers can add a second way to sign in under **My account > Profile**. All ways open the same account.
 - Every email to an invited person has a link that stops further emails about that poll. The mail script skips anyone who used it.
 - In a date finder that shows numbers, the names and comments of others are not sent to the page. Numbers come from separate documents without names.

@@ -267,7 +267,7 @@ export async function cascadePage({ poll, sid, code, intro, show, linkFor, withd
   const day = (list, row) => S.groupByDay(list.map(j => byId.get(j)), tz).map(d => h('div', h('h3.day-h', d.label), d.slots.map(x => row(x.id))));
   const marks = list => [day(list, j => { const x = byId.get(j), box = h('div.slot.three'); const paint = () => { box.dataset.a = m.a[j] ?? ''; box.replaceChildren(h('div.time', x.allDay ? h('b', 'Whole day') : [h('b', S.fmtClock(x.start, tz)), h('small', S.fmtTime(x, tz).slice(6))]), ...['y', 'm', 'n'].map((v, i) => tick(v, m.a[j] === v, long(j), () => { if (m.a[j] === v) delete m.a[j]; else m.a[j] = v; paint(); box.children[i + 1].focus({ preventScroll: true }); }))); }; paint(); return box; })];
   const left = list => { const k = list.filter(j => !m.a[j]).length; if (k) toast(`${n(k, 'time')} still ${k === 1 ? 'needs' : 'need'} an answer.`); return k > 0; };
-  const nameBox = () => h('label.field', h('span', 'Your name'), h('input', { type: 'text', value: m.name, maxlength: 60, autocomplete: 'name', oninput: e => { m.name = e.target.value; } }));
+  const nameBox = () => h('label.field', h('span', 'Your name or nickname'), h('input', { type: 'text', value: m.name, maxlength: 60, autocomplete: 'name', oninput: e => { m.name = e.target.value; } }));
   const catBox = () => st.cats.length > 1 && h('label.field', h('span', 'Your category'), h('select', { onchange: e => { m.cat = e.target.value; } }, st.cats.map(c => h('option', { value: c.id, selected: c.id === m.cat }, c.name || 'Other'))));
   // Said before anything is sent, and true for whichever way the organiser sets up what follows.
   const privacy = () => h('p.quiet.private', last ? 'Only the organiser can see your name and answers.' : 'The organiser can see your name and answers, and uses them to offer times to later respondents. The organiser may show your name and available times to those who need you to be present.', m.ticket || (open && poll.byId) ? ' Only the organiser can see the list of IDs. Keep yours to yourself, because someone else who has it could respond in your place.' : '');
@@ -298,7 +298,7 @@ export async function cascadePage({ poll, sid, code, intro, show, linkFor, withd
     const count = h('b', `${n(list.length, 'time')} ${list.length === 1 ? 'is' : 'are'} available to you.`);
     draw(top, h('p', count, ' Mark when you can attend. Use “Maybe” for a time that you could attend if necessary.'), marks(list), privacy(), h('div.acts', guard(() => left(list), () => ({ answers: Object.fromEntries(list.map(j => [j, m.a[j]])) })), back));
   }
-  const named = () => { if (!m.name.trim()) toast('Fill in your name.'); return !m.name.trim(); };
+  const named = () => { if (!m.name.trim()) toast('Fill in your name or nickname.'); return !m.name.trim(); };
   /** The submit button, which first checks whether anything is missing. */
   function guard(stop, data) { const b = submit(data); b.addEventListener('click', e => { if (stop()) e.stopImmediatePropagation(); }, { capture: true }); return b; }
 
