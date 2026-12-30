@@ -937,7 +937,9 @@ async function respondDates(poll, token, intro) {
 
 // ---------------------------------------------------------------- Other pages and routing
 
-const missing = (text = 'This poll was not found, or it belongs to a different account.') => show('Not found', h('h1', 'Poll not found'), h('p', text));
+const homeButton = () => h('p', h('a.btn.primary', { href: '#/' }, 'Go to the home page'));
+/** The header of a respondent's page normally comes with the poll, so here it is drawn without one. */
+async function missing(text = 'This poll was not found, or it belongs to a different account.') { await db.authReady(); chrome(); show('Not found', h('h1', 'Poll not found'), h('p', text), homeButton()); }
 /** For respondents: takes back their own response, after a question. */
 const withdrawButton = (poll, mine) => h('button.danger', { type: 'button', onclick: () => {
   const d = dialog('Delete my response', 'This deletes your name, answers and comment from this poll, and gives up any space or alternative of yours. The organiser does not receive a message. You can respond again for as long as the poll is open.',
@@ -1077,7 +1079,7 @@ async function route() {
     if (action) await actionPage();
     else if (!['p', 'privacy', 'stop'].includes(page) && db.user() && !db.confirmed() && !await db.checkConfirmed()) confirmPage();
     else await ({ '': home, signin: signInPage, profile, new: () => editor('new'), edit: () => editor('edit', id), copy: () => editor('copy', id), m: () => (token ? openPrivate(id, token) : manage(id)), p: () => respond(id, token, code), stop: () => stopPage(id, token), privacy }[page] ?? missing)();
-  } catch (e) { console.error(e); show('Problem', h('h1', 'Page could not be loaded'), h('p', explain(e)), h('button', { onclick: route }, 'Try again')); }
+  } catch (e) { console.error(e); if (!top.childElementCount) chrome(); show('Problem', h('h1', 'Page could not be loaded'), h('p', explain(e)), h('div.acts', h('button', { onclick: route }, 'Try again'), h('a.btn', { href: '#/' }, 'Go to the home page'))); }
   scrollTo(0, 0);
 }
 addEventListener('hashchange', route);
