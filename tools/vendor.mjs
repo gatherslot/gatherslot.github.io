@@ -12,6 +12,7 @@ export { getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDoc
   lib(`export { initializeApp } from 'firebase/app';
 export { getFirestore, connectFirestoreEmulator, collection, onSnapshot } from 'firebase/firestore';`, 'vendor/live.js'),
   lib(`export { default } from 'write-excel-file/universal-single-thread';`, 'vendor/xlsx.js'),
+  lib(`export { default } from 'qrcode-generator';`, 'vendor/qr.js'),
 ]);
 const f = 'node_modules/@fontsource-variable/atkinson-hyperlegible-next/';
 copyFileSync(f + 'files/atkinson-hyperlegible-next-latin-wght-normal.woff2', 'fonts/atkinson-latin.woff2');

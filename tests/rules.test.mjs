@@ -158,6 +158,8 @@ test('a booking keeps to the ticket and holds everyone who must be present', asy
   await no(send(g2, 'g2', 'p2', 's1')); await yes(send(g2, 'g2', 'p2', 's2')); // The same two people cannot be booked twice at one time.
   // Someone else with the same ID can neither open nor change the booking, nor release its time.
   await yes(getDoc(doc(g1, 'polls', C, 'responses', 'p1'))); await no(getDoc(doc(g2, 'polls', C, 'responses', 'p1'))); await no(send(g2, 'g2', 'p1', 's1')); await no(put(g2, [[`${C}/claims/s1__j1`, null]])); await no(put(g2, [[`${C}/claims/s1__j9`, { uid: 'g2', rid: 'p2' }]]));
+  // An order of preference holds only times that were answered.
+  await no(put(g1, [[`${C}/responses/p1`, book('g1', 'p1', 's1', { prefs: { s2: 1 } })]])); await no(put(g1, [[`${C}/responses/p1`, book('g1', 'p1', 's1', { prefs: 'x' })]])); await yes(put(g1, [[`${C}/responses/p1`, book('g1', 'p1', 's1', { prefs: { s1: 1 } })]]));
   await yes(getDoc(doc(g2, 'polls', C, 'responses', 'p3'))); // A page may ask whether an ID was used.
   await yes(put(g1, [[`${C}/responses/p1`, book('g1', 'p1', 's1', { comment: 'late' })]])); // The sender can change it.
   await yes(put(ann, [[`${C}/responses/p1`, null], [`${C}/claims/s1__j1`, null], [`${C}/claims/s1__j2`, null]])); await yes(send(g2, 'g2', 'p1', 's1'));
@@ -189,4 +191,31 @@ test('proposals: only where allowed, only under one’s own name, and removable 
   await no(put(g1, 'g2_0')); await no(put(g1, 'g1_20')); await no(put(g2, 'g2_0', { uid: 'g2' })); await yes(put(g1, 'g1_0')); await yes(put(g1, 'g1_19')); await no(put(g1, 'g1_0', { note: 'changed' }));
   await yes(getDocs(collection(anyone, 'polls', id, 'proposals'))); await no(deleteDoc(at(g2, 'proposals', 'g1_0'))); await yes(deleteDoc(at(g1, 'proposals', 'g1_0'))); await yes(deleteDoc(at(ann, 'proposals', 'g1_19')));
   await yes(updateDoc(doc(ann, 'polls', id), { closed: true })); await no(put(g1, 'g1_1'));
+});
+
+test('a poll without an account is managed with its private link, and sends nothing', async () => {
+  const K = 'keyed'.padEnd(22, '0'), key = 'a1B2'.repeat(8), at = (db, ...p) => doc(db, 'polls', K, ...p), none = { email: '', invitees: [], notify: false, reminders: false };
+  const make = (db, uid, p = {}, s = {}, k = key, id = K) => { const b = writeBatch(db); b.set(doc(db, 'polls', id), poll({ ownerUid: uid, keyed: true, remindAt: 0, deadlineMailAt: 0, ...p })); b.set(doc(db, 'polls', id, 'private', 'settings'), settings({ ...none, ...s })); if (k) b.set(doc(db, 'polls', id, 'private', 'key'), { key: k }); return b.commit(); };
+  await no(make(g1, 'g1', {}, {}, null)); await no(make(g1, 'g1', {}, {}, 'short')); await no(make(g1, 'g2')); await no(make(anyone, 'g1')); await no(make(ann, 'ann'));
+  await no(make(g1, 'g1', { remindAt: 1 })); await no(make(g1, 'g1', { deadlineMailAt: 1 })); await no(make(g1, 'g1', {}, { email: 'victim@example.com' })); await no(make(g1, 'g1', {}, { invitees: [{ email: 'v@example.com', token: 'x' }] })); await no(make(g1, 'g1', {}, { webhook: 'https://hooks.zapier.com/a' }));
+  // An address that is not confirmed gives neither kind of poll.
+  const unsure = env.authenticatedContext('u', { email: 'u@example.com', email_verified: false, firebase: { sign_in_provider: 'password' } }).firestore(); await no(make(unsure, 'u'));
+  await yes(make(g1, 'g1')); await yes(updateDoc(at(g1), { title: 'New' })); await no(updateDoc(at(g1), { ownerUid: 'g2' })); await no(updateDoc(at(g1), { keyed: false })); await no(updateDoc(at(g1, 'private', 'key'), { key: 'b'.repeat(32) }));
+  await yes(setDoc(at(g2, 'responses', 'g2'), answer('g2')));
+  // Others can use everything only once they have shown the secret, and only for themselves.
+  const join = (db, uid, k = key) => setDoc(at(db, 'private', `manager_${uid}`), { key: k });
+  for (const db of [g2, eve, anyone]) { await no(getDoc(at(db, 'private', 'key'))); await no(getDocs(collection(db, 'polls', K, 'private'))); await no(getDocs(collection(db, 'polls', K, 'responses'))); await no(updateDoc(at(db), { title: 'X' })); await no(deleteDoc(at(db))); }
+  await no(join(g2, 'g2', 'b'.repeat(32))); await no(join(g2, 'g1')); await no(join(anyone, 'g2')); await no(join(unsure, 'u')); await no(setDoc(doc(g2, 'polls', P, 'private', 'manager_g2'), { key })); await yes(getDoc(at(g2, 'private', 'manager_g2'))); await no(getDoc(at(g2, 'private', 'manager_eve')));
+  await yes(join(g2, 'g2')); await yes(getDocs(collection(g2, 'polls', K, 'responses'))); await yes(updateDoc(at(g2), { title: 'By link' })); await yes(setDoc(at(g2, 'private', 'settings'), settings(none))); await no(setDoc(at(g2, 'private', 'settings'), settings({ ...none, email: 'v@example.com' }))); await no(updateDoc(at(g2), { ownerUid: 'g2' }));
+  const mail = (db, uid) => setDoc(doc(db, 'queue', `${K}_invite_${uid}`), { pollId: K, kind: 'invite', at: serverTimestamp() }); await no(mail(g1, 'g1')); await no(mail(g2, 'g2'));
+  // The links can go to any address, but only for someone who manages the poll. With an account they go to its own address.
+  const links = (db, uid, email = 'me@example.com', x = {}) => setDoc(doc(db, 'queue', `${K}_links_${uid}`), { pollId: K, kind: 'links', email, at: serverTimestamp(), ...x });
+  await yes(links(g1, 'g1')); await yes(links(g2, 'g2')); await no(links(g1, 'g2')); await no(links(eve, 'eve')); await no(links(anyone, 'g1')); await no(links(g1, 'g1', 'a@x.org,b@x.org')); await no(links(g1, 'g1', 'me@x.org', { text: 'Hi' }));
+  for (const d of [{ label: 'RSVP by', date: '2027-01-12' }, null]) await yes(updateDoc(at(g1), { respondBy: d })); for (const d of [{ label: 'Hi', date: '2027-01-12' }, { label: 'RSVP by', date: 'soon' }, { label: 'RSVP by', date: '2027-01-12', x: 1 }]) await no(updateDoc(at(g1), { respondBy: d }));
+  // An account with the link can take the poll over, together with an end to the link.
+  const { keyed, ...plain } = poll({ keyed: true, ownerUid: 'eve', remindAt: 0, deadlineMailAt: 0 }), take = (end = true) => { const b = writeBatch(eve); b.set(at(eve), plain); b.set(at(eve, 'private', 'settings'), settings({ email: 'eve@example.com' })); if (end) for (const x of ['key', 'manager_g2', 'manager_eve']) b.delete(at(eve, 'private', x)); return b.commit(); };
+  await no(take()); await yes(join(eve, 'eve')); await no(mail(eve, 'eve')); await no(take(false)); await yes(take());
+  for (const db of [g1, g2]) { await no(updateDoc(at(db), { title: 'X' })); await no(getDocs(collection(db, 'polls', K, 'responses'))); } await no(join(g2, 'g2')); await yes(getDocs(collection(eve, 'polls', K, 'responses'))); await yes(mail(eve, 'eve')); await yes(links(eve, 'eve', 'eve@example.com')); await no(links(eve, 'eve')); await no(links(g2, 'g2'));
+  // An account cannot turn its poll into one with a link.
+  await no(updateDoc(at(eve), { keyed: true }));
 });

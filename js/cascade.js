@@ -21,6 +21,8 @@ function randomCode() {
 }
 /** What a press on a cell changes each answer to. A maybe is still offered to the people who come next. */
 const NEXT = { y: 'm', m: 'n', n: 'y' };
+/** What a maybe can count as for the organiser. The answer itself never changes. */
+const COUNT = [['m', 'Not yet confirmed'], ['y', 'Available'], ['n', 'Not available']];
 const tick = (v, on, label, onclick) => h(on ? 'button.pick.on' : 'button.pick', { type: 'button', 'aria-pressed': String(on), 'aria-label': `${label}: ${S.DATES[v]}`, onclick }, icon(v), S.DATES[v]);
 
 // ---------------------------------------------------------------- Organiser
@@ -29,30 +31,33 @@ const tick = (v, on, label, onclick) => h(on ? 'button.pick.on' : 'button.pick',
 export function cascadeManager({ poll, responses, priv, docs, tz, redo, linkFor, copy, xlsx, file, idle = false }) {
   const slots = S.sortSlots(poll.slots), J = slots.map(x => x.id), byId = new Map(slots.map(x => [x.id, x]));
   const date = j => S.fmtDay(byId.get(j), tz).replace(/ \d{4}$/, ''), from = j => (byId.get(j).allDay ? 'Whole day' : S.fmtClock(byId.get(j).start, tz)), hours = j => S.fmtTime(byId.get(j), tz), short = j => `${date(j)}, ${from(j)}`, long = j => `${date(j)}, ${hours(j)}`;
-  let view = 'time', table = false; const el = h('div.tb');
+  let view = 'time', shape = 'cascade', shown = null; const el = h('div.tb');
   const s = load();
   function load() {
-    const last = poll.stages.at(-1).id, people = [], answer = (st, r) => ({ resp: r, a: Object.keys(r.answers).length ? r.answers : null, at: st === last && byId.has(r.reasons?.final) ? r.reasons.final : null, ask: !!r.ask });
+    const last = poll.stages.at(-1).id, people = [], answer = (st, r) => ({ resp: r, a: Object.keys(r.answers).length ? r.answers : null, at: st === last && byId.has(r.reasons?.final) ? r.reasons.final : null, ask: !!r.ask, prefs: r.prefs ?? {} });
     const stages = poll.stages.map(x => { const c = priv?.stages?.[x.id]; return { id: x.id, cats: structuredClone(x.cats), ids: c?.ids ?? true, show: c?.show ?? false, cols: c?.cols ?? [], off: new Set(c?.off ?? []), opened: c?.opened ?? false, said: '' }; });
     const cat = (st, id) => { const x = stages.find(x => x.id === st); return x.cats.some(c => c.id === id) ? id : x.cats[0].id; };
     for (const p of priv?.rows ?? []) { if (!stages.some(x => x.id === p.st)) continue; const r = responses.find(r => r.id === p.id); people.push({ ...p, cat: cat(p.st, p.cat), team: [], a: null, at: null, ask: false, ...(r ? answer(p.st, r) : {}) }); }
     for (const r of responses) if (stages.some(x => x.id === r.stage) && !people.some(p => p.id === r.id)) people.push({ id: r.id, st: r.stage, cat: cat(r.stage, r.cat), name: r.name, code: '', cells: {}, team: r.team ?? [], ...answer(r.stage, r) });
+    for (const p of people) p.count = priv?.maybes?.[p.id] ?? '';
     const open = poll.stage ? stages.findIndex(x => x.id === poll.stage) : -1;
-    return { stages, people, k: open >= 0 ? open : Math.min(priv?.k ?? 0, stages.length - 1), open: open >= 0 };
+    return { stages, people, maybe: priv?.maybe ?? 'm', k: open >= 0 ? open : Math.min(priv?.k ?? 0, stages.length - 1), open: open >= 0 };
   }
 
   const at = st => s.stages.indexOf(st), stageOf = p => s.stages.find(x => x.id === p.st), person = id => s.people.find(p => p.id === id), named = st => s.people.filter(p => p.st === st.id && p.name.trim());
   const earlier = k => s.stages.slice(0, k).flatMap(named), catOf = id => s.stages.flatMap(x => x.cats).find(c => c.id === id), catLabel = c => c.name.trim() || `Stage ${s.stages.findIndex(x => x.cats.includes(c)) + 1}`, cat = p => { const c = catOf(p.cat); return c ? catLabel(c) : ''; };
   const label = st => and(st.cats.map(c => c.name.trim()).filter(Boolean)), isLast = st => at(st) === s.stages.length - 1, listed = p => at(stageOf(p)) > 0 && stageOf(p).ids;
-  const blank = st => ({ id: `p${S.newId(12)}`, st: st.id, cat: st.cats[0].id, name: '', code: '', auto: '', cells: {}, team: [], a: null, at: null, ask: false });
+  const blank = st => ({ id: `p${S.newId(12)}`, st: st.id, cat: st.cats[0].id, name: '', code: '', auto: '', cells: {}, team: [], a: null, at: null, ask: false, prefs: {}, count: '' });
   /** The people someone depends on: chosen by the organiser in the table, or by the respondent. */
   const direct = p => { const st = stageOf(p); return at(st) ? [...new Set(st.ids ? st.cols.map(c => p.cells[c.id]) : p.team)].map(person).filter(Boolean) : []; };
   const everyone = p => [...new Set(direct(p).flatMap(q => [q, ...everyone(q)]))], names = l => and(l.map(p => p.name)) || 'Nobody selected yet';
+  /** The answer of one person, with a maybe counted as the organiser decided for this person or for everyone. */
+  const counted = (p, j) => { const v = p.a?.[j] ?? 'n'; return v === 'm' ? p.count || s.maybe : v; };
   /** What a time is for someone together with everyone they depend on: 'n' if one of them cannot attend, and 'm' if one of them is not certain. */
-  const level = (p, j) => { const l = [p.a?.[j] ?? 'n', ...direct(p).map(q => level(q, j))]; return l.includes('n') ? 'n' : l.includes('m') ? 'm' : 'y'; };
-  const free = (p, j) => level(p, j) !== 'n', unsure = (p, j) => [p, ...everyone(p)].filter(q => q.a?.[j] === 'm').map(q => q.name), booked = () => s.people.filter(p => p.at && p.name.trim());
+  const level = (p, j) => { const l = [counted(p, j), ...direct(p).map(q => level(q, j))]; return l.includes('n') ? 'n' : l.includes('m') ? 'm' : 'y'; };
+  const free = (p, j) => level(p, j) !== 'n', unsure = (p, j) => [p, ...everyone(p)].filter(q => counted(q, j) === 'm').map(q => q.name), booked = () => s.people.filter(p => p.at && p.name.trim());
   const clash = (p, j) => booked().filter(b => b !== p && b.at === j && everyone(b).some(q => everyone(p).includes(q)));
-  const offered = p => { const need = direct(p); return J.filter(j => need.every(q => free(q, j))); };
+  const offered = p => { const need = direct(p); return J.filter(j => need.every(q => free(q, j))); }, loose = p => { const need = direct(p); return offered(p).filter(j => need.some(q => level(q, j) === 'm')); };
   const newId = () => { let c; do c = randomCode(); while (s.people.some(r => sameCode(r.code, c))); return c; };
   const days = (list, row) => [...new Set(list.map(date))].map(d => h('div', h('h3.day-h', d), list.filter(j => date(j) === d).map(row)));
 
@@ -62,13 +67,13 @@ export function cascadeManager({ poll, responses, priv, docs, tz, redo, linkFor,
   let stagesKnown = text(poll.stages), timer = 0, line = Promise.resolve();
   const plainStages = () => s.stages.map(x => ({ id: x.id, cats: x.cats.map(c => ({ id: c.id, name: c.name.trim() })) }));
   async function wanted() {
-    const out = new Map([['private/cascade', { k: s.k, stages: Object.fromEntries(s.stages.map(x => [x.id, { ids: x.ids, show: x.show, cols: x.cols, off: [...x.off], opened: x.opened }])), rows: s.people.filter(p => listed(p) && !empty(p)).map(p => ({ id: p.id, st: p.st, cat: p.cat, name: p.name.trim(), code: p.code.trim(), auto: p.auto ?? '', cells: p.cells })) }]]);
+    const kept = s.people.filter(p => p.count).map(p => [p.id, p.count]), out = new Map([['private/cascade', { k: s.k, ...(s.maybe === 'm' ? {} : { maybe: s.maybe }), ...(kept.length ? { maybes: Object.fromEntries(kept) } : {}), stages: Object.fromEntries(s.stages.map(x => [x.id, { ids: x.ids, show: x.show, cols: x.cols, off: [...x.off], opened: x.opened }])), rows: s.people.filter(p => listed(p) && !empty(p)).map(p => ({ id: p.id, st: p.st, cat: p.cat, name: p.name.trim(), code: p.code.trim(), auto: p.auto ?? '', cells: p.cells })) }]]);
     for (const st of s.stages) if (at(st) && st.ids && st.opened) for (const p of named(st)) {
-      if (!p.code.trim()) continue; const own = p.auto !== p.code, team = everyone(p), need = direct(p);
-      out.set(`tickets/${await db.ticketId(poll.id, p.code)}`, { pid: p.id, stage: st.id, cat: p.cat, slots: J.filter(j => need.every(q => free(q, j))), needs: team.map(q => q.id), name: own ? '' : p.name.trim(), with: st.show && !own ? need.map(q => `${q.name} (${cat(q).toLowerCase()})`) : [] });
+      if (!p.code.trim()) continue; const own = p.auto !== p.code, team = everyone(p), need = direct(p), open = isLast(st) ? loose(p) : [];
+      out.set(`tickets/${await db.ticketId(poll.id, p.code)}`, { pid: p.id, stage: st.id, cat: p.cat, slots: offered(p), ...(open.length ? { maybe: open } : {}), needs: team.map(q => q.id), name: own ? '' : p.name.trim(), with: st.show && !own ? need.map(q => `${q.name} (${cat(q).toLowerCase()})`) : [] });
     }
     const now = s.stages[s.k];
-    if (s.open && s.k && !now.ids) for (const p of earlier(s.k)) out.set(`people/${p.id}`, { name: p.name.trim(), cat: cat(p), slots: J.filter(j => free(p, j)), needs: everyone(p).map(q => q.id) });
+    if (s.open && s.k && !now.ids) for (const p of earlier(s.k)) { const open = isLast(now) ? J.filter(j => level(p, j) === 'm') : []; out.set(`people/${p.id}`, { name: p.name.trim(), cat: cat(p), slots: J.filter(j => free(p, j)), ...(open.length ? { maybe: open } : {}), needs: everyone(p).map(q => q.id) }); }
     return out;
   }
   async function write(patch) {
@@ -87,10 +92,10 @@ export function cascadeManager({ poll, responses, priv, docs, tz, redo, linkFor,
   const go = fn => () => { fn(); keep(); draw(); };
   const reload = async () => { await done(); await redo(); };
   /** Saves someone's response in the organiser's name. A response that came from a browser stays with that browser. */
-  const respondFor = (p, answers) => { const r = p.resp; const data = { ...(r ? { uid: r.uid } : {}), name: p.name.trim(), stage: p.st, cat: p.cat, team: everyone(p).map(q => q.id), answers, ...(r?.ticket ? { ticket: r.ticket } : {}), ...(r?.reasons ? { reasons: r.reasons } : {}) };
+  const respondFor = (p, answers) => { const r = p.resp; const data = { ...(r ? { uid: r.uid } : {}), name: p.name.trim(), stage: p.st, cat: p.cat, team: everyone(p).map(q => q.id), answers, ...(r?.ticket ? { ticket: r.ticket } : {}), ...(r?.reasons ? { reasons: r.reasons } : {}), ...(r?.prefs ? { prefs: Object.fromEntries(Object.entries(r.prefs).filter(([j]) => j in answers)) } : {}) };
     p.resp = { ...r, ...data, id: p.id }; line = line.catch(() => {}).then(() => db.saveCascadeResponse(poll.id, p.id, data)); line.catch(failed); keep(); };
   const setFinal = (p, j) => { p.at = j; p.resp.reasons = j ? { final: j } : {}; line = line.catch(() => {}).then(() => db.saveFinalTime(poll.id, p.id, j)); line.catch(failed); draw(); };
-  const wipe = p => { if (p.resp) { line = line.catch(() => {}).then(() => db.deleteResponse(poll.id, p.id)); line.catch(failed); } Object.assign(p, { resp: undefined, a: null, at: null, ask: false }); };
+  const wipe = p => { if (p.resp) { line = line.catch(() => {}).then(() => db.deleteResponse(poll.id, p.id)); line.catch(failed); } Object.assign(p, { resp: undefined, a: null, at: null, ask: false, prefs: {}, count: '' }); };
   function clear(p) { if (!confirm(`Clear the response of ${p.name}? They can then respond again, also from another device.`)) return; wipe(p); if (!listed(p)) s.people = s.people.filter(x => x !== p); keep(); draw(); }
   function drop(p) { wipe(p); s.people = s.people.filter(x => x !== p); for (const x of s.people) { x.team = x.team.filter(i => i !== p.id); for (const c in x.cells) if (x.cells[c] === p.id) x.cells[c] = ''; } }
   function remove(p) { if (p.resp && !confirm(`Remove ${p.name} and their response?`)) return; drop(p); keep(); draw(); }
@@ -112,11 +117,22 @@ export function cascadeManager({ poll, responses, priv, docs, tz, redo, linkFor,
     for (const r of used) { if (!r.name.trim()) out.set(`${r.id}name`, 'Every row needs a name.'); else if (N.get(r.name.trim().toLowerCase()) > 1) out.set(`${r.id}name`, `${r.name.trim()} is in the table more than once.`); if (!db.plainCode(r.code)) out.set(`${r.id}code`, 'Every row needs an ID.'); else if (C.get(db.plainCode(r.code)) > 1) out.set(`${r.id}code`, `The ID ${r.code.trim()} is used more than once.`); }
     return out;
   }
+  /** The times that someone put in order of preference, best first. */
+  const ranked = p => Object.keys(p.prefs).filter(j => byId.has(j)).sort((a, b) => p.prefs[a] - p.prefs[b]);
   // The last stage first, then everyone they depend on. An answer takes in the people someone depends on, so a respondent is not available where one of them is not.
   function schedule(st, k) {
-    const cats = s.stages.slice(0, k).flatMap(x => x.cats), order = p => (p.at ? J.indexOf(p.at) : J.length), list = [...named(st).sort((a, b) => order(a) - order(b)), ...earlier(k)], before = 4 + cats.length;
-    return xlsx(`${file}-schedule`, [['Name', 'Category', ...cats.map(catLabel), 'Final date', 'Final time', ...J.map(long)], ...list.map(p => [p.name, cat(p), ...cats.map(c => everyone(p).filter(q => q.cat === c.id).map(q => q.name).join(', ')), p.at ? S.fmtDay(byId.get(p.at), tz) : '', p.at ? hours(p.at) : '', ...J.map(j => (p.a ? S.DATES[level(p, j)] : ''))])], null,
+    const cats = s.stages.slice(0, k).flatMap(x => x.cats), order = p => (p.at ? J.indexOf(p.at) : J.length), list = [...named(st).sort((a, b) => order(a) - order(b)), ...earlier(k)], chosen = list.some(p => ranked(p).length), before = 4 + cats.length + chosen;
+    return xlsx(`${file}-schedule`, [['Name', 'Category', ...cats.map(catLabel), 'Final date', 'Final time', ...(chosen ? ['Preferences'] : []), ...J.map(long)], ...list.map(p => [p.name, cat(p), ...cats.map(c => everyone(p).filter(q => q.cat === c.id).map(q => q.name).join(', ')), p.at ? S.fmtDay(byId.get(p.at), tz) : '', p.at ? hours(p.at) : '', ...(chosen ? [ranked(p).map((j, i) => `${i + 1}: ${long(j)}`).join('\n')] : []), ...J.map(j => (p.a ? S.DATES[level(p, j)] : ''))])], null,
       { from: before + 1, words: Object.entries(S.DATES).map(([v, t]) => [t, ...S.TINTS[v]]) });
+  }
+  /** How maybes count, for everyone and for each response. Shown as soon as someone has answered with a maybe. */
+  function maybes(k) {
+    const all = [...earlier(k), ...named(s.stages[k])].map(p => [p, J.filter(j => p.a?.[j] === 'm')]).filter(([, l]) => l.length); if (!all.length) return null;
+    const pick = (label, value, options, set) => h('select', { 'aria-label': label, onchange: e => { set(e.target.value); keep(); draw(); } }, options.map(([v, t]) => h('option', { value: v, selected: v === value }, t)));
+    const word = COUNT.find(([v]) => v === s.maybe)[1].toLowerCase();
+    return h('section.maybes', h('h2', 'Maybe answers'), h('p.quiet', 'Decide how a maybe counts. The response itself does not change, so this can be reversed. “Not yet confirmed” keeps the time on offer and labels it, “Available” counts it as a yes, and “Not available” takes it away from everyone who depends on that person.'),
+      h('label.final-row', h('span', h('b', 'All responses')), pick('Count every maybe as', s.maybe, COUNT, v => { s.maybe = v; })),
+      all.map(([p, l]) => h('label.final-row', h('span', h('b', p.name), h('small', `Maybe: ${and(l.map(short))}`)), pick(`Count the maybes of ${p.name} as`, p.count, [['', `As for all responses (${word})`], ...COUNT], v => { p.count = v; }))));
   }
   const links = (st, extra = '') => xlsx(`${file}-links${extra}`, [['Name', 'ID', 'Personal link', 'Response'], ...named(st).map(p => [p.name, p.code, linkFor(poll.id, `${st.id}/${encodeURIComponent(p.code)}`), p.a ? 'Received' : 'Not received'])], [24, 16, 90, 16], { from: 4, words: [['Received', ...S.TINTS.y], ['Not received', ...S.TINTS.m]] });
   const HEAD = { name: ['name', 'full name', 'names', 'respondent', 'respondents'], code: ['id', 'ids', 'code', 'number'], cat: ['category', 'role'] };
@@ -166,7 +182,30 @@ export function cascadeManager({ poll, responses, priv, docs, tz, redo, linkFor,
         extra.length > 0 && h('label', h('span', 'Remove a column'), h('select', { 'aria-label': 'Remove a column', onchange: e => { const c = st.cols.find(c => c.id === e.target.value); if (!c) return; st.cols = st.cols.filter(x => x !== c); if (!st.cols.some(x => x.cat === c.cat)) st.off.add(c.cat); keep(); draw(); } }, h('option', { value: '' }, 'Choose'), extra.map(c => h('option', { value: c.id }, colName(st, c)))))));
   }
   /** Everyone in the earlier stages. A cell is locked where someone they depend on is not available. */
-  const availTable = k => h('details', { open: table, ontoggle: e => { table = e.target.open; } }, h('summary', 'Availability table'), h('p.quiet', 'Press a cell to change it. A grey cell is not available because of an earlier response.'), s.stages.slice(0, k).flatMap(x => x.cats).map(c => [catLabel(c), earlier(k).filter(p => p.cat === c.id)]).flatMap(([title, all]) => Array.from({ length: Math.ceil(all.length / 3) }, (_, i) => all.slice(i * 3, i * 3 + 3)).map(l => h('table.grid.fit.avail', h('thead', h('tr', h('th', title), l.map(p => h('th', p.name)), Array.from({ length: 3 - l.length }, () => h('td')))), h('tbody', J.map(j => h('tr', h('th', h('span', date(j)), h('b', from(j))), l.map(p => { const lock = !direct(p).every(q => free(q, j)), v = p.a?.[j]; return h(`td.pcell.${lock ? 'lock' : v || 'e'}`, h('button', { type: 'button', disabled: lock, 'aria-label': `${p.name}, ${long(j)}: ${lock ? 'not available because of an earlier response' : v ? S.DATES[v].toLowerCase() : 'no answer'}`, onclick: () => { p.a = { ...(p.a ?? Object.fromEntries(J.map(x => [x, 'n']))) }; p.a[j] = NEXT[p.a[j]] ?? 'y'; respondFor(p, p.a); draw(); } }, lock ? icon('n') : v ? icon(v) : '–')); }), Array.from({ length: 3 - l.length }, () => h('td')))))))));
+  const press = (p, j) => { p.a = { ...(p.a ?? Object.fromEntries(J.map(x => [x, 'n']))) }; p.a[j] = NEXT[p.a[j]] ?? 'y'; respondFor(p, p.a); draw(); };
+  const says = (p, j) => { const v = p.a?.[j], c = v === 'm' ? counted(p, j) : v; return v ? S.DATES[v].toLowerCase() + (c === v ? '' : `, counted as ${S.DATES[c].toLowerCase()}`) : 'no answer'; };
+  /** One respondent with everyone they depend on, drawn like the example on the home page: a row of arrows for each time. */
+  function chain(p) {
+    const team = everyone(p), all = [...s.stages.flatMap(st => team.filter(q => q.st === st.id)), p], last = all.length - 1, val = (i, j) => (all[i].a ? counted(all[i], j) : ''), open = (i, j) => all.slice(0, i).every((_, x) => val(x, j) !== 'n');
+    const block = (i, j) => {
+      const q = all[i], v = val(i, j), next = i < last && v && v !== 'n';
+      if (!open(i, j)) return open(i - 1, j) && h('span.hatch', { role: 'img', style: { gridColumn: 'span ' + (last - i + 1) }, 'aria-label': `${long(j)} can no longer be booked` });
+      return h(`button.seg.${v || 'ask'}${i && val(i - 1, j) ? '.on' : ''}${next ? '.pass' : ''}`, { type: 'button', 'data-k': `${p.id}-${i}-${j}`, 'aria-label': `${q.name}, ${long(j)}: ${says(q, j)}`, onclick: () => { press(q, j); el.querySelector(`[data-k="${p.id}-${i}-${j}"]`)?.focus({ preventScroll: true }); } }, h('span', v ? icon(v) : '–'));
+    };
+    const suits = l => J.filter(j => all.every(q => q.a) && level(p, j) === l), yes = suits('y'), some = suits('m');
+    return h('div.casc.chain', { style: { '--n': all.length }, role: 'group', 'aria-label': p.name }, h('div.fl-row.fl-head', h('b', 'Time'), all.map(q => h('b', q.name, h('small', cat(q))))),
+      J.map(j => h(`div.fl-row${p.at === j ? '.final-at' : ''}`, { role: 'group', 'aria-label': long(j) }, h('b', h('small', date(j)), from(j), p.at === j && h('small', 'Final time')), all.map((_, i) => block(i, j)))),
+      all.every(q => q.a) ? [h('p', h('b', 'Suits everyone: '), yes.length ? `${and(yes.map(short))}.` : 'no time yet.'), some.length > 0 && h('p', h('b', 'Possible, with a maybe: '), `${and(some.map(short))}.`)] : h('p.quiet', `No response yet from ${and(all.filter(q => !q.a).map(q => q.name))}.`));
+  }
+  function chains() {
+    const l = named(s.stages[s.k]); if (!l.length) return h('p.quiet', `This view shows a respondent of stage ${s.k + 1} together with everyone they depend on. It is available once that stage has respondents.`);
+    const now = shown === 'all' ? l : [l.find(p => p.id === shown) ?? l[0]];
+    return [h('p.quiet', 'Each row is a time, passed on from one person to the next. Press a block to change it. A maybe passes the time on, and diagonal lines mean that it can no longer be booked.'),
+      l.length > 1 && h('label.field', h('span', 'Respondent'), h('select', { 'aria-label': 'Respondent', onchange: e => { shown = e.target.value; draw(); } }, [...l.map(p => [p.id, p.name]), ['all', 'All respondents']].map(([v, t]) => h('option', { value: v, selected: shown === 'all' ? v === 'all' : v === now[0].id }, t)))), now.map(p => h('div.chain-box', chain(p)))];
+  }
+  /** Who can attend when, as arrows for one respondent at a time or as one table for everyone. */
+  const availTable = k => h('section.availability', h('h2', 'Availability'), h('div.views', { role: 'group', 'aria-label': 'Show the availability' }, [['cascade', 'Cascade'], ['table', 'Table']].map(([v, t]) => h('button', { type: 'button', 'aria-pressed': String(shape === v), onclick: () => { shape = v; draw(); } }, t))), shape === 'cascade' ? chains() : grid(k));
+  const grid = k => h('div', h('p.quiet', 'Press a cell to change it. A grey cell is not available because of an earlier response.'), s.stages.slice(0, k).flatMap(x => x.cats).map(c => [catLabel(c), earlier(k).filter(p => p.cat === c.id)]).flatMap(([title, all]) => Array.from({ length: Math.ceil(all.length / 3) }, (_, i) => all.slice(i * 3, i * 3 + 3)).map(l => h('table.grid.fit.avail', h('thead', h('tr', h('th', title), l.map(p => h('th', p.name)), Array.from({ length: 3 - l.length }, () => h('td')))), h('tbody', J.map(j => h('tr', h('th', h('span', date(j)), h('b', from(j))), l.map(p => { const lock = !direct(p).every(q => free(q, j)), v = p.a?.[j], c = v === 'm' ? counted(p, j) : v; return h(`td.pcell.${lock ? 'lock' : c || 'e'}`, h('button', { type: 'button', disabled: lock, 'aria-label': `${p.name}, ${long(j)}: ${lock ? 'not available because of an earlier response' : says(p, j)}`, onclick: () => press(p, j) }, lock ? icon('n') : v ? [icon(c), c !== v && h('small', 'Maybe')] : '–')); }), Array.from({ length: 3 - l.length }, () => h('td')))))))));
   const people = (l, k) => l.map(p => h('div.who', h('span', h('b', p.name), h('small', cat(p))), h('span', h('small', p.a ? `${n(J.filter(j => level(p, j) === 'y').length, 'time')} available${J.some(j => level(p, j) === 'm') ? `, ${J.filter(j => level(p, j) === 'm').length} maybe` : ''}` : 'No response yet'), k !== undefined && h('button.link', { 'aria-label': `Edit ${p.name}`, onclick: () => edit(p, k) }, 'Edit'), k === undefined && p.resp && h('button.link', { 'aria-label': `Clear the response of ${p.name}`, onclick: () => clear(p) }, 'Clear'))));
   /** The stages, each a step further to the right. */
   const fall = () => h('ol.fall', { 'aria-label': 'Stages' }, s.stages.map((st, i) => { const now = i === s.k, count = named(st).filter(p => p.a).length; return h('li', { style: { '--i': Math.min(i, 5) }, ...(now ? { 'aria-current': 'step' } : {}) }, h('span', h('small', `Stage ${i + 1}`), h('b', label(st) || 'Respondents')), h('em', i < s.k ? `Closed, ${n(count, 'response')}` : i > s.k ? 'Not started' : s.open ? `Open, ${n(count, 'response')}` : i ? 'Preparation' : 'Setup')); }));
@@ -187,33 +226,33 @@ export function cascadeManager({ poll, responses, priv, docs, tz, redo, linkFor,
     ready.append(move(`Open stage ${k + 1}`, k, true, true), move(`Reopen stage ${k}`, k - 1, true));
     ready.firstChild.addEventListener('click', e => { const f = [...faults(st).values()], text = st.ids && !named(st).length ? 'Add at least one respondent.' : st.ids && f.length ? f[0] : !earlier(k).some(p => p.a) ? 'Nobody in the earlier stages has responded yet.' : ''; if (text) { e.stopImmediatePropagation(); toast(text); } }, { capture: true });
     return [h('p', `Check the responses so far, and set up stage ${k + 1}. Nobody can respond until you open it.`), isLast(st) && named(st).some(p => p.a) && decide(st, k),
-      h('h2', 'Responses so far'), people(earlier(k), k), h('div.acts', h('button', { onclick: () => edit(null, k) }, 'Add a respondent')), availTable(k),
+      h('h2', 'Responses so far'), people(earlier(k), k), h('div.acts', h('button', { onclick: () => edit(null, k) }, 'Add a respondent')), maybes(k), availTable(k),
       h('h2', `Stage ${k + 1}${label(st) ? `: ${label(st)}` : ''}`), h('fieldset.goal', h('legend', 'Who each respondent depends on'), [[true, 'Set by you', 'Each respondent enters an ID and sees only the times available to them. Nobody else’s name or availability is shown.'], [false, 'Selected by the respondent', 'Anyone with the link selects who must be present. They can see the names and available times of earlier respondents.']].map(([v, t, d]) => h('label.check', h('input', { type: 'radio', name: 'ids', checked: st.ids === v, onchange: () => { const l = s.people.filter(p => p.st === st.id); if (l.some(p => !empty(p)) && !confirm(`This removes everyone in stage ${k + 1}. Continue?`)) return draw(); l.forEach(drop); st.ids = v; keep(); draw(); } }), h('span', h('b', t), h('small', d))))),
       st.ids && h('label.check.showteam', h('input', { type: 'checkbox', checked: st.show, onchange: go(() => { st.show = !st.show; }) }), h('span', h('b', 'Show respondents who they depend on'), h('small', 'When this is off, they see only the available times. It applies to automatic IDs only.'))), st.ids && sheet(st),
       ready];
   }
   /** What the organiser has to decide, and in the last stage also the final times. They stay visible after that stage is closed. */
   function decide(st, k) {
-    const last = isLast(st), bad = [], again = p => h('button', { onclick: () => setFinal(p, null) }, `Clear the final time of ${p.name}`), suits = (p, l = 'y') => J.filter(j => level(p, j) === l), possible = p => [...suits(p), ...suits(p, 'm')];
+    const last = isLast(st), bad = [], again = p => h('button', { onclick: () => setFinal(p, null) }, `Clear the final time of ${p.name}`), rank = (p, j) => ranked(p).indexOf(j) + 1, suits = (p, l = 'y') => J.filter(j => level(p, j) === l).sort((a, b) => (rank(p, a) || 1e4) - (rank(p, b) || 1e4)), possible = p => [...suits(p), ...suits(p, 'm')];
     if (last) booked().forEach((p, i, all) => {
-      const off = [['y', 'm'].includes(p.a?.[p.at]) ? '' : p.name, ...direct(p).filter(q => !free(q, p.at)).map(q => q.name)].filter(Boolean), twice = clash(p, p.at).filter(b => all.indexOf(b) < i);
+      const off = [counted(p, p.at) !== 'n' ? '' : p.name, ...direct(p).filter(q => !free(q, p.at)).map(q => q.name)].filter(Boolean), twice = clash(p, p.at).filter(b => all.indexOf(b) < i);
       if (off.length) bad.push(h('div.al-issue', h('b', `${and(off)} ${off.length === 1 ? 'is' : 'are'} not available at the final time${off.length === 1 && off[0] === p.name ? '' : ` of ${p.name}`}`), h('p', long(p.at)), h('div.acts', again(p))));
       if (twice.length) bad.push(h('div.al-issue', h('b', `${and(everyone(p).filter(q => everyone(twice[0]).includes(q)).map(q => q.name))}: two final times at once`), h('p', `${long(p.at)}, with ${twice[0].name} and ${p.name}`), h('div.acts', again(p))));
     });
     if (last) named(st).filter(p => p.a && !p.at && !possible(p).length).forEach(p => bad.push(h('div.al-issue', h('b', `No time suits ${p.name} and everyone they depend on`), h('p', 'Add a time, or ask for more availability.'), h('div.acts', h('a.btn', { href: `#/edit/${poll.id}` }, 'Add a time')))));
     named(st).filter(p => p.ask && !p.a).forEach(p => { const no = direct(p).filter(q => !q.a), some = offered(p).length;
-      bad.push(h('div.al-issue', h('b', `${p.name} asked for another time`), h('p', some ? `${n(some, 'time')} ${some === 1 ? 'is' : 'are'} available to them now. Tell them to open the link again.` : no.length ? `${names(no)} ${no.length === 1 ? 'has' : 'have'} not responded.` : `${names(direct(p))} ${direct(p).length === 1 ? 'has' : 'have'} no time left${direct(p).length === 1 ? '' : ' in common'}. Add a time, or change the availability table.`), h('div.acts', !some && h('a.btn', { href: `#/edit/${poll.id}` }, 'Add a time'), h('button', { onclick: () => { wipe(p); keep(); draw(); } }, 'Dismiss')))); });
-    const row = p => h('div.bk', h('span', h('b', p.name), h('small', hours(p.at)), h('small', names(everyone(p))), unsure(p, p.at).length > 0 && h('small', `Maybe: ${and(unsure(p, p.at))}`)), h('button.link', { 'aria-label': `Clear the final time of ${p.name}`, onclick: () => setFinal(p, null) }, 'Clear'));
+      bad.push(h('div.al-issue', h('b', `${p.name} asked for another time`), h('p', some ? `${n(some, 'time')} ${some === 1 ? 'is' : 'are'} available to them now. Tell them to open the link again.` : no.length ? `${names(no)} ${no.length === 1 ? 'has' : 'have'} not responded.` : `${names(direct(p))} ${direct(p).length === 1 ? 'has' : 'have'} no time left${direct(p).length === 1 ? '' : ' in common'}. Add a time, or change the availability below.`), h('div.acts', !some && h('a.btn', { href: `#/edit/${poll.id}` }, 'Add a time'), h('button', { onclick: () => { wipe(p); keep(); draw(); } }, 'Dismiss')))); });
+    const row = p => h('div.bk', h('span', h('b', p.name), h('small', hours(p.at) + (rank(p, p.at) ? `, preference ${rank(p, p.at)}` : '')), h('small', names(everyone(p))), unsure(p, p.at).length > 0 && h('small', `Maybe: ${and(unsure(p, p.at))}`)), h('button.link', { 'aria-label': `Clear the final time of ${p.name}`, onclick: () => setFinal(p, null) }, 'Clear'));
     const busy = (p, j) => [...new Set(clash(p, j).flatMap(b => everyone(b).filter(q => everyone(p).includes(q))))].map(q => q.name);
     const choice = p => { const l = possible(p), k = suits(p).length, all = p.at && !l.includes(p.at) ? [p.at, ...l] : l; return h('label.final-row', h('span', h('b', p.name), h('small', `${n(k, 'time')} ${k === 1 ? 'suits' : 'suit'} everyone${l.length > k ? `, ${l.length - k} with a maybe` : ''}`)),
-      h('select', { 'aria-label': `Final time of ${p.name}`, disabled: !all.length, onchange: e => setFinal(p, e.target.value || null) }, h('option', { value: '' }, 'Not selected'), all.map(j => { const b = busy(p, j), u = unsure(p, j); return h('option', { value: j, selected: j === p.at }, long(j) + (b.length ? ` (${and(b)} already needed)` : '') + (u.length ? ` (maybe: ${and(u)})` : '')); }))); };
+      h('select', { 'aria-label': `Final time of ${p.name}`, disabled: !all.length, onchange: e => setFinal(p, e.target.value || null) }, h('option', { value: '' }, 'Not selected'), all.map(j => { const b = busy(p, j), u = unsure(p, j); return h('option', { value: j, selected: j === p.at }, long(j) + (rank(p, j) ? ` (preference ${rank(p, j)})` : '') + (b.length ? ` (${and(b)} already needed)` : '') + (u.length ? ` (maybe: ${and(u)})` : '')); }))); };
     const byTime = () => { const used = J.filter(j => booked().some(p => p.at === j)); return used.length ? days(used, j => h('div', booked().filter(p => p.at === j).map(row))) : h('p.quiet', 'No final times yet.'); };
     const byPerson = () => earlier(k).map(q => { const l = booked().filter(p => everyone(p).includes(q)).sort((a, b) => J.indexOf(a.at) - J.indexOf(b.at)); return h('div.who', h('span', h('b', q.name), h('small', cat(q))), h('span', l.length ? l.map(p => h('small', `${short(p.at)}: ${p.name}`)) : h('small', 'No final times'))); });
     const excel = () => schedule(st, k);
     const calendar = () => download(`${file}.ics`, S.toIcs(poll, booked().map(p => ({ ...byId.get(p.at), id: `${p.at}-${p.id}`, label: [p.name, ...everyone(p).map(q => q.name)].join(', ') })), linkFor(poll.id)), 'text/calendar');
     return [
       bad.length > 0 && [h('h3.todo', n(bad.length, 'decision needed', 'decisions needed')), bad],
-      last && [h('h2', 'Final times'), h('p.quiet', 'Select a final time for each respondent. The list holds only the times that they and everyone they depend on can attend. Times with a maybe come last, with the names of those who are not certain. Respondents see their own final time when they open the same link again.'), named(st).some(p => p.a) ? named(st).filter(p => p.a).map(choice) : h('p', 'No responses yet.'), h('h2', 'Schedule'), h('div.views.al-views', { role: 'group', 'aria-label': 'Show the schedule' }, [['time', 'By time'], ['person', 'By person']].map(([v, t]) => h('button', { 'aria-pressed': String(view === v), onclick: () => { view = v; draw(); } }, t))), view === 'time' ? byTime() : byPerson(), h('div.acts', h('button', { disabled: !named(st).some(p => p.a), onclick: excel }, 'Download Excel'), h('button', { disabled: !booked().length, onclick: calendar }, 'Calendar file'))]];
+      last && [h('h2', 'Final times'), h('p.quiet', 'Select a final time for each respondent. The list holds only the times that they and everyone they depend on can attend. Times that suit everyone come first and times with a maybe last, each in the order of preference of the respondent. Respondents see their own final time when they open the same link again.'), named(st).some(p => p.a) ? named(st).filter(p => p.a).map(choice) : h('p', 'No responses yet.'), h('h2', 'Schedule'), h('div.views.al-views', { role: 'group', 'aria-label': 'Show the schedule' }, [['time', 'By time'], ['person', 'By person']].map(([v, t]) => h('button', { 'aria-pressed': String(view === v), onclick: () => { view = v; draw(); } }, t))), view === 'time' ? byTime() : byPerson(), h('div.acts', h('button', { disabled: !named(st).some(p => p.a), onclick: excel }, 'Download Excel'), h('button', { disabled: !booked().length, onclick: calendar }, 'Calendar file'))]];
   }
   function running(st, k) {
     const last = isLast(st), url = linkFor(poll.id, st.id);
@@ -222,7 +261,7 @@ export function cascadeManager({ poll, responses, priv, docs, tz, redo, linkFor,
       h('div.share', h('input', { value: url, readonly: true, 'aria-label': 'Link to share', onfocus: e => e.target.select() }), h('button.primary', { onclick: copy(url) }, 'Copy link'), h('a.btn', { href: url, target: '_blank' }, 'Open')),
       k > 0 && st.ids && h('p.quiet', 'Give each respondent their own ID, or use “Download IDs and links” for a list with a personal link for each person. The ID is already filled in there.'),
       decide(st, k),
-      k && st.ids ? [h('h2', 'Respondents'), sheet(st)] : [h('h2', `Responses (${named(st).length})`), named(st).length ? people(named(st)) : h('p.quiet', 'No responses yet.')], h('div.acts', h('button', { onclick: act(reload) }, 'Refresh')), k > 0 && availTable(k + 1),
+      k && st.ids ? [h('h2', 'Respondents'), sheet(st)] : [h('h2', `Responses (${named(st).length})`), named(st).length ? people(named(st)) : h('p.quiet', 'No responses yet.')], h('div.acts', h('button', { onclick: act(reload) }, 'Refresh')), maybes(k), k > 0 && availTable(k + 1),
       h('div.acts', !last && move(`Close stage ${k + 1} and prepare stage ${k + 2}`, k + 1, false, true), move(k ? `Close stage ${k + 1}` : 'Back to setup', k, false))];
   }
   function draw() { const k = s.k, st = s.stages[k]; el.replaceChildren(...[h('p.quiet', 'Only you can see this page and the stages.'), fall(), !k && !s.open ? setup() : s.open ? running(st, k) : prepare(st, k)].flat(Infinity).filter(Boolean)); }
@@ -241,23 +280,33 @@ export function cascadeManager({ poll, responses, priv, docs, tz, redo, linkFor,
 export async function cascadePage({ poll, sid, code, intro, show, linkFor, withdrawButton }) {
   sid ||= poll.stage || poll.stages[0].id; const st = poll.stages.find(x => x.id === sid), first = st === poll.stages[0], open = S.isOpen(poll) && poll.stage === sid, last = st === poll.stages.at(-1);
   const slots = S.sortSlots(poll.slots), byId = new Map(slots.map(x => [x.id, x])), own = S.localZone(); let tz = poll.timezone;
-  const m = { step: 1, wrong: '', code: code ? decodeURIComponent(code) : '', name: '', cat: st.cats[0].id, team: [], a: {}, rid: '', needs: [], ticket: null, mine: null, sent: false }; let people = [];
+  const m = { step: 1, wrong: '', code: code ? decodeURIComponent(code) : '', name: '', cat: st.cats[0].id, team: [], a: {}, rid: '', needs: [], ticket: null, mine: null, sent: false, order: [] }; let people = [];
   const uid = await db.guestKnown(), long = j => S.fmtSlot(byId.get(j), tz), draw = (...x) => show(...intro, ...x);
   const step = fn => () => { fn(); page(); scrollTo(0, 0); }, STEPS = [open && poll.byId ? 'Identification' : 'Your details', 'Availability'];
   const steps = k => h('ol.stages', { 'aria-label': 'Steps' }, STEPS.map((t, i) => h('li', i === k ? { 'aria-current': 'step' } : {}, h('small', `Step ${i + 1} of 2`), h('b', t))));
   const zone = () => h('div.zone', h('span', 'Times are in ', h('b', S.zoneName(tz, poll.slots))), !S.sameClock(poll.slots, own, poll.timezone) && h('button', { type: 'button', onclick: () => { tz = tz === own ? poll.timezone : own; page(); } }, tz === own ? `Back to ${S.zoneName(poll.timezone, poll.slots)}` : `Convert to my time: ${S.zoneName(own, poll.slots)}`));
-  const take = r => { m.mine = r?.other ? null : r; if (!m.mine) return; m.name = r.name; m.cat = r.cat || m.cat; m.team = [...(r.team ?? [])]; m.a = { ...r.answers }; };
+  const take = r => { m.mine = r?.other ? null : r; if (!m.mine) return; m.name = r.name; m.cat = r.cat || m.cat; m.team = [...(r.team ?? [])]; m.a = { ...r.answers }; m.order = Object.keys(r.prefs ?? {}).sort((a, b) => r.prefs[a] - r.prefs[b]); };
   /** Opens what belongs to an ID. */
   async function enter() {
     m.wrong = ''; if (!db.plainCode(m.code)) { m.wrong = 'Enter your ID first.'; return page(); }
     const t = await db.getTicket(poll.id, m.code); 
     // Says what is wrong beside the field, and leaves it there while the ID is corrected.
     if (!t || t.stage !== sid) { m.wrong = t ? `The ID “${m.code.trim()}” is correct, but the form for it is not open. Open the most recent link from the organiser, or contact them.` : `No one in this poll has the ID “${m.code.trim()}”. Compare each character with the ID that you received, and check that it belongs to this poll. Spaces, hyphens and capital or small letters make no difference.`; page(); return document.querySelector('.idbox')?.focus(); }
-    const r = await db.getCascadeResponse(poll.id, t.pid); Object.assign(m, { ticket: t, rid: t.pid, needs: t.needs, other: !!r?.other, a: {}, step: 2, sent: false }); take(r); if (m.mine) m.sent = true;
+    const r = await db.getCascadeResponse(poll.id, t.pid); Object.assign(m, { ticket: t, rid: t.pid, needs: t.needs, other: !!r?.other, a: {}, order: [], step: 2, sent: false }); take(r); if (m.mine) m.sent = true;
     page(); scrollTo(0, 0);
   }
   /** The times that suit everyone this person depends on. */
   const offered = () => { const l = m.ticket ? slots.filter(x => m.ticket.slots.includes(x.id)) : first ? slots : slots.filter(x => m.team.length && m.team.every(p => people.find(q => q.id === p)?.slots.includes(x.id))); return l.map(x => x.id); };
+  /** Someone who must be present is not certain about this time. Only the last stage is told, and without a name. */
+  const loose = j => last && !first && !!(m.ticket ? m.ticket.maybe : m.team.flatMap(p => people.find(q => q.id === p)?.maybe ?? []))?.includes(j);
+  /** The times that can be attended, in the order in which they are pressed. Only in the last stage, because it leads to one final time. */
+  const prefBox = h('div'), able = () => offered().filter(j => m.a[j] === 'y' || m.a[j] === 'm');
+  function paintPrefs() {
+    const l = able(); m.order = m.order.filter(j => l.includes(j));
+    prefBox.replaceChildren(...(l.length < 2 ? [] : [h('fieldset.goal.prefs', h('legend', 'Your preference (optional)'), h('p.quiet', 'Press the times in your order of preference, starting with the one that suits you best. Press a time again to take it out. The organiser selects the final time.'),
+      l.map(j => { const k = m.order.indexOf(j) + 1; return h('button', { type: 'button', 'aria-pressed': String(k > 0), 'aria-label': `${long(j)}: ${k ? `preference ${k}` : 'no preference'}`, onclick: () => { m.order = k ? m.order.filter(x => x !== j) : [...m.order, j]; paintPrefs(); prefBox.querySelectorAll('button')[l.indexOf(j)].focus({ preventScroll: true }); } }, h('b', k ? String(k) : '–'), h('span', long(j), loose(j) && h('small', 'Not yet confirmed'))); }))]));
+  }
+  const prefs = () => (last && !first && m.order.length ? { prefs: Object.fromEntries(m.order.map((j, i) => [j, i + 1])) } : {});
   const send = data => act(async () => {
     const rid = m.rid || `${await db.guestReady()}_${sid}`, name = m.ticket ? m.ticket.name || `ID ${m.code.trim()}`.slice(0, 80) : m.name.trim();
     const final = m.mine && (await db.getCascadeResponse(poll.id, rid))?.reasons?.final; // The organiser may have selected it while this page was open.
@@ -265,18 +314,18 @@ export async function cascadePage({ poll, sid, code, intro, show, linkFor, withd
     m.rid = rid; m.mine = await db.getCascadeResponse(poll.id, rid); m.sent = true; page(); scrollTo(0, 0);
   });
   const day = (list, row) => S.groupByDay(list.map(j => byId.get(j)), tz).map(d => h('div', h('h3.day-h', d.label), d.slots.map(x => row(x.id))));
-  const marks = list => [day(list, j => { const x = byId.get(j), box = h('div.slot.three'); const paint = () => { box.dataset.a = m.a[j] ?? ''; box.replaceChildren(h('div.time', x.allDay ? h('b', 'Whole day') : [h('b', S.fmtClock(x.start, tz)), h('small', S.fmtTime(x, tz).slice(6))]), ...['y', 'm', 'n'].map((v, i) => tick(v, m.a[j] === v, long(j), () => { if (m.a[j] === v) delete m.a[j]; else m.a[j] = v; paint(); box.children[i + 1].focus({ preventScroll: true }); }))); }; paint(); return box; })];
+  const marks = list => [day(list, j => { const x = byId.get(j), box = h('div.slot.three'); const paint = () => { box.dataset.a = m.a[j] ?? ''; box.replaceChildren(h('div.time', x.allDay ? h('b', 'Whole day') : [h('b', S.fmtClock(x.start, tz)), h('small', S.fmtTime(x, tz).slice(6))]), ...['y', 'm', 'n'].map((v, i) => tick(v, m.a[j] === v, long(j), () => { if (m.a[j] === v) delete m.a[j]; else m.a[j] = v; paint(); if (last && !first) paintPrefs(); box.children[i + 1].focus({ preventScroll: true }); })), ...(loose(j) ? [h('small.loose', 'Not yet confirmed')] : [])); }; paint(); return box; })];
   const left = list => { const k = list.filter(j => !m.a[j]).length; if (k) toast(`${n(k, 'time')} still ${k === 1 ? 'needs' : 'need'} an answer.`); return k > 0; };
-  const nameBox = () => h('label.field', h('span', 'Your name'), h('input', { type: 'text', value: m.name, maxlength: 60, autocomplete: 'name', oninput: e => { m.name = e.target.value; } }));
+  const nameBox = () => h('label.field', h('span', 'Your name or nickname'), h('input', { type: 'text', value: m.name, maxlength: 60, autocomplete: 'name', oninput: e => { m.name = e.target.value; } }));
   const catBox = () => st.cats.length > 1 && h('label.field', h('span', 'Your category'), h('select', { onchange: e => { m.cat = e.target.value; } }, st.cats.map(c => h('option', { value: c.id, selected: c.id === m.cat }, c.name || 'Other'))));
   // Said before anything is sent, and true for whichever way the organiser sets up what follows.
-  const privacy = () => h('p.quiet.private', last ? 'Only the organiser can see your name and answers.' : 'The organiser can see your name and answers, and uses them to offer times to later respondents. The organiser may show your name and available times to those who need you to be present.', m.ticket || (open && poll.byId) ? ' Only the organiser can see the list of IDs. Keep yours to yourself, because someone else who has it could respond in your place.' : '');
+  const privacy = () => h('p.quiet.private', last ? 'Only the organiser can see your name and answers.' : 'The organiser can see your name and answers, and uses them to offer times to later respondents. The organiser may show your name and available times to those who need you to be present. They may also see that a time is not yet confirmed if you mark it as maybe.', m.ticket || (open && poll.byId) ? ' Only the organiser can see the list of IDs. Keep yours to yourself, because someone else who has it could respond in your place.' : '');
   const submit = data => h('button.primary.big', { type: 'button', onclick: send(data) }, 'Submit response');
 
   function sent() {
-    const final = byId.get(m.mine.reasons?.final), those = v => slots.filter(x => m.mine.answers[x.id] === v).map(x => S.fmtSlot(x, tz)), yes = those('y'), maybe = those('m');
+    const final = byId.get(m.mine.reasons?.final), those = v => slots.filter(x => m.mine.answers[x.id] === v).map(x => S.fmtSlot(x, tz)), yes = those('y'), maybe = those('m'), liked = m.order.filter(j => byId.has(j) && ['y', 'm'].includes(m.mine.answers[j]));
     draw(m.mine.ask ? h('div.al-issue.info', h('b', 'Request sent to the organiser'), h('p', 'Open the same link again later to see whether a time has become available.')) : h('div.al-issue.ok', h('b', 'Response submitted'), last && !final && h('p', 'Open the same link again later to see the final time that the organiser selects.')), m.mine.name && h('p', h('b', m.ticket && !m.ticket.name ? '' : 'Name: '), m.mine.name),
-      final && h('section.final', h('h2', 'Your final time'), h('p', h('b', S.fmtSlot(final, tz))), addToCalendar(poll, [final], linkFor(poll.id, sid), { tz })), !m.mine.ask && h('p', h('b', 'Available: '), yes.length ? and(yes) : 'none'), maybe.length > 0 && h('p', h('b', 'Maybe: '), and(maybe)),
+      final && h('section.final', h('h2', 'Your final time'), h('p', h('b', S.fmtSlot(final, tz))), addToCalendar(poll, [final], linkFor(poll.id, sid), { tz })), !m.mine.ask && h('p', h('b', 'Available: '), yes.length ? and(yes) : 'none'), maybe.length > 0 && h('p', h('b', 'Maybe: '), and(maybe)), liked.length > 0 && h('p', h('b', 'Preference: '), liked.map((j, i) => `${i + 1}. ${long(j)}`).join('; ')),
       !open && h('p.quiet', 'Responses can no longer be changed here. Contact the organiser if something has changed.'), h('div.acts', open && h('button', { type: 'button', onclick: step(() => { m.sent = false; m.step = m.ticket ? 2 : 1; }) }, 'Edit response'), open && withdrawButton(poll, { ...m.mine, id: m.rid }), m.ticket && h('button', { type: 'button', onclick: step(() => { Object.assign(m, { sent: false, ticket: null, code: '', rid: '', needs: [], mine: null, a: {}, step: 1 }); }) }, 'Use another ID')), open && h('p.quiet', 'To change it later, open the same link again in this browser.'));
   }
   function page() {
@@ -296,9 +345,10 @@ export async function cascadePage({ poll, sid, code, intro, show, linkFor, withd
     const top = [steps(1), (m.ticket ? m.ticket.name : m.name) && h('p', h('b', 'Name: '), m.ticket ? m.ticket.name : m.name), m.ticket ? m.ticket.with.length > 0 && h('p', h('b', 'Must be present: '), and(m.ticket.with)) : h('p', h('b', 'Must be present: '), and(m.team.map(p => people.find(q => q.id === p)?.name).filter(Boolean))), zone()];
     if (!list.length) return draw(top, h('div.al-issue', h('b', 'No time is available to you'), h('p', 'The organiser can add another time or change the availability.'), h('div.acts', h('button.primary', { type: 'button', onclick: send(() => ({ answers: {}, ask: true })) }, 'Ask the organiser for another time'), back)));
     const count = h('b', `${n(list.length, 'time')} ${list.length === 1 ? 'is' : 'are'} available to you.`);
-    draw(top, h('p', count, ' Mark when you can attend. Use “Maybe” for a time that you could attend if necessary.'), marks(list), privacy(), h('div.acts', guard(() => left(list), () => ({ answers: Object.fromEntries(list.map(j => [j, m.a[j]])) })), back));
+    if (last) paintPrefs();
+    draw(top, h('p', count, ' Mark when you can attend. Use “Maybe” for a time that you could attend if necessary.'), list.some(loose) && h('p', h('b', 'Not yet confirmed'), ' means that someone who must be present is not certain about that time.'), marks(list), last && prefBox, privacy(), h('div.acts', guard(() => left(list), () => ({ answers: Object.fromEntries(list.map(j => [j, m.a[j]])), ...prefs() })), back));
   }
-  const named = () => { if (!m.name.trim()) toast('Fill in your name.'); return !m.name.trim(); };
+  const named = () => { if (!m.name.trim()) toast('Fill in your name or nickname.'); return !m.name.trim(); };
   /** The submit button, which first checks whether anything is missing. */
   function guard(stop, data) { const b = submit(data); b.addEventListener('click', e => { if (stop()) e.stopImmediatePropagation(); }, { capture: true }); return b; }
 
